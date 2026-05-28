@@ -5,7 +5,7 @@ import json
 import logging
 import xmlrpc.client
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Dict, Literal, Union
 
 from mcp.server.fastmcp import Context, FastMCP
@@ -80,6 +80,87 @@ def add_screenshot_if_available(response: ToolResponse, screenshot: str | None, 
     if only_text_feedback or screenshot is None:
         return response
     return [*response, ImageContent(type="image", data=screenshot, mimeType="image/png")]
+
+
+def _compose_diff_image(
+    before_b64: str,
+    after_b64: str,
+    title: str,
+    label_before: str,
+    label_after: str,
+) -> tuple[str, dict[str, Any]]:
+    from PIL import Image, ImageDraw, ImageFont, ImageChops
+
+    img_a = Image.open(io.BytesIO(base64.b64decode(before_b64))).convert("RGB")
+    img_b = Image.open(io.BytesIO(base64.b64decode(after_b64))).convert("RGB")
+
+    target_w = max(img_a.width, img_b.width)
+    target_h = max(img_a.height, img_b.height)
+    if (img_a.width, img_a.height) != (target_w, target_h):
+        img_a = img_a.resize((target_w, target_h), Image.LANCZOS)
+    if (img_b.width, img_b.height) != (target_w, target_h):
+        img_b = img_b.resize((target_w, target_h), Image.LANCZOS)
+
+    diff = ImageChops.difference(img_a, img_b)
+    diff_l = diff.convert("L")
+    diff_pixels = diff_l.getdata()
+    total = target_w * target_h
+    changed = sum(1 for v in diff_pixels if v > 8)
+    pct_changed = changed / total * 100.0 if total else 0.0
+
+    diff_overlay = Image.new("RGB", (target_w, target_h), (15, 15, 25))
+    mask = diff_l.point(lambda v: 255 if v > 8 else 0)
+    red_layer = Image.new("RGB", (target_w, target_h), (240, 80, 80))
+    diff_overlay.paste(red_layer, (0, 0), mask)
+
+    padding = 6
+    label_h = 24
+    panel_w = target_w * 3 + padding * 4
+    panel_h = target_h + padding * 3 + label_h + 30
+    canvas = Image.new("RGB", (panel_w, panel_h), (22, 22, 22))
+    draw = ImageDraw.Draw(canvas)
+
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 14)
+    except Exception:
+        try:
+            font = ImageFont.truetype("arial.ttf", 14)
+        except Exception:
+            font = ImageFont.load_default()
+
+    draw.rectangle([0, 0, panel_w, 30], fill=(20, 20, 35))
+    if title:
+        try:
+            bbox_t = draw.textbbox((0, 0), title, font=font)
+            tw = bbox_t[2] - bbox_t[0]
+            draw.text(((panel_w - tw) // 2, 8), title, fill=(230, 230, 240), font=font)
+        except Exception:
+            draw.text((10, 8), title, fill=(230, 230, 240), font=font)
+
+    y_top = 30 + padding
+    for i, (lbl, im) in enumerate([(label_before, img_a), (label_after, img_b), ("Diff", diff_overlay)]):
+        x = padding + i * (target_w + padding)
+        draw.rectangle([x, y_top, x + target_w, y_top + label_h], fill=(40, 40, 50))
+        try:
+            bbox_t = draw.textbbox((0, 0), lbl, font=font)
+            tw = bbox_t[2] - bbox_t[0]
+            draw.text((x + (target_w - tw) // 2, y_top + 4), lbl, fill=(220, 230, 240), font=font)
+        except Exception:
+            draw.text((x + 4, y_top + 4), lbl, fill=(220, 230, 240), font=font)
+        canvas.paste(im, (x, y_top + label_h))
+
+    summary = f"Changed pixels: {changed} / {total} ({pct_changed:.2f}%)"
+    draw.text((padding, panel_h - 24), summary, fill=(220, 220, 230), font=font)
+
+    buf = io.BytesIO()
+    canvas.save(buf, format="PNG", optimize=True)
+    return base64.b64encode(buf.getvalue()).decode("utf-8"), {
+        "width": target_w,
+        "height": target_h,
+        "changed_pixels": int(changed),
+        "total_pixels": int(total),
+        "percent_changed": float(pct_changed),
+    }
 
 
 def _draw_overlay_image(
@@ -465,8 +546,45 @@ class FreeCADConnection:
     ) -> dict[str, Any]:
         return self.server.make_strut_between_points(doc_name, name, params, recompute)
 
+    def make_segment_between_points(
+        self, doc_name: str, name: str, params: dict[str, Any], recompute: bool
+    ) -> dict[str, Any]:
+        return self.server.make_segment_between_points(doc_name, name, params, recompute)
+
     def make_gear(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
         return self.server.make_gear(doc_name, name, params, recompute)
+
+    def boolean_op(
+        self,
+        doc_name: str,
+        operation: str,
+        operands: list[str],
+        result_name: str | None,
+        delete_operands: bool,
+        recompute: bool,
+    ) -> dict[str, Any]:
+        return self.server.boolean_op(doc_name, operation, operands, result_name, delete_operands, recompute)
+
+    def make_hollow_box(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+        return self.server.make_hollow_box(doc_name, name, params, recompute)
+
+    def make_hollow_cylinder(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+        return self.server.make_hollow_cylinder(doc_name, name, params, recompute)
+
+    def make_arch_opening(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+        return self.server.make_arch_opening(doc_name, name, params, recompute)
+
+    def make_crenellated_wall(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+        return self.server.make_crenellated_wall(doc_name, name, params, recompute)
+
+    def make_pyramid(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+        return self.server.make_pyramid(doc_name, name, params, recompute)
+
+    def make_sketch_extrude(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+        return self.server.make_sketch_extrude(doc_name, name, params, recompute)
+
+    def set_appearance(self, doc_name: str, targets: list[str], properties: dict[str, Any]) -> dict[str, Any]:
+        return self.server.set_appearance(doc_name, targets, properties)
 
     def get_bounding_box(self, doc_name: str, target: str) -> dict[str, Any]:
         return self.server.get_bounding_box(doc_name, target)
@@ -500,6 +618,7 @@ class ServerState:
     only_text_feedback: bool = False
     rpc_host: str = "localhost"
     freecad_connection: FreeCADConnection | None = None
+    view_baselines: dict[str, str] = field(default_factory=dict)
 
 
 state = ServerState()
@@ -1774,6 +1893,518 @@ def make_gear(
 
 
 @mcp.tool()
+def make_segment_between_points(
+    ctx: Context,
+    doc_name: str,
+    name: str,
+    p1: list[float],
+    p2: list[float],
+    cross_section: Literal["circular", "box"] = "circular",
+    radius: float | None = None,
+    width: float | None = None,
+    height: float | None = None,
+    end_caps: Literal["flat", "round"] = "flat",
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Create a segment (cylinder or box) between two world-space points.
+
+    The required cross-section dimensions depend on 'cross_section':
+      - "circular": pass 'radius'. Optional 'end_caps="round"' fuses
+        hemispherical caps on each tip.
+      - "box": pass 'width' (and optional 'height'; defaults to width for square cross-section).
+        The box is centered on the segment axis.
+
+    Direction vector and rotation are computed automatically — replaces manual
+    Vector / Rotation cross-product math for diagonals like gatehouse chains,
+    diagonal struts, frame elements, support cables, gantry rails.
+
+    Args:
+        doc_name: Document to add the segment to.
+        name: Name for the new Part::Feature.
+        p1: Start point [x, y, z] in mm.
+        p2: End point [x, y, z] in mm.
+        cross_section: "circular" or "box". Default circular.
+        radius: Segment radius for circular cross-section.
+        width: Box width for box cross-section.
+        height: Box height for box cross-section. Defaults to width.
+        end_caps: For circular cross-section only — "flat" or "round".
+        recompute: Whether to recompute after creation. Default True.
+    """
+    params: dict[str, Any] = {
+        "p1": p1,
+        "p2": p2,
+        "cross_section": cross_section,
+        "end_caps": end_caps,
+    }
+    if radius is not None:
+        params["radius"] = radius
+    if width is not None:
+        params["width"] = width
+    if height is not None:
+        params["height"] = height
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.make_segment_between_points(doc_name, name, params, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"make_segment_between_points failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"make_segment_between_points failed: {e}")
+        return text_response(f"make_segment_between_points failed: {e}")
+
+
+@mcp.tool()
+def boolean_op(
+    ctx: Context,
+    doc_name: str,
+    operation: Literal["union", "cut", "intersect"],
+    operands: list[str],
+    result_name: str | None = None,
+    delete_operands: bool = False,
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Run a single boolean operation on N operands in one call.
+
+    Operations:
+      - "union" / "fuse":  result = operand[0].fuse(operand[1..N-1])
+      - "cut" / "difference":  result = operand[0] minus everything that follows
+      - "intersect" / "common":  intersection of all operands
+
+    Replaces the chain of intermediate Part::Fuse / Part::Cut feature objects
+    when you only care about the final shape. With delete_operands=True the
+    source objects are removed after the boolean, leaving a clean tree.
+
+    Operands accept names or take_snapshot uids.
+
+    Args:
+        doc_name: Document containing the operands.
+        operation: "union", "cut", or "intersect".
+        operands: List of object names or uids (>= 2). Order matters for cuts.
+        result_name: Optional name for the result Part::Feature. Auto-generated
+                     when omitted.
+        delete_operands: When True, remove the source operands after the boolean.
+                         Default False.
+        recompute: Whether to recompute after creation. Default True.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.boolean_op(doc_name, operation, operands, result_name, delete_operands, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"boolean_op failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"boolean_op failed: {e}")
+        return text_response(f"boolean_op failed: {e}")
+
+
+@mcp.tool()
+def make_hollow_box(
+    ctx: Context,
+    doc_name: str,
+    name: str,
+    length: float,
+    width: float,
+    height: float,
+    thickness: float,
+    open_top: bool = False,
+    open_bottom: bool = False,
+    placement: dict[str, Any] | None = None,
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Create a hollow box (outer minus inner) in one call.
+
+    Replaces the manual outer-box-minus-inner-box pattern for curtain walls,
+    moats, hollow plinths, container bodies. Outer dimensions are length × width
+    × height; the cavity is shrunk by 'thickness' on each side.
+
+    Args:
+        doc_name: Document to add the hollow box to.
+        name: Name for the new Part::Feature.
+        length / width / height: Outer dimensions in mm.
+        thickness: Wall thickness in mm. Must be < min(length, width)/2 and
+                   (depending on open_top/bottom) < height/2.
+        open_top: When True, the top face is removed (no ceiling).
+        open_bottom: When True, the bottom face is removed (no floor).
+        placement: Optional placement dict.
+        recompute: Whether to recompute after creation. Default True.
+    """
+    params = {
+        "length": length,
+        "width": width,
+        "height": height,
+        "thickness": thickness,
+        "open_top": open_top,
+        "open_bottom": open_bottom,
+    }
+    if placement is not None:
+        params["placement"] = placement
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.make_hollow_box(doc_name, name, params, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"make_hollow_box failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"make_hollow_box failed: {e}")
+        return text_response(f"make_hollow_box failed: {e}")
+
+
+@mcp.tool()
+def make_hollow_cylinder(
+    ctx: Context,
+    doc_name: str,
+    name: str,
+    outer_radius: float,
+    height: float,
+    thickness: float,
+    open_top: bool = True,
+    open_bottom: bool = False,
+    placement: dict[str, Any] | None = None,
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Create a hollow cylinder (outer cylinder minus inner cylinder) in one call.
+
+    Replaces the manual outer-cylinder-minus-inner-cylinder pattern for wells,
+    pipes, towers, silos. Inner radius = outer_radius - thickness.
+
+    Args:
+        doc_name: Document to add the cylinder to.
+        name: Name for the new Part::Feature.
+        outer_radius: Outer radius in mm.
+        height: Height in mm.
+        thickness: Wall thickness in mm. Must be < outer_radius.
+        open_top: When True, the top is open. Default True (well-style).
+        open_bottom: When True, the bottom is open.
+        placement: Optional placement dict.
+        recompute: Whether to recompute after creation. Default True.
+    """
+    params = {
+        "outer_radius": outer_radius,
+        "height": height,
+        "thickness": thickness,
+        "open_top": open_top,
+        "open_bottom": open_bottom,
+    }
+    if placement is not None:
+        params["placement"] = placement
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.make_hollow_cylinder(doc_name, name, params, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"make_hollow_cylinder failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"make_hollow_cylinder failed: {e}")
+        return text_response(f"make_hollow_cylinder failed: {e}")
+
+
+@mcp.tool()
+def make_arch_opening(
+    ctx: Context,
+    doc_name: str,
+    name: str,
+    width: float,
+    height: float,
+    depth: float,
+    arch_kind: Literal["round", "pointed", "flat"] = "round",
+    arch_height: float | None = None,
+    placement: dict[str, Any] | None = None,
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Create an arched opening solid (rectangular base + arched top) in one call.
+
+    The shape is positioned with the bottom of the rectangular section at z=0,
+    centered on x=0, and extending along Y by 'depth'. Subtract this from a
+    wall (boolean_op operation="cut") to punch a doorway, gateway, or window.
+
+    Arch kinds:
+      - "round": semicircular arch — arch_height is fixed at width/2 and
+        'arch_height' is ignored. Total opening height must exceed width/2.
+      - "pointed": gothic-style isosceles triangle arch — arch_height defaults
+        to width when omitted.
+      - "flat": shallow segmental arch above a rectangle — arch_height defaults
+        to width/4 when omitted.
+
+    Args:
+        doc_name: Document to add the opening solid to.
+        name: Name for the new Part::Feature.
+        width: Opening width in mm.
+        height: Total opening height in mm (rectangle + arch combined).
+        depth: Wall thickness the opening must pass through in mm.
+        arch_kind: "round", "pointed", or "flat".
+        arch_height: Override arch height. Ignored for round arches.
+        placement: Optional placement dict.
+        recompute: Whether to recompute after creation. Default True.
+    """
+    params: dict[str, Any] = {
+        "width": width,
+        "height": height,
+        "depth": depth,
+        "arch_kind": arch_kind,
+    }
+    if arch_height is not None:
+        params["arch_height"] = arch_height
+    if placement is not None:
+        params["placement"] = placement
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.make_arch_opening(doc_name, name, params, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"make_arch_opening failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"make_arch_opening failed: {e}")
+        return text_response(f"make_arch_opening failed: {e}")
+
+
+@mcp.tool()
+def make_crenellated_wall(
+    ctx: Context,
+    doc_name: str,
+    name: str,
+    length: float,
+    thickness: float,
+    height: float,
+    merlon_width: float,
+    gap_width: float,
+    merlon_height: float,
+    start_with_merlon: bool = True,
+    placement: dict[str, Any] | None = None,
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Create a crenellated wall — base wall with merlons on top — in one call.
+
+    Replaces hand-placed merlon loops for castle walls, fortifications, garden
+    walls, parapets. The base wall has height (height - merlon_height); the
+    merlons sit on top and step along the wall length with width 'merlon_width'
+    separated by gaps of 'gap_width'.
+
+    Args:
+        doc_name: Document to add the wall to.
+        name: Name for the new Part::Feature.
+        length: Total wall length in mm.
+        thickness: Wall thickness in mm.
+        height: Total height including merlons in mm.
+        merlon_width: Width of each merlon along the wall in mm.
+        gap_width: Crenel (gap) width in mm.
+        merlon_height: Height of merlons above the base wall in mm.
+        start_with_merlon: When True, the wall begins with a merlon at x=0.
+                           When False, it begins with a gap.
+        placement: Optional placement dict.
+        recompute: Whether to recompute after creation. Default True.
+    """
+    params = {
+        "length": length,
+        "thickness": thickness,
+        "height": height,
+        "merlon_width": merlon_width,
+        "gap_width": gap_width,
+        "merlon_height": merlon_height,
+        "start_with_merlon": start_with_merlon,
+    }
+    if placement is not None:
+        params["placement"] = placement
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.make_crenellated_wall(doc_name, name, params, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"make_crenellated_wall failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"make_crenellated_wall failed: {e}")
+        return text_response(f"make_crenellated_wall failed: {e}")
+
+
+@mcp.tool()
+def make_pyramid(
+    ctx: Context,
+    doc_name: str,
+    name: str,
+    base_radius: float | None = None,
+    base_sides: int = 4,
+    height: float | None = None,
+    base_rotation_deg: float = 0.0,
+    base_points: list[list[float]] | None = None,
+    apex: list[float] | None = None,
+    placement: dict[str, Any] | None = None,
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Create a pyramid solid in one call. Two modes:
+
+    Regular polygon base (default):
+        Pass base_radius (circumscribed-circle radius), base_sides (>=3),
+        and height. The base sits on the XY plane centered at the origin,
+        the apex is at (0, 0, height). 'base_rotation_deg' rotates the base
+        polygon around its center for orientation tweaks. base_sides=4 gives
+        a square pyramid (keep roof), base_sides=3 a tetrahedron-style spike,
+        base_sides=8 an octagonal spire, and so on.
+
+    Arbitrary polygon base:
+        Pass base_points as a list of [x, y, z] points (any planar polygon)
+        plus apex as a single [x, y, z] point. Useful for irregular roofs.
+
+    Args:
+        doc_name: Document to add the pyramid to.
+        name: Name for the new Part::Feature.
+        base_radius: Circumscribed-circle radius for the regular base.
+        base_sides: Number of sides for the regular base (>=3). Default 4.
+        height: Apex height above the regular base in mm.
+        base_rotation_deg: Rotate the regular base around its center.
+        base_points: Optional list of [x,y,z] points for an irregular base.
+        apex: Apex point [x,y,z] when base_points is supplied.
+        placement: Optional placement dict applied to the whole pyramid.
+        recompute: Whether to recompute after creation. Default True.
+    """
+    params: dict[str, Any] = {
+        "base_sides": base_sides,
+        "base_rotation_deg": base_rotation_deg,
+    }
+    if base_radius is not None:
+        params["base_radius"] = base_radius
+    if height is not None:
+        params["height"] = height
+    if base_points:
+        params["base_points"] = base_points
+    if apex is not None:
+        params["apex"] = apex
+    if placement is not None:
+        params["placement"] = placement
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.make_pyramid(doc_name, name, params, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"make_pyramid failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"make_pyramid failed: {e}")
+        return text_response(f"make_pyramid failed: {e}")
+
+
+@mcp.tool()
+def make_sketch_extrude(
+    ctx: Context,
+    doc_name: str,
+    name: str,
+    profile: list[dict[str, Any]],
+    depth: float,
+    direction: list[float] | None = None,
+    placement: dict[str, Any] | None = None,
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Build a 2D profile from line/arc segments and extrude it into a solid.
+
+    The profile is a list of geometry dicts using the same schema as
+    edit_sketch_geometry. Edges must form a closed loop. Common entries:
+
+      LineSegment:
+        {"type": "LineSegment", "start": [x, y], "end": [x, y]}
+
+      ArcOfCircle:
+        {"type": "ArcOfCircle", "center": [x, y], "radius": r,
+         "start_angle": deg_or_rad, "end_angle": deg_or_rad,
+         "angle_unit": "deg" | "rad"}
+
+      Other supported types: Circle (closed-loop only), Point, Ellipse.
+
+    Use this for arrow slits, pointed-arch windows, gothic shapes, custom
+    door cutouts, irregular plate outlines — anything that's hard to express
+    as a chain of boolean primitives.
+
+    Args:
+        doc_name: Document to add the extrusion to.
+        name: Name for the new Part::Feature.
+        profile: List of geometry dicts forming a closed wire on the XY plane.
+        depth: Extrusion depth in mm. Positive = +Z when 'direction' is omitted.
+        direction: Optional [dx, dy, dz] extrusion direction. Defaults to +Z.
+        placement: Optional placement applied after extrusion (translate/rotate
+                   the whole solid).
+        recompute: Whether to recompute after creation. Default True.
+    """
+    params: dict[str, Any] = {
+        "profile": profile,
+        "depth": depth,
+    }
+    if direction is not None:
+        params["direction"] = direction
+    if placement is not None:
+        params["placement"] = placement
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.make_sketch_extrude(doc_name, name, params, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"make_sketch_extrude failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"make_sketch_extrude failed: {e}")
+        return text_response(f"make_sketch_extrude failed: {e}")
+
+
+@mcp.tool()
+def set_appearance(
+    ctx: Context,
+    doc_name: str,
+    targets: list[str],
+    properties: dict[str, Any],
+) -> list[TextContent]:
+    """Apply a single set of ViewObject properties to many objects at once.
+
+    Replaces the per-object setattr loop for ShapeColor / Transparency /
+    Visibility / DisplayMode. Targets accept object names or take_snapshot uids.
+
+    Recognised properties:
+      - ShapeColor / LineColor / PointColor: [r, g, b] or [r, g, b, a] in [0, 1].
+      - Transparency: int 0..100.
+      - LineWidth: float.
+      - PointSize: float.
+      - Visibility: bool.
+      - DisplayMode: "Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is".
+      - Any other ViewObject property exposed by the underlying object — set
+        verbatim if it exists, otherwise reported in 'errors'.
+
+    Args:
+        doc_name: Document containing the targets.
+        targets: List of object names or uids.
+        properties: Dict of view properties to apply to every target.
+    """
+    try:
+        res = get_freecad_connection().set_appearance(doc_name, targets, properties)
+        if not res.get("success"):
+            return text_response(f"set_appearance failed: {res.get('error')}")
+        return json_response({
+            "applied": res.get("applied", []),
+            "missing": res.get("missing", []),
+            "errors": res.get("errors", []),
+        })
+    except Exception as e:
+        logger.error(f"set_appearance failed: {e}")
+        return text_response(f"set_appearance failed: {e}")
+
+
+@mcp.tool()
 def get_bounding_box(
     ctx: Context,
     doc_name: str,
@@ -1949,6 +2580,160 @@ def get_view_with_overlays(
     except Exception as e:
         logger.error(f"get_view_with_overlays failed: {e}")
         return text_response(f"get_view_with_overlays failed: {e}")
+
+
+@mcp.tool()
+def capture_view_baseline(
+    ctx: Context,
+    label: str,
+    view_name: Literal["Isometric", "Front", "Top", "Right", "Back", "Left", "Bottom", "Dimetric", "Trimetric"] = "Isometric",
+    width: int | None = None,
+    height: int | None = None,
+    focus_object: str | None = None,
+    display_mode: Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"] | None = None,
+    hide: list[str] | None = None,
+    show_only: list[str] | None = None,
+) -> list[TextContent | ImageContent]:
+    """Capture a screenshot and store it under 'label' as a baseline for compare_views.
+
+    Useful as the "before" snapshot before applying a change so a later
+    compare_views(label, view_name=...) can show exactly what moved.
+
+    Args:
+        label: Identifier for the stored baseline (e.g. "before_chimney").
+        view_name: Standard view preset.
+        width / height: Screenshot pixel dimensions.
+        focus_object: Object to focus on. Fits all if omitted.
+        display_mode / hide / show_only: Same semantics as get_view.
+    """
+    try:
+        freecad = get_freecad_connection()
+        screenshot = freecad.get_active_screenshot(
+            view_name, width, height, focus_object,
+            display_mode, hide, show_only, None, None,
+        )
+        if screenshot is None:
+            return text_response("Cannot get screenshot in the current view type")
+        state.view_baselines[label] = screenshot
+        size_kb = len(screenshot) * 3 / 4 / 1024
+        return [
+            TextContent(
+                type="text",
+                text=f"Stored baseline '{label}' ({view_name}). PNG ~{size_kb:.1f} KB. Total baselines: {len(state.view_baselines)}.",
+            ),
+            ImageContent(type="image", data=screenshot, mimeType="image/png"),
+        ]
+    except Exception as e:
+        logger.error(f"capture_view_baseline failed: {e}")
+        return text_response(f"capture_view_baseline failed: {e}")
+
+
+@mcp.tool()
+def compare_views(
+    ctx: Context,
+    baseline_label: str,
+    view_name: Literal["Isometric", "Front", "Top", "Right", "Back", "Left", "Bottom", "Dimetric", "Trimetric"] = "Isometric",
+    width: int | None = None,
+    height: int | None = None,
+    focus_object: str | None = None,
+    display_mode: Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"] | None = None,
+    hide: list[str] | None = None,
+    show_only: list[str] | None = None,
+    title: str | None = None,
+) -> list[TextContent | ImageContent]:
+    """Capture a current screenshot and diff it against a stored baseline.
+
+    Returns a single composited image with three panels (baseline, current,
+    pixel-level diff highlighted in red), plus a summary of how many pixels
+    changed and the percentage of the frame that differs. Use this to
+    programmatically confirm a stage moved exactly the geometry you expected
+    instead of eyeballing two separate screenshots.
+
+    Args:
+        baseline_label: Label previously passed to capture_view_baseline.
+        view_name: Standard view preset for the current capture.
+        width / height: Screenshot pixel dimensions.
+        focus_object: Object to focus on. Fits all if omitted.
+        display_mode / hide / show_only: Same semantics as get_view.
+        title: Optional title bar text drawn at the top of the diff image.
+    """
+    try:
+        if baseline_label not in state.view_baselines:
+            available = list(state.view_baselines.keys())
+            return text_response(
+                f"Baseline '{baseline_label}' not found. Available baselines: {available}"
+            )
+        before_b64 = state.view_baselines[baseline_label]
+
+        freecad = get_freecad_connection()
+        after_b64 = freecad.get_active_screenshot(
+            view_name, width, height, focus_object,
+            display_mode, hide, show_only, None, None,
+        )
+        if after_b64 is None:
+            return text_response("Cannot get screenshot in the current view type")
+
+        try:
+            diff_b64, stats = _compose_diff_image(
+                before_b64, after_b64, title or f"Diff: {baseline_label} \u2192 current",
+                f"baseline:{baseline_label}", "current",
+            )
+        except ImportError:
+            return [
+                TextContent(
+                    type="text",
+                    text="Pillow not available for diff rendering — returning baseline and current side by side.",
+                ),
+                ImageContent(type="image", data=before_b64, mimeType="image/png"),
+                ImageContent(type="image", data=after_b64, mimeType="image/png"),
+            ]
+
+        header = (
+            f"Diff '{baseline_label}' vs current ({view_name}): "
+            f"{stats['changed_pixels']} / {stats['total_pixels']} pixels changed "
+            f"({stats['percent_changed']:.2f}%)."
+        )
+        return [
+            TextContent(type="text", text=header),
+            ImageContent(type="image", data=diff_b64, mimeType="image/png"),
+        ]
+    except Exception as e:
+        logger.error(f"compare_views failed: {e}")
+        return text_response(f"compare_views failed: {e}")
+
+
+@mcp.tool()
+def list_view_baselines(ctx: Context) -> list[TextContent]:
+    """List the labels currently stored by capture_view_baseline.
+
+    Returns the set of identifiers that compare_views can reference.
+    """
+    return json_response({
+        "count": len(state.view_baselines),
+        "labels": sorted(state.view_baselines.keys()),
+    })
+
+
+@mcp.tool()
+def clear_view_baselines(
+    ctx: Context,
+    label: str | None = None,
+) -> list[TextContent]:
+    """Remove stored baselines.
+
+    Pass a 'label' to remove a single baseline, or omit to clear all of them.
+
+    Args:
+        label: Specific baseline label to remove. None / omitted clears all.
+    """
+    if label is None:
+        n = len(state.view_baselines)
+        state.view_baselines.clear()
+        return text_response(f"Cleared {n} baseline(s).")
+    if label not in state.view_baselines:
+        return text_response(f"Baseline '{label}' not found.")
+    del state.view_baselines[label]
+    return text_response(f"Removed baseline '{label}'. Remaining: {len(state.view_baselines)}.")
 
 
 @mcp.tool()

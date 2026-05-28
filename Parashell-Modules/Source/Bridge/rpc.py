@@ -1730,6 +1730,351 @@ def _build_gear_shape(
     return gear_solid
 
 
+def _build_segment_between_points_shape(p1, p2, params: dict[str, Any]) -> "Part.Shape":
+    import Part
+    v1 = _vec_from(p1)
+    v2 = _vec_from(p2)
+    direction = v2 - v1
+    length = direction.Length
+    if length <= 0:
+        raise ValueError("segment endpoints must be distinct")
+
+    cross_section = (params.get("cross_section") or "circular").strip().lower()
+    if cross_section in ("circle", "circular", "cylinder", "round"):
+        radius = float(params.get("radius"))
+        if radius <= 0:
+            raise ValueError("segment radius must be > 0")
+        body = Part.makeCylinder(radius, length)
+        end_caps = str(params.get("end_caps", "flat")).lower()
+    elif cross_section in ("box", "rectangular", "square"):
+        width = float(params.get("width"))
+        height = float(params.get("height", width))
+        if width <= 0 or height <= 0:
+            raise ValueError("segment width and height must be > 0")
+        body = Part.makeBox(width, height, length)
+        body.Placement = FreeCAD.Placement(
+            FreeCAD.Vector(-width / 2.0, -height / 2.0, 0.0),
+            FreeCAD.Rotation(),
+        )
+        end_caps = "flat"
+    else:
+        raise ValueError(f"Unsupported cross_section '{cross_section}'. Use 'circular' or 'box'.")
+
+    z_axis = FreeCAD.Vector(0, 0, 1)
+    orient = FreeCAD.Rotation(z_axis, direction)
+    body.Placement = FreeCAD.Placement(v1, orient).multiply(body.Placement)
+
+    if cross_section in ("circle", "circular", "cylinder", "round") and end_caps == "round":
+        sphere1 = Part.makeSphere(float(params.get("radius")))
+        sphere1.Placement = FreeCAD.Placement(v1, FreeCAD.Rotation())
+        sphere2 = Part.makeSphere(float(params.get("radius")))
+        sphere2.Placement = FreeCAD.Placement(v2, FreeCAD.Rotation())
+        return body.fuse([sphere1, sphere2]).removeSplitter()
+
+    return body
+
+
+def _build_hollow_box_shape(
+    length: float,
+    width: float,
+    height: float,
+    thickness: float,
+    open_top: bool = False,
+    open_bottom: bool = False,
+) -> "Part.Shape":
+    import Part
+    if length <= 0 or width <= 0 or height <= 0:
+        raise ValueError("length, width, and height must be > 0")
+    if thickness <= 0:
+        raise ValueError("thickness must be > 0")
+    if thickness * 2.0 >= min(length, width):
+        raise ValueError("thickness too large for given length/width")
+
+    outer = Part.makeBox(length, width, height)
+    inner_h = height + (2.0 if open_top or open_bottom else 0.0)
+    inner_z = -1.0 if open_bottom else thickness
+    if open_top and open_bottom:
+        inner_h = height + 2.0
+        inner_z = -1.0
+    elif open_top and not open_bottom:
+        inner_h = height - thickness + 1.0
+        inner_z = thickness
+    elif open_bottom and not open_top:
+        inner_h = height - thickness + 1.0
+        inner_z = -1.0
+    else:
+        inner_h = height - 2.0 * thickness
+        inner_z = thickness
+
+    if inner_h <= 0:
+        raise ValueError("thickness too large for given height")
+
+    inner = Part.makeBox(length - 2.0 * thickness, width - 2.0 * thickness, inner_h)
+    inner.Placement = FreeCAD.Placement(
+        FreeCAD.Vector(thickness, thickness, inner_z),
+        FreeCAD.Rotation(),
+    )
+    return outer.cut(inner)
+
+
+def _build_hollow_cylinder_shape(
+    outer_radius: float,
+    height: float,
+    thickness: float,
+    open_top: bool = True,
+    open_bottom: bool = False,
+) -> "Part.Shape":
+    import Part
+    if outer_radius <= 0 or height <= 0 or thickness <= 0:
+        raise ValueError("outer_radius, height, and thickness must be > 0")
+    if thickness >= outer_radius:
+        raise ValueError("thickness must be < outer_radius")
+
+    outer = Part.makeCylinder(outer_radius, height)
+    inner_radius = outer_radius - thickness
+
+    if open_top and open_bottom:
+        inner_h = height + 2.0
+        inner_z = -1.0
+    elif open_top and not open_bottom:
+        inner_h = height - thickness + 1.0
+        inner_z = thickness
+    elif open_bottom and not open_top:
+        inner_h = height - thickness + 1.0
+        inner_z = -1.0
+    else:
+        inner_h = height - 2.0 * thickness
+        if inner_h <= 0:
+            raise ValueError("thickness too large for given height")
+        inner_z = thickness
+
+    inner = Part.makeCylinder(inner_radius, inner_h)
+    inner.Placement = FreeCAD.Placement(
+        FreeCAD.Vector(0, 0, inner_z),
+        FreeCAD.Rotation(),
+    )
+    return outer.cut(inner)
+
+
+def _build_arch_opening_shape(
+    width: float,
+    height: float,
+    depth: float,
+    arch_kind: str = "round",
+    arch_height: float | None = None,
+) -> "Part.Shape":
+    import math
+    import Part
+
+    if width <= 0 or height <= 0 or depth <= 0:
+        raise ValueError("width, height, and depth must be > 0")
+
+    kind = (arch_kind or "round").strip().lower()
+    if kind not in ("round", "pointed", "flat"):
+        raise ValueError(f"arch_kind must be 'round', 'pointed', or 'flat' (got '{arch_kind}')")
+
+    if kind == "round":
+        arch_h = width / 2.0
+        body_h = height - arch_h
+        if body_h <= 0:
+            raise ValueError("height must be > width/2 for round arches")
+        body = Part.makeBox(width, depth, body_h)
+        body.Placement = FreeCAD.Placement(
+            FreeCAD.Vector(-width / 2.0, -depth / 2.0, 0.0),
+            FreeCAD.Rotation(),
+        )
+        cyl = Part.makeCylinder(arch_h, depth)
+        cyl.Placement = FreeCAD.Placement(
+            FreeCAD.Vector(0.0, depth / 2.0, body_h),
+            FreeCAD.Rotation(FreeCAD.Vector(1, 0, 0), 90.0),
+        )
+        return body.fuse(cyl).removeSplitter()
+
+    if kind == "pointed":
+        arch_h = float(arch_height) if arch_height is not None else width
+        body_h = height - arch_h
+        if body_h <= 0:
+            raise ValueError("height must be > arch_height for pointed arches")
+        body = Part.makeBox(width, depth, body_h)
+        body.Placement = FreeCAD.Placement(
+            FreeCAD.Vector(-width / 2.0, -depth / 2.0, 0.0),
+            FreeCAD.Rotation(),
+        )
+        bottom_left = FreeCAD.Vector(-width / 2.0, 0.0, body_h)
+        bottom_right = FreeCAD.Vector(width / 2.0, 0.0, body_h)
+        apex = FreeCAD.Vector(0.0, 0.0, body_h + arch_h)
+        e1 = Part.LineSegment(bottom_left, apex).toShape()
+        e2 = Part.LineSegment(apex, bottom_right).toShape()
+        e3 = Part.LineSegment(bottom_right, bottom_left).toShape()
+        wire = Part.Wire([e1, e2, e3])
+        face = Part.Face(wire)
+        triangle = face.extrude(FreeCAD.Vector(0, depth, 0))
+        triangle.Placement = FreeCAD.Placement(
+            FreeCAD.Vector(0, -depth / 2.0, 0),
+            FreeCAD.Rotation(),
+        )
+        return body.fuse(triangle).removeSplitter()
+
+    arch_h = float(arch_height) if arch_height is not None else width / 4.0
+    body_h = height - arch_h
+    if body_h <= 0:
+        raise ValueError("height must be > arch_height for flat arches")
+    body = Part.makeBox(width, depth, body_h)
+    body.Placement = FreeCAD.Placement(
+        FreeCAD.Vector(-width / 2.0, -depth / 2.0, 0.0),
+        FreeCAD.Rotation(),
+    )
+    radius_half = (width * width / 4.0 + arch_h * arch_h) / (2.0 * arch_h)
+    radius = radius_half
+    center_z = body_h + arch_h - radius
+    cyl = Part.makeCylinder(radius, depth)
+    cyl.Placement = FreeCAD.Placement(
+        FreeCAD.Vector(0.0, depth / 2.0, center_z),
+        FreeCAD.Rotation(FreeCAD.Vector(1, 0, 0), 90.0),
+    )
+    half_angle = math.degrees(math.asin((width / 2.0) / radius))
+    cap_h = radius - arch_h
+    cap_box = Part.makeBox(width + 2.0, depth + 2.0, cap_h + 1.0)
+    cap_box.Placement = FreeCAD.Placement(
+        FreeCAD.Vector(-(width + 2.0) / 2.0, -(depth + 2.0) / 2.0, body_h - cap_h - 0.5),
+        FreeCAD.Rotation(),
+    )
+    cap = cyl.cut(cap_box)
+    _ = half_angle
+    return body.fuse(cap).removeSplitter()
+
+
+def _build_crenellated_wall_shape(
+    length: float,
+    thickness: float,
+    height: float,
+    merlon_width: float,
+    gap_width: float,
+    merlon_height: float,
+    start_with_merlon: bool = True,
+) -> "Part.Shape":
+    import Part
+    if length <= 0 or thickness <= 0 or height <= 0:
+        raise ValueError("length, thickness, and height must be > 0")
+    if merlon_width <= 0 or gap_width < 0:
+        raise ValueError("merlon_width must be > 0 and gap_width >= 0")
+    if merlon_height <= 0:
+        raise ValueError("merlon_height must be > 0")
+
+    base_height = max(height - merlon_height, 0.0)
+    base = Part.makeBox(length, thickness, base_height) if base_height > 0 else None
+
+    pieces: list = []
+    if base is not None:
+        pieces.append(base)
+
+    period = merlon_width + gap_width
+    if period <= 0:
+        raise ValueError("merlon_width + gap_width must be > 0")
+
+    if start_with_merlon:
+        x = 0.0
+    else:
+        x = gap_width
+
+    while x + 1e-6 < length:
+        w = min(merlon_width, length - x)
+        if w <= 1e-6:
+            break
+        merlon = Part.makeBox(w, thickness, merlon_height)
+        merlon.Placement = FreeCAD.Placement(
+            FreeCAD.Vector(x, 0.0, base_height),
+            FreeCAD.Rotation(),
+        )
+        pieces.append(merlon)
+        x += period
+
+    if not pieces:
+        raise ValueError("crenellated wall produced no geometry")
+    if len(pieces) == 1:
+        return pieces[0]
+    return pieces[0].fuse(pieces[1:]).removeSplitter()
+
+
+def _build_pyramid_shape(
+    base_points: list,
+    apex,
+) -> "Part.Shape":
+    import Part
+    if not base_points or len(base_points) < 3:
+        raise ValueError("pyramid base must have >= 3 points")
+
+    apex_v = _vec_from(apex)
+    base_vecs = [_vec_from(p) for p in base_points]
+
+    edges = []
+    for i in range(len(base_vecs)):
+        a = base_vecs[i]
+        b = base_vecs[(i + 1) % len(base_vecs)]
+        edges.append(Part.LineSegment(a, b).toShape())
+    base_wire = Part.Wire(edges)
+    if not base_wire.isClosed():
+        raise ValueError("pyramid base wire is not closed")
+    base_face = Part.Face(base_wire)
+
+    side_faces = [base_face]
+    for i in range(len(base_vecs)):
+        a = base_vecs[i]
+        b = base_vecs[(i + 1) % len(base_vecs)]
+        e1 = Part.LineSegment(a, b).toShape()
+        e2 = Part.LineSegment(b, apex_v).toShape()
+        e3 = Part.LineSegment(apex_v, a).toShape()
+        wire = Part.Wire([e1, e2, e3])
+        side_faces.append(Part.Face(wire))
+
+    shell = Part.Shell(side_faces)
+    return Part.Solid(shell)
+
+
+def _build_regular_pyramid_shape(
+    base_radius: float,
+    base_sides: int,
+    height: float,
+    base_rotation_deg: float = 0.0,
+) -> "Part.Shape":
+    import math
+    if base_radius <= 0 or height <= 0:
+        raise ValueError("base_radius and height must be > 0")
+    if base_sides < 3:
+        raise ValueError("base_sides must be >= 3")
+    base_pts = []
+    for i in range(base_sides):
+        angle = math.radians(base_rotation_deg + 360.0 * i / base_sides)
+        base_pts.append([base_radius * math.cos(angle), base_radius * math.sin(angle), 0.0])
+    apex = [0.0, 0.0, float(height)]
+    return _build_pyramid_shape(base_pts, apex)
+
+
+def _build_sketch_extrude_shape(profile: list[dict[str, Any]], depth: float, direction=None) -> "Part.Shape":
+    import Part
+    if not profile:
+        raise ValueError("profile must contain at least one geometry entry")
+    if depth == 0:
+        raise ValueError("depth must be != 0")
+
+    edges = []
+    for entry in profile:
+        part_geom = _build_part_geometry(entry)
+        edges.append(part_geom.toShape())
+    wire = Part.Wire(edges)
+    if not wire.isClosed():
+        raise ValueError("sketch profile is not closed — last edge does not return to the start point")
+    face = Part.Face(wire)
+
+    if direction is not None:
+        dir_vec = _vec_from(direction)
+        if dir_vec.Length == 0:
+            raise ValueError("extrude direction cannot be zero")
+        dir_vec.normalize()
+        return face.extrude(FreeCAD.Vector(dir_vec.x * depth, dir_vec.y * depth, dir_vec.z * depth))
+    return face.extrude(FreeCAD.Vector(0.0, 0.0, float(depth)))
+
+
 def _compute_pattern_placements(kind: str, count: int, params: dict[str, Any]) -> list["FreeCAD.Placement"]:
     import math
 
@@ -2634,6 +2979,48 @@ class FreeCADRPC:
             return {"success": True, **res}
         return {"success": False, "error": str(res)}
 
+    def make_segment_between_points(
+        self,
+        doc_name: str,
+        name: str,
+        params: dict[str, Any],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                p1 = params.get("p1") or params.get("point1") or params.get("start")
+                p2 = params.get("p2") or params.get("point2") or params.get("end")
+
+                shape = _build_segment_between_points_shape(p1, p2, params)
+                obj = doc.addObject("Part::Feature", name)
+                obj.Shape = shape
+
+                if recompute:
+                    doc.recompute()
+
+                v1 = _vec_from(p1)
+                v2 = _vec_from(p2)
+                length = (v2 - v1).Length
+                return {
+                    "name": obj.Name,
+                    "p1": _vec_to_dict(v1),
+                    "p2": _vec_to_dict(v2),
+                    "length": length,
+                    "cross_section": (params.get("cross_section") or "circular"),
+                }
+            except Exception as e:
+                return f"make_segment_between_points error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
     def make_gear(
         self,
         doc_name: str,
@@ -2687,6 +3074,433 @@ class FreeCADRPC:
                 }
             except Exception as e:
                 return f"make_gear error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def boolean_op(
+        self,
+        doc_name: str,
+        operation: str,
+        operands: list[str],
+        result_name: str | None = None,
+        delete_operands: bool = False,
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        if not isinstance(operands, list) or len(operands) < 2:
+            return {"success": False, "error": "'operands' must be a list of at least 2 object names"}
+
+        op_norm = (operation or "").strip().lower()
+        if op_norm not in ("union", "fuse", "cut", "difference", "intersect", "common"):
+            return {"success": False, "error": f"Unknown boolean operation '{operation}'. Use union/cut/intersect."}
+
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                refs = []
+                for ident in operands:
+                    ref, _ = _resolve_target(doc, ident)
+                    if ref is None:
+                        return f"Operand '{ident}' not found"
+                    if not hasattr(ref, "Shape") or ref.Shape is None or ref.Shape.isNull():
+                        return f"Operand '{ref.Name}' has no usable Shape"
+                    refs.append(ref)
+
+                base_shape = refs[0].Shape.copy()
+                others = [r.Shape.copy() for r in refs[1:]]
+
+                if op_norm in ("union", "fuse"):
+                    out = base_shape.fuse(others)
+                elif op_norm in ("cut", "difference"):
+                    out = base_shape
+                    for s in others:
+                        out = out.cut(s)
+                else:
+                    out = base_shape
+                    for s in others:
+                        out = out.common(s)
+                out = out.removeSplitter()
+
+                final_name = result_name or f"{op_norm.title()}_{refs[0].Name}"
+                feature = doc.addObject("Part::Feature", final_name)
+                feature.Shape = out
+
+                deleted: list[str] = []
+                if delete_operands:
+                    for r in refs:
+                        try:
+                            doc.removeObject(r.Name)
+                            deleted.append(r.Name)
+                        except Exception:
+                            pass
+
+                if recompute:
+                    doc.recompute()
+
+                return {
+                    "operation": op_norm,
+                    "result": feature.Name,
+                    "operand_count": len(refs),
+                    "deleted_operands": deleted,
+                }
+            except Exception as e:
+                return f"boolean_op error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def make_hollow_box(
+        self,
+        doc_name: str,
+        name: str,
+        params: dict[str, Any],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                shape = _build_hollow_box_shape(
+                    float(params.get("length")),
+                    float(params.get("width")),
+                    float(params.get("height")),
+                    float(params.get("thickness")),
+                    bool(params.get("open_top", False)),
+                    bool(params.get("open_bottom", False)),
+                )
+                obj = doc.addObject("Part::Feature", name)
+                obj.Shape = shape
+
+                placement = _placement_from_dict(params.get("placement"))
+                if placement is not None:
+                    obj.Placement = placement.multiply(obj.Placement)
+
+                if recompute:
+                    doc.recompute()
+                return {
+                    "name": obj.Name,
+                    "length": float(params.get("length")),
+                    "width": float(params.get("width")),
+                    "height": float(params.get("height")),
+                    "thickness": float(params.get("thickness")),
+                    "open_top": bool(params.get("open_top", False)),
+                    "open_bottom": bool(params.get("open_bottom", False)),
+                }
+            except Exception as e:
+                return f"make_hollow_box error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def make_hollow_cylinder(
+        self,
+        doc_name: str,
+        name: str,
+        params: dict[str, Any],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                shape = _build_hollow_cylinder_shape(
+                    float(params.get("outer_radius")),
+                    float(params.get("height")),
+                    float(params.get("thickness")),
+                    bool(params.get("open_top", True)),
+                    bool(params.get("open_bottom", False)),
+                )
+                obj = doc.addObject("Part::Feature", name)
+                obj.Shape = shape
+
+                placement = _placement_from_dict(params.get("placement"))
+                if placement is not None:
+                    obj.Placement = placement.multiply(obj.Placement)
+
+                if recompute:
+                    doc.recompute()
+                return {
+                    "name": obj.Name,
+                    "outer_radius": float(params.get("outer_radius")),
+                    "inner_radius": float(params.get("outer_radius")) - float(params.get("thickness")),
+                    "height": float(params.get("height")),
+                    "thickness": float(params.get("thickness")),
+                }
+            except Exception as e:
+                return f"make_hollow_cylinder error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def make_arch_opening(
+        self,
+        doc_name: str,
+        name: str,
+        params: dict[str, Any],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                arch_height = params.get("arch_height")
+                shape = _build_arch_opening_shape(
+                    float(params.get("width")),
+                    float(params.get("height")),
+                    float(params.get("depth")),
+                    str(params.get("arch_kind", "round")),
+                    float(arch_height) if arch_height is not None else None,
+                )
+                obj = doc.addObject("Part::Feature", name)
+                obj.Shape = shape
+
+                placement = _placement_from_dict(params.get("placement"))
+                if placement is not None:
+                    obj.Placement = placement.multiply(obj.Placement)
+
+                if recompute:
+                    doc.recompute()
+                return {
+                    "name": obj.Name,
+                    "width": float(params.get("width")),
+                    "height": float(params.get("height")),
+                    "depth": float(params.get("depth")),
+                    "arch_kind": str(params.get("arch_kind", "round")),
+                }
+            except Exception as e:
+                return f"make_arch_opening error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def make_crenellated_wall(
+        self,
+        doc_name: str,
+        name: str,
+        params: dict[str, Any],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                shape = _build_crenellated_wall_shape(
+                    float(params.get("length")),
+                    float(params.get("thickness")),
+                    float(params.get("height")),
+                    float(params.get("merlon_width")),
+                    float(params.get("gap_width", params.get("crenel_width", 0.0))),
+                    float(params.get("merlon_height")),
+                    bool(params.get("start_with_merlon", True)),
+                )
+                obj = doc.addObject("Part::Feature", name)
+                obj.Shape = shape
+
+                placement = _placement_from_dict(params.get("placement"))
+                if placement is not None:
+                    obj.Placement = placement.multiply(obj.Placement)
+
+                if recompute:
+                    doc.recompute()
+                return {
+                    "name": obj.Name,
+                    "length": float(params.get("length")),
+                    "thickness": float(params.get("thickness")),
+                    "height": float(params.get("height")),
+                    "merlon_width": float(params.get("merlon_width")),
+                    "gap_width": float(params.get("gap_width", params.get("crenel_width", 0.0))),
+                    "merlon_height": float(params.get("merlon_height")),
+                }
+            except Exception as e:
+                return f"make_crenellated_wall error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def make_pyramid(
+        self,
+        doc_name: str,
+        name: str,
+        params: dict[str, Any],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                if "base_points" in params and params["base_points"]:
+                    if "apex" not in params or params["apex"] is None:
+                        return "make_pyramid with base_points requires 'apex'"
+                    shape = _build_pyramid_shape(params["base_points"], params["apex"])
+                    base_kind = "polygon"
+                else:
+                    base_radius = float(params.get("base_radius"))
+                    base_sides = int(params.get("base_sides", 4))
+                    height = float(params.get("height"))
+                    shape = _build_regular_pyramid_shape(
+                        base_radius, base_sides, height,
+                        float(params.get("base_rotation_deg", 0.0)),
+                    )
+                    base_kind = f"regular_{base_sides}"
+
+                obj = doc.addObject("Part::Feature", name)
+                obj.Shape = shape
+
+                placement = _placement_from_dict(params.get("placement"))
+                if placement is not None:
+                    obj.Placement = placement.multiply(obj.Placement)
+
+                if recompute:
+                    doc.recompute()
+                return {
+                    "name": obj.Name,
+                    "base": base_kind,
+                }
+            except Exception as e:
+                return f"make_pyramid error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def make_sketch_extrude(
+        self,
+        doc_name: str,
+        name: str,
+        params: dict[str, Any],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                profile = params.get("profile") or []
+                depth = float(params.get("depth"))
+                direction = params.get("direction")
+                shape = _build_sketch_extrude_shape(profile, depth, direction)
+                obj = doc.addObject("Part::Feature", name)
+                obj.Shape = shape
+
+                placement = _placement_from_dict(params.get("placement"))
+                if placement is not None:
+                    obj.Placement = placement.multiply(obj.Placement)
+
+                if recompute:
+                    doc.recompute()
+                return {
+                    "name": obj.Name,
+                    "profile_segments": len(profile),
+                    "depth": depth,
+                }
+            except Exception as e:
+                return f"make_sketch_extrude error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def set_appearance(
+        self,
+        doc_name: str,
+        targets: list[str],
+        properties: dict[str, Any],
+    ) -> dict[str, Any]:
+        if not isinstance(targets, list) or not targets:
+            return {"success": False, "error": "'targets' must be a non-empty list"}
+        if not isinstance(properties, dict) or not properties:
+            return {"success": False, "error": "'properties' must be a non-empty dict"}
+
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                applied: list[str] = []
+                missing: list[str] = []
+                errors: list[dict[str, Any]] = []
+
+                for ident in targets:
+                    ref, _ = _resolve_target(doc, ident)
+                    if ref is None:
+                        missing.append(ident)
+                        continue
+                    view = getattr(ref, "ViewObject", None)
+                    if view is None:
+                        errors.append({"object": ref.Name, "error": "no ViewObject"})
+                        continue
+
+                    failed_props: list[str] = []
+                    for prop, value in properties.items():
+                        try:
+                            if prop in ("ShapeColor", "LineColor", "PointColor"):
+                                if isinstance(value, (list, tuple)) and len(value) >= 3:
+                                    rgba = (
+                                        float(value[0]),
+                                        float(value[1]),
+                                        float(value[2]),
+                                        float(value[3]) if len(value) >= 4 else 1.0,
+                                    )
+                                    setattr(view, prop, rgba)
+                                else:
+                                    setattr(view, prop, value)
+                            elif prop in ("Transparency", "LineWidth", "PointSize"):
+                                setattr(view, prop, value)
+                            elif prop == "Visibility":
+                                view.Visibility = bool(value)
+                            elif prop == "DisplayMode":
+                                _apply_display_mode(view, str(value))
+                            else:
+                                if hasattr(view, prop):
+                                    setattr(view, prop, value)
+                                else:
+                                    failed_props.append(prop)
+                        except Exception as e:
+                            failed_props.append(f"{prop}({e})")
+
+                    if failed_props:
+                        errors.append({"object": ref.Name, "failed": failed_props})
+                    applied.append(ref.Name)
+
+                return {
+                    "applied": applied,
+                    "missing": missing,
+                    "errors": errors,
+                }
+            except Exception as e:
+                return f"set_appearance error: {e}"
 
         rpc_request_queue.put(task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
