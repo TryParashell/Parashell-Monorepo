@@ -1465,7 +1465,8 @@ def _feature_category(type_id: str) -> str:
     return "Other"
 
 
-def _serialize_partdesign_body(body, tracked: set[str]) -> dict[str, Any]:    tracked.add(body.Name)
+def _serialize_partdesign_body(body, tracked: set[str]) -> dict[str, Any]:
+    tracked.add(body.Name)
 
     group = list(getattr(body, "Group", []) or [])
     sequence: list[dict[str, Any]] = []
@@ -1518,6 +1519,355 @@ def _serialize_partdesign_body(body, tracked: set[str]) -> dict[str, Any]:    tr
         "feature_chain": feature_chain,
         "sketches_and_datums": feature_section,
     }
+
+
+def _placement_from_dict(value: dict | None) -> "FreeCAD.Placement | None":
+    if value is None:
+        return None
+    if isinstance(value, FreeCAD.Placement):
+        return value
+    if not isinstance(value, dict):
+        return None
+    base_dict = value.get("Base") or value.get("Position") or {}
+    base = FreeCAD.Vector(
+        float(base_dict.get("x", 0.0)),
+        float(base_dict.get("y", 0.0)),
+        float(base_dict.get("z", 0.0)),
+    )
+    rot_dict = value.get("Rotation") or {}
+    if "Axis" in rot_dict or "Angle" in rot_dict:
+        axis = rot_dict.get("Axis", {"x": 0, "y": 0, "z": 1})
+        rotation = FreeCAD.Rotation(
+            FreeCAD.Vector(
+                float(axis.get("x", 0.0)),
+                float(axis.get("y", 0.0)),
+                float(axis.get("z", 1.0)),
+            ),
+            float(rot_dict.get("Angle", 0.0)),
+        )
+    elif {"yaw", "pitch", "roll"} & set(rot_dict.keys()):
+        rotation = FreeCAD.Rotation(
+            float(rot_dict.get("yaw", 0.0)),
+            float(rot_dict.get("pitch", 0.0)),
+            float(rot_dict.get("roll", 0.0)),
+        )
+    else:
+        rotation = FreeCAD.Rotation()
+    return FreeCAD.Placement(base, rotation)
+
+
+def _build_ring_shape(outer_radius: float, inner_radius: float, thickness: float, tilt_deg: float) -> "Part.Shape":
+    import Part
+    if outer_radius <= 0:
+        raise ValueError("outer_radius must be > 0")
+    if inner_radius < 0:
+        raise ValueError("inner_radius must be >= 0")
+    if inner_radius >= outer_radius:
+        raise ValueError("inner_radius must be < outer_radius")
+    if thickness <= 0:
+        raise ValueError("thickness must be > 0")
+
+    outer = Part.makeCylinder(float(outer_radius), float(thickness))
+    if inner_radius > 0:
+        inner = Part.makeCylinder(float(inner_radius), float(thickness))
+        ring = outer.cut(inner)
+    else:
+        ring = outer
+
+    if tilt_deg:
+        ring.Placement = FreeCAD.Placement(
+            FreeCAD.Vector(0, 0, 0),
+            FreeCAD.Rotation(FreeCAD.Vector(1, 0, 0), float(tilt_deg)),
+        )
+    return ring
+
+
+def _build_strut_shape(p1, p2, radius: float, end_caps: str = "flat") -> "Part.Shape":
+    import Part
+    v1 = _vec_from(p1)
+    v2 = _vec_from(p2)
+    direction = v2 - v1
+    length = direction.Length
+    if length <= 0:
+        raise ValueError("strut endpoints must be distinct")
+    if radius <= 0:
+        raise ValueError("strut radius must be > 0")
+
+    cylinder = Part.makeCylinder(float(radius), length)
+
+    z_axis = FreeCAD.Vector(0, 0, 1)
+    rot = FreeCAD.Rotation(z_axis, direction)
+    cylinder.Placement = FreeCAD.Placement(v1, rot)
+
+    if end_caps == "round":
+        sphere1 = Part.makeSphere(float(radius))
+        sphere1.Placement = FreeCAD.Placement(v1, FreeCAD.Rotation())
+        sphere2 = Part.makeSphere(float(radius))
+        sphere2.Placement = FreeCAD.Placement(v2, FreeCAD.Rotation())
+        return cylinder.fuse([sphere1, sphere2]).removeSplitter()
+
+    return cylinder
+
+
+def _build_gear_shape(
+    module: float,
+    tooth_count: int,
+    thickness: float,
+    pressure_angle_deg: float,
+    hub_radius: float,
+    bore_radius: float,
+    helix_angle_deg: float,
+) -> "Part.Shape":
+    import math
+    import Part
+
+    if module <= 0:
+        raise ValueError("module must be > 0")
+    if tooth_count < 4:
+        raise ValueError("tooth_count must be >= 4")
+    if thickness <= 0:
+        raise ValueError("thickness must be > 0")
+    if hub_radius < 0:
+        raise ValueError("hub_radius must be >= 0")
+    if bore_radius < 0:
+        raise ValueError("bore_radius must be >= 0")
+
+    pitch_radius = module * tooth_count / 2.0
+    addendum = module
+    dedendum = 1.25 * module
+    base_radius = pitch_radius * math.cos(math.radians(pressure_angle_deg))
+    outer_radius = pitch_radius + addendum
+    root_radius = max(pitch_radius - dedendum, 1e-3)
+
+    if bore_radius >= outer_radius:
+        raise ValueError("bore_radius must be < outer_radius")
+    if hub_radius >= outer_radius:
+        raise ValueError("hub_radius must be < outer_radius")
+
+    def _involute_point(r: float) -> tuple[float, float]:
+        if r < base_radius:
+            r = base_radius
+        alpha = math.acos(base_radius / r)
+        inv = math.tan(alpha) - alpha
+        return r * math.cos(inv), r * math.sin(inv)
+
+    samples = 12
+    half_pitch_angle = math.pi / tooth_count
+    pitch_inv = math.tan(math.radians(pressure_angle_deg)) - math.radians(pressure_angle_deg)
+    tooth_thickness_angle = (math.pi / (2.0 * tooth_count)) - 2.0 * pitch_inv
+
+    rise = []
+    for i in range(samples + 1):
+        r = base_radius + (outer_radius - base_radius) * i / samples
+        x, y = _involute_point(r)
+        rise.append((x, y))
+
+    angle_offset = half_pitch_angle - tooth_thickness_angle / 2.0
+
+    def _rotate(point, angle):
+        c = math.cos(angle)
+        s = math.sin(angle)
+        return point[0] * c - point[1] * s, point[0] * s + point[1] * c
+
+    flank_a = [_rotate(p, -angle_offset) for p in rise]
+    flank_b = [_rotate((p[0], -p[1]), angle_offset) for p in rise]
+
+    tooth_points = []
+    if root_radius < base_radius:
+        root_a_angle = -half_pitch_angle
+        tooth_points.append((root_radius * math.cos(root_a_angle), root_radius * math.sin(root_a_angle)))
+    tooth_points.extend(flank_a)
+    tooth_points.extend(reversed(flank_b))
+    if root_radius < base_radius:
+        root_b_angle = half_pitch_angle
+        tooth_points.append((root_radius * math.cos(root_b_angle), root_radius * math.sin(root_b_angle)))
+
+    profile_points: list[FreeCAD.Vector] = []
+    for tooth_idx in range(tooth_count):
+        rot_angle = 2.0 * math.pi * tooth_idx / tooth_count
+        for px, py in tooth_points:
+            x, y = _rotate((px, py), rot_angle)
+            profile_points.append(FreeCAD.Vector(x, y, 0))
+
+    profile_points.append(profile_points[0])
+
+    edges = []
+    for i in range(len(profile_points) - 1):
+        edges.append(Part.LineSegment(profile_points[i], profile_points[i + 1]).toShape())
+    wire = Part.Wire(edges)
+    if not wire.isClosed():
+        raise RuntimeError("Generated gear profile is not a closed wire")
+
+    face = Part.Face(wire)
+
+    if helix_angle_deg:
+        helix_rad = math.radians(helix_angle_deg)
+        twist = thickness * math.tan(helix_rad) / pitch_radius
+        steps = max(8, int(abs(math.degrees(twist)) // 5))
+        sections = []
+        for i in range(steps + 1):
+            t = i / steps
+            ring_face = face.copy()
+            ring_face.Placement = FreeCAD.Placement(
+                FreeCAD.Vector(0, 0, t * thickness),
+                FreeCAD.Rotation(FreeCAD.Vector(0, 0, 1), math.degrees(t * twist)),
+            )
+            sections.append(ring_face.OuterWire)
+        loft = Part.makeLoft(sections, True, False, False)
+        gear_solid = Part.Solid(loft)
+    else:
+        gear_solid = face.extrude(FreeCAD.Vector(0, 0, float(thickness)))
+
+    if hub_radius > 0:
+        hub = Part.makeCylinder(float(hub_radius), float(thickness))
+        gear_solid = gear_solid.fuse(hub).removeSplitter()
+
+    if bore_radius > 0:
+        bore = Part.makeCylinder(float(bore_radius), float(thickness) + 2.0)
+        bore.Placement = FreeCAD.Placement(FreeCAD.Vector(0, 0, -1.0), FreeCAD.Rotation())
+        gear_solid = gear_solid.cut(bore)
+
+    return gear_solid
+
+
+def _compute_pattern_placements(kind: str, count: int, params: dict[str, Any]) -> list["FreeCAD.Placement"]:
+    import math
+
+    placements: list[FreeCAD.Placement] = []
+    if count <= 0:
+        return placements
+
+    kind_norm = (kind or "").strip().lower()
+
+    if kind_norm in ("circular", "polar"):
+        center = _vec_from(params.get("center") or [0, 0, 0])
+        axis = _vec_from(params.get("axis") or [0, 0, 1])
+        if axis.Length == 0:
+            raise ValueError("axis vector cannot be zero")
+        axis.normalize()
+        total_angle = float(params.get("total_angle_deg", 360.0))
+        full_circle = bool(params.get("full_circle", abs(total_angle) >= 360.0 - 1e-6))
+        include_first = bool(params.get("include_first", True))
+
+        if full_circle:
+            step = 360.0 / count
+        else:
+            step = total_angle / max(count - 1, 1)
+
+        start_index = 0 if include_first else 1
+        for i in range(start_index, count + (0 if include_first else 1)):
+            angle = step * i
+            rotation = FreeCAD.Rotation(axis, angle)
+            translated_center = FreeCAD.Vector(center.x, center.y, center.z)
+            placement = FreeCAD.Placement(translated_center, rotation, translated_center)
+            placements.append(placement)
+        return placements
+
+    if kind_norm == "linear":
+        direction = _vec_from(params.get("direction") or [1, 0, 0])
+        if direction.Length == 0:
+            raise ValueError("direction vector cannot be zero")
+        spacing = float(params.get("spacing", 0.0))
+        if spacing == 0.0:
+            length = float(params.get("length", 0.0))
+            spacing = length / max(count - 1, 1) if length else direction.Length
+        direction.normalize()
+        for i in range(count):
+            offset = direction * (spacing * i)
+            placements.append(FreeCAD.Placement(offset, FreeCAD.Rotation()))
+        return placements
+
+    if kind_norm == "grid":
+        cols = int(params.get("cols", count))
+        rows = int(params.get("rows", 1))
+        spacing_x = float(params.get("spacing_x", 0.0))
+        spacing_y = float(params.get("spacing_y", 0.0))
+        u_dir = _vec_from(params.get("u_axis") or [1, 0, 0])
+        v_dir = _vec_from(params.get("v_axis") or [0, 1, 0])
+        if u_dir.Length == 0 or v_dir.Length == 0:
+            raise ValueError("u_axis and v_axis must be non-zero")
+        u_dir.normalize()
+        v_dir.normalize()
+        for r in range(rows):
+            for c in range(cols):
+                offset = u_dir * (spacing_x * c) + v_dir * (spacing_y * r)
+                placements.append(FreeCAD.Placement(offset, FreeCAD.Rotation()))
+        return placements
+
+    raise ValueError(f"Unknown pattern kind '{kind}'. Use 'circular', 'linear', or 'grid'.")
+
+
+def _bbox_dict_full(bbox) -> dict[str, Any]:
+    info = _bbox_to_dict(bbox) or {}
+    if not info:
+        return info
+    info["center"] = {
+        "x": (info["x_min"] + info["x_max"]) / 2.0,
+        "y": (info["y_min"] + info["y_max"]) / 2.0,
+        "z": (info["z_min"] + info["z_max"]) / 2.0,
+    }
+    info["diagonal"] = float(((info["x_max"] - info["x_min"]) ** 2
+                               + (info["y_max"] - info["y_min"]) ** 2
+                               + (info["z_max"] - info["z_min"]) ** 2) ** 0.5)
+    return info
+
+
+def _resolve_subshape(obj, sub: str | None):
+    if obj is None:
+        return None
+    shape = getattr(obj, "Shape", None)
+    if shape is None:
+        return None
+    if not sub:
+        return shape
+    sub_lower = sub.lower()
+    try:
+        if sub_lower.startswith("face"):
+            idx = int(sub[4:])
+            return shape.Faces[idx - 1]
+        if sub_lower.startswith("edge"):
+            idx = int(sub[4:])
+            return shape.Edges[idx - 1]
+        if sub_lower.startswith("vertex"):
+            idx = int(sub[6:])
+            return shape.Vertexes[idx - 1]
+    except (ValueError, IndexError):
+        return None
+    return shape
+
+
+def _point_for_distance(doc, identifier: str | dict | list | tuple) -> tuple[FreeCAD.Vector | None, str]:
+    if isinstance(identifier, (list, tuple, dict)) and not isinstance(identifier, str):
+        try:
+            return _vec_from(identifier), f"point{tuple(_vec_from(identifier))}"
+        except Exception:
+            return None, str(identifier)
+
+    text = str(identifier)
+    ref, sub = _resolve_target(doc, text)
+    if ref is None:
+        return None, text
+
+    sub_shape = _resolve_subshape(ref, sub)
+    if sub_shape is None:
+        return None, text
+
+    try:
+        if hasattr(sub_shape, "Point"):
+            p = sub_shape.Point
+            return FreeCAD.Vector(p.x, p.y, p.z), text
+    except Exception:
+        pass
+    try:
+        cog = sub_shape.CenterOfMass
+        return FreeCAD.Vector(cog.x, cog.y, cog.z), text
+    except Exception:
+        pass
+    try:
+        bb = sub_shape.BoundBox
+        return FreeCAD.Vector(bb.Center.x, bb.Center.y, bb.Center.z), text
+    except Exception:
+        return None, text
 
 
 class FreeCADRPC:
