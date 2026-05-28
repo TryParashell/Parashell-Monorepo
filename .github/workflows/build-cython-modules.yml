@@ -1,0 +1,161 @@
+name: Build Cython Modules
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "Parashell-Modules/Source/**"
+      - ".github/workflows/build-cython-modules.yml"
+      - ".github/scripts/cython_compile.py"
+      - ".github/scripts/cython_assemble.py"
+      - ".github/cython-modules.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-cython-modules-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  discover:
+    name: Discover modules
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build compile matrix
+        id: matrix
+        shell: bash
+        run: |
+          oses='["ubuntu-latest","windows-latest","macos-latest"]'
+          matrix=$(jq -c -n \
+            --slurpfile cfg .github/cython-modules.json \
+            --argjson oses "$oses" '
+              { include: [
+                  ($cfg[0] | to_entries[]) as $m |
+                  $oses[] as $o |
+                  {
+                    module: $m.key,
+                    skip_compile: ($m.value.skip_compile // []),
+                    os: $o
+                  }
+                ] }
+            ')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  compile:
+    name: Compile ${{ matrix.module }} on ${{ matrix.os }}
+    needs: discover
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.discover.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "Cython>=3.0,<4.0" "setuptools>=68" "wheel"
+
+      - name: Compile module
+        shell: bash
+        env:
+          MODULE: ${{ matrix.module }}
+          OS_NAME: ${{ matrix.os }}
+          SKIP_COMPILE_JSON: ${{ toJson(matrix.skip_compile) }}
+        run: |
+          mapfile -t skip_args < <(echo "$SKIP_COMPILE_JSON" | jq -r '.[]')
+          python .github/scripts/cython_compile.py \
+            --module "$MODULE" \
+            --source-dir "Parashell-Modules/Source/$MODULE" \
+            --output-dir "build/cython/$MODULE/$OS_NAME" \
+            --skip-compile "${skip_args[@]}"
+
+      - name: Upload compiled artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cython-${{ matrix.module }}-${{ matrix.os }}
+          path: build/cython/${{ matrix.module }}/${{ matrix.os }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Assemble and publish
+    needs:
+      - discover
+      - compile
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download all compiled artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: build/artifacts
+
+      - name: Assemble FreeCAD-compatible addon folders
+        shell: bash
+        run: |
+          modules=$(jq -r 'keys[]' .github/cython-modules.json)
+          for module in $modules; do
+            mapfile -t bin_dirs < <(find "build/artifacts" -maxdepth 1 -type d -name "cython-${module}-*")
+            if [ ${#bin_dirs[@]} -eq 0 ]; then
+              echo "No compiled artifacts found for module '$module'" >&2
+              exit 1
+            fi
+            mapfile -t skip_args < <(jq -r --arg m "$module" '.[$m].skip_compile // [] | .[]' .github/cython-modules.json)
+            python .github/scripts/cython_assemble.py \
+              --module "$module" \
+              --source-dir "Parashell-Modules/Source/${module}" \
+              --binaries-dirs "${bin_dirs[@]}" \
+              --output-dir "Parashell-Modules/Cython/${module}" \
+              --skip-compile "${skip_args[@]}"
+          done
+
+      - name: Commit and push compiled output
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Parashell-Modules/Cython
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          short_sha=$(echo "$COMMIT_SHA" | cut -c1-7)
+          git commit -m "ci: rebuild Cython modules from ${short_sha}"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "Push attempt $attempt failed, rebasing and retrying..."
+            git fetch origin main
+            git rebase origin/main
+          done
+          echo "Failed to push compiled output after 3 attempts" >&2
+          exit 1
