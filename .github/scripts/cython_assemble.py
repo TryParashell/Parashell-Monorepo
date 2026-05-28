@@ -113,14 +113,27 @@ def main() -> None:
         default=[],
         help="Filenames shipped as plain Python (must match the compile step)",
     )
+    parser.add_argument(
+        "--skip-compile-json",
+        default=None,
+        help="JSON array of filenames shipped as plain Python (alternative to --skip-compile)",
+    )
     args = parser.parse_args()
+
+    skip = list(args.skip_compile)
+    if args.skip_compile_json:
+        import json
+        parsed = json.loads(args.skip_compile_json)
+        if not isinstance(parsed, list) or not all(isinstance(x, str) for x in parsed):
+            raise SystemExit("--skip-compile-json must be a JSON array of strings")
+        skip.extend(parsed)
 
     assemble_module(
         args.module,
         Path(args.source_dir),
         [Path(p) for p in args.binaries_dirs],
         Path(args.output_dir),
-        set(args.skip_compile),
+        {s.strip() for s in skip if s.strip()},
     )
 
 

@@ -78,12 +78,11 @@ jobs:
           OS_NAME: ${{ matrix.os }}
           SKIP_COMPILE_JSON: ${{ toJson(matrix.skip_compile) }}
         run: |
-          mapfile -t skip_args < <(echo "$SKIP_COMPILE_JSON" | jq -r '.[]')
           python .github/scripts/cython_compile.py \
             --module "$MODULE" \
             --source-dir "Parashell-Modules/Source/$MODULE" \
             --output-dir "build/cython/$MODULE/$OS_NAME" \
-            --skip-compile "${skip_args[@]}"
+            --skip-compile-json "$SKIP_COMPILE_JSON"
 
       - name: Upload compiled artifact
         uses: actions/upload-artifact@v4
@@ -126,13 +125,13 @@ jobs:
               echo "No compiled artifacts found for module '$module'" >&2
               exit 1
             fi
-            mapfile -t skip_args < <(jq -r --arg m "$module" '.[$m].skip_compile // [] | .[]' .github/cython-modules.json)
+            skip_json=$(jq -c --arg m "$module" '.[$m].skip_compile // []' .github/cython-modules.json)
             python .github/scripts/cython_assemble.py \
               --module "$module" \
               --source-dir "Parashell-Modules/Source/${module}" \
               --binaries-dirs "${bin_dirs[@]}" \
               --output-dir "Parashell-Modules/Cython/${module}" \
-              --skip-compile "${skip_args[@]}"
+              --skip-compile-json "$skip_json"
           done
 
       - name: Commit and push compiled output

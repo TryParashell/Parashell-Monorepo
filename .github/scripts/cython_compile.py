@@ -94,8 +94,10 @@ def compile_module(
 
     for skipped in skip_compile:
         if not (source_dir / skipped).is_file():
+            existing = sorted(p.name for p in source_dir.iterdir() if p.is_file())
             raise SystemExit(
-                f"skip_compile entry '{skipped}' not found in {source_dir}"
+                f"skip_compile entry '{skipped}' not found in {source_dir}. "
+                f"Files present: {existing}"
             )
 
     if output_dir.exists():
@@ -151,13 +153,26 @@ def main() -> None:
         default=[],
         help="Filenames to ship as plain Python without Cython compilation",
     )
+    parser.add_argument(
+        "--skip-compile-json",
+        default=None,
+        help="JSON array of filenames to ship as plain Python (alternative to --skip-compile)",
+    )
     args = parser.parse_args()
+
+    skip = list(args.skip_compile)
+    if args.skip_compile_json:
+        import json
+        parsed = json.loads(args.skip_compile_json)
+        if not isinstance(parsed, list) or not all(isinstance(x, str) for x in parsed):
+            raise SystemExit("--skip-compile-json must be a JSON array of strings")
+        skip.extend(parsed)
 
     compile_module(
         args.module,
         Path(args.source_dir),
         Path(args.output_dir),
-        set(args.skip_compile),
+        {s.strip() for s in skip if s.strip()},
     )
 
 
