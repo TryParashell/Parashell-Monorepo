@@ -108,10 +108,6 @@ def _plugin_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
-def _mcp_script():
-    return os.path.join(_plugin_dir(), "bridge.py")
-
-
 def _rpc_host():
     return "localhost"
 
@@ -163,18 +159,19 @@ def start():
             )
             return False
 
-        mcp_script = _mcp_script()
-        if not os.path.isfile(mcp_script):
-            FreeCAD.Console.PrintError(
-                f"Parashell MCP: mcp.py not found at {mcp_script}.\n"
-            )
-            return False
+        plugin_dir = _plugin_dir()
 
         env = os.environ.copy()
+        existing_pythonpath = env.get("PYTHONPATH", "")
+        if existing_pythonpath:
+            env["PYTHONPATH"] = plugin_dir + os.pathsep + existing_pythonpath
+        else:
+            env["PYTHONPATH"] = plugin_dir
 
         cmd = [
             python,
-            mcp_script,
+            "-m",
+            "bridge",
             "--host",
             _rpc_host(),
         ]
@@ -182,7 +179,7 @@ def start():
         _create_win_job()
 
         popen_kwargs = {
-            "cwd": os.path.dirname(mcp_script),
+            "cwd": plugin_dir,
             "env": env,
             "stdin": subprocess.PIPE,
             "stdout": subprocess.PIPE,
