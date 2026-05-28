@@ -1,0 +1,2574 @@
+import FreeCAD
+import FreeCADGui
+
+import base64
+import contextlib
+import hashlib
+import io
+import ipaddress
+import os
+import queue
+import tempfile
+import threading
+from dataclasses import dataclass, field
+from functools import cache
+from typing import Any
+from xmlrpc.server import SimpleXMLRPCServer
+
+QtCore = None
+
+
+def set_qtcore(qtcore_module):
+    global QtCore
+    QtCore = qtcore_module
+
+
+def _resolve_qtcore():
+    global QtCore
+    if QtCore is not None:
+        return QtCore
+    try:
+        from PySide6 import QtCore as _qc
+        QtCore = _qc
+        return QtCore
+    except Exception:
+        pass
+    try:
+        from PySide2 import QtCore as _qc
+        QtCore = _qc
+        return QtCore
+    except Exception:
+        pass
+    try:
+        from PySide import QtCore as _qc
+        QtCore = _qc
+        return QtCore
+    except Exception:
+        pass
+    raise RuntimeError("Cannot import QtCore from PySide6, PySide2, or PySide")
+
+
+def _get_optional_app_type(name: str) -> type | tuple[type, ...] | None:
+    value = getattr(FreeCAD, name, None)
+    if isinstance(value, type):
+        return value
+    if isinstance(value, tuple) and all(isinstance(item, type) for item in value):
+        return value
+    return None
+
+
+_COLOR_TYPE = _get_optional_app_type("Color")
+
+
+def _serialize_value(value):
+    if isinstance(value, (int, float, str, bool)):
+        return value
+    elif isinstance(value, FreeCAD.Vector):
+        return {"x": value.x, "y": value.y, "z": value.z}
+    elif isinstance(value, FreeCAD.Rotation):
+        return {
+            "Axis": {"x": value.Axis.x, "y": value.Axis.y, "z": value.Axis.z},
+            "Angle": value.Angle,
+        }
+    elif isinstance(value, FreeCAD.Placement):
+        return {
+            "Base": _serialize_value(value.Base),
+            "Rotation": _serialize_value(value.Rotation),
+        }
+    elif isinstance(value, (list, tuple)):
+        return [_serialize_value(v) for v in value]
+    elif _COLOR_TYPE is not None and isinstance(value, _COLOR_TYPE):
+        return tuple(value)
+    else:
+        return str(value)
+
+
+def _serialize_shape(shape):
+    if shape is None:
+        return None
+    out = {}
+    for attr, key in (
+        ("Volume", "Volume"),
+        ("Area", "Area"),
+    ):
+        try:
+            out[key] = float(getattr(shape, attr))
+        except Exception:
+            pass
+    for attr, key in (
+        ("Vertexes", "VertexCount"),
+        ("Edges", "EdgeCount"),
+        ("Faces", "FaceCount"),
+    ):
+        try:
+            out[key] = len(getattr(shape, attr))
+        except Exception:
+            pass
+    return out
+
+
+def _serialize_view_object(view):
+    if view is None:
+        return None
+    out = {}
+    for attr in ("ShapeColor", "Transparency", "Visibility", "DisplayMode", "LineColor", "PointColor", "LineWidth", "PointSize"):
+        try:
+            if hasattr(view, attr):
+                out[attr] = _serialize_value(getattr(view, attr))
+        except Exception:
+            continue
+    return out
+
+
+def serialize_object(obj):
+    if isinstance(obj, list):
+        return [serialize_object(item) for item in obj]
+    elif isinstance(obj, FreeCAD.Document):
+        return {
+            "Name": obj.Name,
+            "Label": obj.Label,
+            "FileName": obj.FileName,
+            "Objects": [serialize_object(child) for child in obj.Objects],
+        }
+    else:
+        result = {
+            "Name": obj.Name,
+            "Label": obj.Label,
+            "TypeId": obj.TypeId,
+            "Properties": {},
+            "Placement": _serialize_value(getattr(obj, "Placement", None)),
+            "Shape": _serialize_shape(getattr(obj, "Shape", None)),
+            "ViewObject": {},
+        }
+        for prop in obj.PropertiesList:
+            try:
+                result["Properties"][prop] = _serialize_value(getattr(obj, prop))
+            except Exception as e:
+                result["Properties"][prop] = f"<error: {str(e)}>"
+        if hasattr(obj, "ViewObject") and obj.ViewObject is not None:
+            result["ViewObject"] = _serialize_view_object(obj.ViewObject)
+        if str(getattr(obj, "TypeId", "")).startswith("Sketcher::SketchObject"):
+            try:
+                result["Sketch"] = {
+                    "Attachment": _serialize_sketch_attachment(obj),
+                    "GeometryCount": len(list(getattr(obj, "Geometry", []) or [])),
+                    "ConstraintCount": len(list(getattr(obj, "Constraints", []) or [])),
+                    "Geometry": [
+                        _serialize_sketch_geometry(
+                            g,
+                            i,
+                            bool(_safe_get_construction(obj, i)),
+                        )
+                        for i, g in enumerate(list(getattr(obj, "Geometry", []) or []))
+                    ],
+                    "Constraints": [
+                        _serialize_sketch_constraint(c, i)
+                        for i, c in enumerate(list(getattr(obj, "Constraints", []) or []))
+                    ],
+                    "OpenVertices": _serialize_open_vertices(obj),
+                }
+            except Exception as e:
+                result["Sketch"] = {"error": f"<sketch serialize error: {e}>"}
+        return result
+
+
+def _safe_get_construction(sketch, i: int) -> bool:
+    try:
+        return bool(sketch.getConstruction(i))
+    except Exception:
+        return False
+
+
+def _serialize_open_vertices(sketch) -> list[dict[str, Any] | None]:
+    try:
+        if hasattr(sketch, "OpenVertices"):
+            return [_vec_to_dict(v) for v in sketch.OpenVertices]
+    except Exception:
+        pass
+    return []
+
+
+def _insert_part_from_library(relative_path: str) -> None:
+    parts_lib_path = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "parts_library")
+    part_path = os.path.join(parts_lib_path, relative_path)
+    if not os.path.exists(part_path):
+        raise FileNotFoundError(f"Not found: {part_path}")
+    FreeCADGui.ActiveDocument.mergeProject(part_path)
+
+
+_SKETCH_POS_FROM_NAME = {
+    "none": 0,
+    "any": 0,
+    "curve": 0,
+    "edge": 0,
+    "start": 1,
+    "first": 1,
+    "begin": 1,
+    "end": 2,
+    "last": 2,
+    "center": 3,
+    "mid": 3,
+    "midpoint": 3,
+}
+
+_SKETCH_POS_NAME = {0: "none", 1: "start", 2: "end", 3: "center"}
+
+
+def _to_pos_id(value) -> int:
+    if value is None:
+        return 0
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        if value not in (0, 1, 2, 3):
+            raise ValueError(f"Invalid sketch position id {value}; expected 0..3")
+        return value
+    if isinstance(value, str):
+        key = value.strip().lower()
+        if key in _SKETCH_POS_FROM_NAME:
+            return _SKETCH_POS_FROM_NAME[key]
+        raise ValueError(f"Invalid sketch position name '{value}'")
+    raise TypeError(f"Cannot interpret sketch position from {type(value).__name__}")
+
+
+def _vec_to_dict(v):
+    if v is None:
+        return None
+    return {"x": float(v.x), "y": float(v.y), "z": float(v.z)}
+
+
+def _vec_from(value):
+    if value is None:
+        return None
+    if isinstance(value, FreeCAD.Vector):
+        return FreeCAD.Vector(value.x, value.y, value.z)
+    if isinstance(value, dict):
+        return FreeCAD.Vector(
+            float(value.get("x", 0.0)),
+            float(value.get("y", 0.0)),
+            float(value.get("z", 0.0)),
+        )
+    if isinstance(value, (list, tuple)):
+        if len(value) < 2:
+            raise ValueError(f"Vector requires at least 2 components, got {len(value)}")
+        x = float(value[0])
+        y = float(value[1])
+        z = float(value[2]) if len(value) >= 3 else 0.0
+        return FreeCAD.Vector(x, y, z)
+    raise TypeError(f"Cannot interpret vector from {type(value).__name__}")
+
+
+def _angle_to_rad(value, unit: str | None) -> float:
+    import math
+    f = float(value)
+    if unit is None or unit.lower() in ("deg", "degree", "degrees"):
+        return math.radians(f)
+    if unit.lower() in ("rad", "radian", "radians"):
+        return f
+    raise ValueError(f"Unknown angle unit '{unit}'")
+
+
+def _serialize_sketch_geometry(geom, index: int, is_construction: bool):
+    cls_name = type(geom).__name__
+    base = {
+        "index": int(index),
+        "type": cls_name,
+        "construction": bool(is_construction),
+    }
+    try:
+        if cls_name in ("GeomLineSegment", "LineSegment"):
+            base["start_point"] = _vec_to_dict(geom.StartPoint)
+            base["end_point"] = _vec_to_dict(geom.EndPoint)
+        elif cls_name in ("GeomCircle", "Circle"):
+            base["center"] = _vec_to_dict(geom.Center)
+            base["radius"] = float(geom.Radius)
+            base["normal"] = _vec_to_dict(getattr(geom, "Axis", None))
+        elif cls_name in ("GeomArcOfCircle", "ArcOfCircle"):
+            import math
+            base["center"] = _vec_to_dict(geom.Center)
+            base["radius"] = float(geom.Radius)
+            base["normal"] = _vec_to_dict(getattr(geom, "Axis", None))
+            first_rad = float(geom.FirstParameter)
+            last_rad = float(geom.LastParameter)
+            base["first_parameter_rad"] = first_rad
+            base["last_parameter_rad"] = last_rad
+            base["first_parameter_deg"] = math.degrees(first_rad)
+            base["last_parameter_deg"] = math.degrees(last_rad)
+            try:
+                base["start_point"] = _vec_to_dict(geom.StartPoint)
+                base["end_point"] = _vec_to_dict(geom.EndPoint)
+            except Exception:
+                pass
+        elif cls_name in ("GeomPoint", "Point"):
+            base["position"] = {"x": float(geom.X), "y": float(geom.Y), "z": float(geom.Z)}
+        elif cls_name in ("GeomEllipse", "Ellipse"):
+            base["center"] = _vec_to_dict(geom.Center)
+            base["major_radius"] = float(geom.MajorRadius)
+            base["minor_radius"] = float(geom.MinorRadius)
+            base["normal"] = _vec_to_dict(getattr(geom, "Axis", None))
+            base["major_axis_direction"] = _vec_to_dict(getattr(geom, "XAxis", None))
+        elif cls_name in ("GeomArcOfEllipse", "ArcOfEllipse"):
+            import math
+            base["center"] = _vec_to_dict(geom.Center)
+            base["major_radius"] = float(geom.MajorRadius)
+            base["minor_radius"] = float(geom.MinorRadius)
+            base["normal"] = _vec_to_dict(getattr(geom, "Axis", None))
+            base["first_parameter_rad"] = float(geom.FirstParameter)
+            base["last_parameter_rad"] = float(geom.LastParameter)
+            base["first_parameter_deg"] = math.degrees(float(geom.FirstParameter))
+            base["last_parameter_deg"] = math.degrees(float(geom.LastParameter))
+        elif cls_name in ("GeomBSplineCurve", "BSplineCurve"):
+            try:
+                base["degree"] = int(geom.Degree)
+                base["periodic"] = bool(geom.isPeriodic())
+                base["pole_count"] = int(geom.NbPoles)
+                base["poles"] = [_vec_to_dict(p) for p in geom.getPoles()]
+            except Exception:
+                base["details_unavailable"] = True
+        else:
+            base["repr"] = str(geom)
+    except Exception as e:
+        base["error"] = f"<serialize error: {e}>"
+    return base
+
+
+def _serialize_sketch_constraint(constr, index: int):
+    out = {
+        "index": int(index),
+        "type": str(getattr(constr, "Type", "")),
+        "name": str(getattr(constr, "Name", "") or ""),
+    }
+    for attr, key in (
+        ("First", "first"),
+        ("FirstPos", "first_pos_id"),
+        ("Second", "second"),
+        ("SecondPos", "second_pos_id"),
+        ("Third", "third"),
+        ("ThirdPos", "third_pos_id"),
+    ):
+        if hasattr(constr, attr):
+            try:
+                v = getattr(constr, attr)
+                out[key] = int(v)
+                if key.endswith("pos_id"):
+                    out[key.replace("_id", "_name")] = _SKETCH_POS_NAME.get(int(v), "unknown")
+            except Exception:
+                pass
+    if hasattr(constr, "Value"):
+        try:
+            out["value"] = float(constr.Value)
+        except Exception:
+            try:
+                out["value"] = str(constr.Value)
+            except Exception:
+                pass
+    if hasattr(constr, "IsDriving"):
+        try:
+            out["driving"] = bool(constr.IsDriving)
+        except Exception:
+            pass
+    if hasattr(constr, "IsActive"):
+        try:
+            out["active"] = bool(constr.IsActive)
+        except Exception:
+            pass
+    return out
+
+
+def _serialize_sketch_attachment(sketch):
+    info = {"map_mode": None, "support": []}
+    try:
+        if hasattr(sketch, "MapMode"):
+            info["map_mode"] = str(sketch.MapMode)
+    except Exception:
+        pass
+
+    support_attr = None
+    for attr in ("AttachmentSupport", "Support"):
+        if hasattr(sketch, attr):
+            try:
+                support_attr = getattr(sketch, attr)
+            except Exception:
+                continue
+            if support_attr is not None:
+                break
+
+    if support_attr is None:
+        return info
+
+    entries = []
+    try:
+        for entry in support_attr:
+            if entry is None:
+                continue
+            if isinstance(entry, tuple) and len(entry) == 2:
+                ref_obj, sub = entry
+                obj_name = getattr(ref_obj, "Name", str(ref_obj))
+                if isinstance(sub, (list, tuple)):
+                    for s in sub:
+                        entries.append({"object": obj_name, "subelement": str(s)})
+                else:
+                    entries.append({"object": obj_name, "subelement": str(sub) if sub else ""})
+            else:
+                entries.append({"raw": str(entry)})
+    except TypeError:
+        entries.append({"raw": str(support_attr)})
+
+    info["support"] = entries
+    return info
+
+
+def _serialize_full_sketch(sketch):
+    out = {
+        "Name": sketch.Name,
+        "Label": sketch.Label,
+        "TypeId": sketch.TypeId,
+        "Placement": _serialize_value(getattr(sketch, "Placement", None)),
+        "Attachment": _serialize_sketch_attachment(sketch),
+        "GeometryCount": 0,
+        "ConstraintCount": 0,
+        "Geometry": [],
+        "Constraints": [],
+        "OpenVertices": [],
+    }
+
+    geometry = list(getattr(sketch, "Geometry", []) or [])
+    out["GeometryCount"] = len(geometry)
+    for i, g in enumerate(geometry):
+        try:
+            is_construction = bool(sketch.getConstruction(i))
+        except Exception:
+            is_construction = False
+        out["Geometry"].append(_serialize_sketch_geometry(g, i, is_construction))
+
+    constraints = list(getattr(sketch, "Constraints", []) or [])
+    out["ConstraintCount"] = len(constraints)
+    for i, c in enumerate(constraints):
+        out["Constraints"].append(_serialize_sketch_constraint(c, i))
+
+    try:
+        if hasattr(sketch, "OpenVertices"):
+            out["OpenVertices"] = [_vec_to_dict(v) for v in sketch.OpenVertices]
+    except Exception:
+        pass
+
+    out["Shape"] = _serialize_shape(getattr(sketch, "Shape", None))
+    return out
+
+
+def _build_part_geometry(geom_dict: dict):
+    import Part
+    if not isinstance(geom_dict, dict):
+        raise TypeError("geometry entry must be a dict")
+    gtype = str(geom_dict.get("type", "")).strip()
+    if not gtype:
+        raise ValueError("geometry entry missing 'type'")
+
+    key = gtype.lower().replace("geom", "")
+
+    if key in ("linesegment", "line"):
+        start = _vec_from(geom_dict.get("start") or geom_dict.get("start_point") or geom_dict.get("StartPoint"))
+        end = _vec_from(geom_dict.get("end") or geom_dict.get("end_point") or geom_dict.get("EndPoint"))
+        if start is None or end is None:
+            raise ValueError("LineSegment requires 'start' and 'end'")
+        return Part.LineSegment(start, end)
+
+    if key == "point":
+        pos = _vec_from(geom_dict.get("position") or geom_dict.get("point") or geom_dict.get("Position"))
+        if pos is None:
+            raise ValueError("Point requires 'position'")
+        return Part.Point(pos)
+
+    if key == "circle":
+        center = _vec_from(geom_dict.get("center") or geom_dict.get("Center"))
+        radius = geom_dict.get("radius") or geom_dict.get("Radius")
+        if center is None or radius is None:
+            raise ValueError("Circle requires 'center' and 'radius'")
+        normal = _vec_from(geom_dict.get("normal") or geom_dict.get("axis") or geom_dict.get("Axis")) or FreeCAD.Vector(0, 0, 1)
+        c = Part.Circle()
+        c.Center = center
+        c.Axis = normal
+        c.Radius = float(radius)
+        return c
+
+    if key in ("arcofcircle", "arc"):
+        center = _vec_from(geom_dict.get("center") or geom_dict.get("Center"))
+        radius = geom_dict.get("radius") or geom_dict.get("Radius")
+        if center is None or radius is None:
+            raise ValueError("ArcOfCircle requires 'center' and 'radius'")
+        normal = _vec_from(geom_dict.get("normal") or geom_dict.get("axis") or geom_dict.get("Axis")) or FreeCAD.Vector(0, 0, 1)
+        unit = geom_dict.get("angle_unit") or geom_dict.get("angle_units")
+        first_in = geom_dict.get("start_angle", geom_dict.get("first_parameter", geom_dict.get("FirstParameter")))
+        last_in = geom_dict.get("end_angle", geom_dict.get("last_parameter", geom_dict.get("LastParameter")))
+        if first_in is None or last_in is None:
+            raise ValueError("ArcOfCircle requires 'start_angle' and 'end_angle' (or first/last_parameter)")
+        first_rad = _angle_to_rad(first_in, unit)
+        last_rad = _angle_to_rad(last_in, unit)
+        c = Part.Circle()
+        c.Center = center
+        c.Axis = normal
+        c.Radius = float(radius)
+        return Part.ArcOfCircle(c, first_rad, last_rad)
+
+    if key == "ellipse":
+        center = _vec_from(geom_dict.get("center") or geom_dict.get("Center"))
+        major_radius = geom_dict.get("major_radius") or geom_dict.get("MajorRadius")
+        minor_radius = geom_dict.get("minor_radius") or geom_dict.get("MinorRadius")
+        if center is None or major_radius is None or minor_radius is None:
+            raise ValueError("Ellipse requires 'center', 'major_radius', and 'minor_radius'")
+        major_dir = _vec_from(geom_dict.get("major_axis_direction") or geom_dict.get("major_axis")) or FreeCAD.Vector(1, 0, 0)
+        s1 = FreeCAD.Vector(center.x + major_dir.x * float(major_radius),
+                            center.y + major_dir.y * float(major_radius),
+                            center.z + major_dir.z * float(major_radius))
+        normal = _vec_from(geom_dict.get("normal") or geom_dict.get("axis")) or FreeCAD.Vector(0, 0, 1)
+        ortho = normal.cross(major_dir)
+        ortho_len = ortho.Length
+        if ortho_len == 0:
+            ortho = FreeCAD.Vector(0, 1, 0)
+            ortho_len = 1.0
+        ortho.normalize()
+        s2 = FreeCAD.Vector(center.x + ortho.x * float(minor_radius),
+                            center.y + ortho.y * float(minor_radius),
+                            center.z + ortho.z * float(minor_radius))
+        return Part.Ellipse(s1, s2, center)
+
+    raise ValueError(f"Unsupported geometry type '{gtype}'")
+
+
+def _build_sketch_constraint(constr_dict: dict):
+    import Sketcher
+    if not isinstance(constr_dict, dict):
+        raise TypeError("constraint entry must be a dict")
+    ctype = str(constr_dict.get("type", "")).strip()
+    if not ctype:
+        raise ValueError("constraint entry missing 'type'")
+
+    name = constr_dict.get("name", "") or ""
+
+    def _need_int(key):
+        if key not in constr_dict or constr_dict[key] is None:
+            raise ValueError(f"Constraint '{ctype}' requires '{key}'")
+        return int(constr_dict[key])
+
+    def _need_float(key):
+        if key not in constr_dict or constr_dict[key] is None:
+            raise ValueError(f"Constraint '{ctype}' requires '{key}'")
+        return float(constr_dict[key])
+
+    def _opt_pos(key, default=0):
+        if key not in constr_dict or constr_dict[key] is None:
+            return default
+        return _to_pos_id(constr_dict[key])
+
+    norm = ctype.lower().replace(" ", "").replace("_", "")
+
+    if norm == "coincident":
+        c = Sketcher.Constraint("Coincident", _need_int("first"), _opt_pos("first_pos", 1),
+                                _need_int("second"), _opt_pos("second_pos", 1))
+    elif norm == "horizontal":
+        if "first_pos" in constr_dict or "second" in constr_dict:
+            c = Sketcher.Constraint("Horizontal", _need_int("first"), _opt_pos("first_pos", 1),
+                                    _need_int("second"), _opt_pos("second_pos", 1))
+        else:
+            c = Sketcher.Constraint("Horizontal", _need_int("first"))
+    elif norm == "vertical":
+        if "first_pos" in constr_dict or "second" in constr_dict:
+            c = Sketcher.Constraint("Vertical", _need_int("first"), _opt_pos("first_pos", 1),
+                                    _need_int("second"), _opt_pos("second_pos", 1))
+        else:
+            c = Sketcher.Constraint("Vertical", _need_int("first"))
+    elif norm == "equal":
+        c = Sketcher.Constraint("Equal", _need_int("first"), _need_int("second"))
+    elif norm == "parallel":
+        c = Sketcher.Constraint("Parallel", _need_int("first"), _need_int("second"))
+    elif norm == "perpendicular":
+        c = Sketcher.Constraint("Perpendicular", _need_int("first"), _need_int("second"))
+    elif norm == "tangent":
+        if "first_pos" in constr_dict or "second_pos" in constr_dict:
+            c = Sketcher.Constraint("Tangent", _need_int("first"), _opt_pos("first_pos", 0),
+                                    _need_int("second"), _opt_pos("second_pos", 0))
+        else:
+            c = Sketcher.Constraint("Tangent", _need_int("first"), _need_int("second"))
+    elif norm == "distance":
+        if "second" in constr_dict and constr_dict["second"] is not None:
+            c = Sketcher.Constraint("Distance",
+                                    _need_int("first"), _opt_pos("first_pos", 1),
+                                    int(constr_dict["second"]), _opt_pos("second_pos", 1),
+                                    _need_float("value"))
+        elif "first_pos" in constr_dict and constr_dict["first_pos"] is not None:
+            c = Sketcher.Constraint("Distance",
+                                    _need_int("first"), _to_pos_id(constr_dict["first_pos"]),
+                                    _need_float("value"))
+        else:
+            c = Sketcher.Constraint("Distance", _need_int("first"), _need_float("value"))
+    elif norm == "distancex":
+        if "second" in constr_dict and constr_dict["second"] is not None:
+            c = Sketcher.Constraint("DistanceX",
+                                    _need_int("first"), _opt_pos("first_pos", 1),
+                                    int(constr_dict["second"]), _opt_pos("second_pos", 1),
+                                    _need_float("value"))
+        else:
+            c = Sketcher.Constraint("DistanceX", _need_int("first"), _need_float("value"))
+    elif norm == "distancey":
+        if "second" in constr_dict and constr_dict["second"] is not None:
+            c = Sketcher.Constraint("DistanceY",
+                                    _need_int("first"), _opt_pos("first_pos", 1),
+                                    int(constr_dict["second"]), _opt_pos("second_pos", 1),
+                                    _need_float("value"))
+        else:
+            c = Sketcher.Constraint("DistanceY", _need_int("first"), _need_float("value"))
+    elif norm == "radius":
+        c = Sketcher.Constraint("Radius", _need_int("first"), _need_float("value"))
+    elif norm == "diameter":
+        c = Sketcher.Constraint("Diameter", _need_int("first"), _need_float("value"))
+    elif norm == "angle":
+        unit = constr_dict.get("angle_unit") or constr_dict.get("angle_units") or "deg"
+        value_rad = _angle_to_rad(_need_float("value"), unit)
+        if "second" in constr_dict and constr_dict["second"] is not None:
+            if "first_pos" in constr_dict or "second_pos" in constr_dict:
+                c = Sketcher.Constraint("Angle",
+                                        _need_int("first"), _opt_pos("first_pos", 0),
+                                        int(constr_dict["second"]), _opt_pos("second_pos", 0),
+                                        value_rad)
+            else:
+                c = Sketcher.Constraint("Angle", _need_int("first"), int(constr_dict["second"]), value_rad)
+        else:
+            c = Sketcher.Constraint("Angle", _need_int("first"), value_rad)
+    elif norm == "pointonobject":
+        c = Sketcher.Constraint("PointOnObject",
+                                _need_int("first"), _opt_pos("first_pos", 1),
+                                _need_int("second"))
+    elif norm == "symmetric":
+        if "third_pos" in constr_dict and constr_dict.get("third_pos") is not None:
+            c = Sketcher.Constraint("Symmetric",
+                                    _need_int("first"), _opt_pos("first_pos", 1),
+                                    _need_int("second"), _opt_pos("second_pos", 1),
+                                    _need_int("third"), _opt_pos("third_pos", 1))
+        else:
+            c = Sketcher.Constraint("Symmetric",
+                                    _need_int("first"), _opt_pos("first_pos", 1),
+                                    _need_int("second"), _opt_pos("second_pos", 1),
+                                    _need_int("third"))
+    elif norm == "block":
+        c = Sketcher.Constraint("Block", _need_int("first"))
+    else:
+        raise ValueError(f"Unsupported constraint type '{ctype}'")
+
+    if name:
+        try:
+            c.Name = str(name)
+        except Exception:
+            pass
+    return c
+
+
+_FAILURE_STATE_TOKENS = {
+    "Invalid",
+    "Touched",
+    "Error",
+    "Restore Error",
+    "Recompute Error",
+    "Restore_Error",
+    "Recompute_Error",
+}
+
+
+def _bbox_to_dict(bbox):
+    if bbox is None:
+        return None
+    try:
+        return {
+            "x_min": float(bbox.XMin),
+            "y_min": float(bbox.YMin),
+            "z_min": float(bbox.ZMin),
+            "x_max": float(bbox.XMax),
+            "y_max": float(bbox.YMax),
+            "z_max": float(bbox.ZMax),
+            "x_length": float(bbox.XLength),
+            "y_length": float(bbox.YLength),
+            "z_length": float(bbox.ZLength),
+        }
+    except Exception:
+        return None
+
+
+def _object_health(obj) -> dict[str, Any]:
+    state = list(getattr(obj, "State", []) or [])
+    must_execute = False
+    try:
+        if hasattr(obj, "mustExecute"):
+            must_execute = bool(obj.mustExecute())
+        elif hasattr(obj, "MustExecute"):
+            must_execute = bool(getattr(obj, "MustExecute"))
+    except Exception:
+        must_execute = False
+
+    issues: list[str] = []
+    for token in state:
+        if token in _FAILURE_STATE_TOKENS and token not in ("Touched",):
+            issues.append(f"state:{token}")
+    if must_execute:
+        issues.append("must_execute")
+
+    info: dict[str, Any] = {
+        "name": obj.Name,
+        "label": getattr(obj, "Label", obj.Name),
+        "type_id": getattr(obj, "TypeId", ""),
+        "state": state,
+        "must_execute": must_execute,
+    }
+
+    shape = getattr(obj, "Shape", None)
+    if shape is not None:
+        try:
+            is_null = bool(shape.isNull())
+        except Exception:
+            is_null = None
+        try:
+            is_valid_shape = bool(shape.isValid())
+        except Exception:
+            is_valid_shape = None
+        try:
+            is_closed = bool(shape.isClosed())
+        except Exception:
+            is_closed = None
+
+        try:
+            volume = float(shape.Volume)
+        except Exception:
+            volume = None
+        try:
+            area = float(shape.Area)
+        except Exception:
+            area = None
+        try:
+            vertex_count = len(shape.Vertexes)
+        except Exception:
+            vertex_count = None
+        try:
+            edge_count = len(shape.Edges)
+        except Exception:
+            edge_count = None
+        try:
+            face_count = len(shape.Faces)
+        except Exception:
+            face_count = None
+        try:
+            solid_count = len(shape.Solids)
+        except Exception:
+            solid_count = None
+
+        try:
+            bbox = _bbox_to_dict(shape.BoundBox)
+        except Exception:
+            bbox = None
+
+        shape_type = type(shape).__name__
+        info["shape"] = {
+            "type": shape_type,
+            "is_null": is_null,
+            "is_valid": is_valid_shape,
+            "is_closed": is_closed,
+            "volume": volume,
+            "area": area,
+            "vertex_count": vertex_count,
+            "edge_count": edge_count,
+            "face_count": face_count,
+            "solid_count": solid_count,
+            "bbox": bbox,
+        }
+
+        if is_null is True:
+            issues.append("shape:null")
+        if is_valid_shape is False:
+            issues.append("shape:invalid")
+        if vertex_count == 0 and edge_count == 0 and face_count == 0 and solid_count == 0:
+            issues.append("shape:empty")
+        if shape_type in ("Solid", "Compound") and (volume is not None) and volume <= 0.0:
+            issues.append("shape:zero_volume")
+    else:
+        info["shape"] = None
+
+    sketch_info = None
+    if str(getattr(obj, "TypeId", "")).startswith("Sketcher::SketchObject"):
+        sketch_info = {}
+        try:
+            sketch_info["geometry_count"] = len(list(getattr(obj, "Geometry", []) or []))
+        except Exception:
+            pass
+        try:
+            sketch_info["constraint_count"] = len(list(getattr(obj, "Constraints", []) or []))
+        except Exception:
+            pass
+        for attr, key in (
+            ("FullyConstrained", "fully_constrained"),
+            ("OpenVertices", "open_vertex_count"),
+        ):
+            if hasattr(obj, attr):
+                try:
+                    val = getattr(obj, attr)
+                    if attr == "OpenVertices":
+                        sketch_info[key] = len(list(val))
+                    else:
+                        sketch_info[key] = bool(val)
+                except Exception:
+                    pass
+        if hasattr(obj, "MapMode"):
+            try:
+                sketch_info["map_mode"] = str(obj.MapMode)
+            except Exception:
+                pass
+        info["sketch"] = sketch_info
+
+    info["issues"] = issues
+    info["healthy"] = len(issues) == 0
+    return info
+
+
+@cache
+def _get_parts_list() -> list[str]:
+    parts_lib_path = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "parts_library")
+    if not os.path.exists(parts_lib_path):
+        raise FileNotFoundError(f"Not found: {parts_lib_path}")
+    parts = []
+    for root, _, files in os.walk(parts_lib_path):
+        for file in files:
+            if file.endswith(".FCStd"):
+                parts.append(os.path.relpath(os.path.join(root, file), parts_lib_path))
+    return parts
+
+
+class LocalOnlyXMLRPCServer(SimpleXMLRPCServer):
+    def __init__(self, addr, **kwargs):
+        self._allowed_network = ipaddress.ip_network("127.0.0.0/8")
+        super().__init__(addr, **kwargs)
+
+    def verify_request(self, request, client_address):
+        client_ip = client_address[0]
+        try:
+            addr = ipaddress.ip_address(client_ip)
+            if addr in self._allowed_network:
+                return True
+        except ValueError:
+            pass
+        FreeCAD.Console.PrintWarning(f"MCP RPC: Rejected connection from {client_ip}\n")
+        return False
+
+
+rpc_request_queue = queue.Queue()
+rpc_response_queue = queue.Queue()
+
+
+def process_gui_tasks():
+    while not rpc_request_queue.empty():
+        task = rpc_request_queue.get()
+        res = task()
+        if res is not None:
+            rpc_response_queue.put(res)
+    _resolve_qtcore().QTimer.singleShot(500, process_gui_tasks)
+
+
+@dataclass
+class _Object:
+    name: str
+    type: str | None = None
+    analysis: str | None = None
+    properties: dict[str, Any] = field(default_factory=dict)
+
+
+def _set_object_property(doc, obj, properties: dict[str, Any]):
+    for prop, val in properties.items():
+        try:
+            if prop in obj.PropertiesList:
+                if prop == "Placement" and isinstance(val, dict):
+                    if "Base" in val:
+                        pos = val["Base"]
+                    elif "Position" in val:
+                        pos = val["Position"]
+                    else:
+                        pos = {}
+                    rot = val.get("Rotation", {})
+                    placement = FreeCAD.Placement(
+                        FreeCAD.Vector(pos.get("x", 0), pos.get("y", 0), pos.get("z", 0)),
+                        FreeCAD.Rotation(
+                            FreeCAD.Vector(
+                                rot.get("Axis", {}).get("x", 0),
+                                rot.get("Axis", {}).get("y", 0),
+                                rot.get("Axis", {}).get("z", 1),
+                            ),
+                            rot.get("Angle", 0),
+                        ),
+                    )
+                    setattr(obj, prop, placement)
+                elif isinstance(getattr(obj, prop), FreeCAD.Vector) and isinstance(val, dict):
+                    setattr(obj, prop, FreeCAD.Vector(val.get("x", 0), val.get("y", 0), val.get("z", 0)))
+                elif prop in ["Base", "Tool", "Source", "Profile"] and isinstance(val, str):
+                    ref_obj = doc.getObject(val)
+                    if ref_obj:
+                        setattr(obj, prop, ref_obj)
+                    else:
+                        raise ValueError(f"Referenced object '{val}' not found.")
+                elif prop == "References" and isinstance(val, list):
+                    refs = []
+                    for ref_name, face in val:
+                        ref_obj = doc.getObject(ref_name)
+                        if ref_obj:
+                            refs.append((ref_obj, face))
+                        else:
+                            raise ValueError(f"Referenced object '{ref_name}' not found.")
+                    setattr(obj, prop, refs)
+                else:
+                    setattr(obj, prop, val)
+            elif prop == "ShapeColor" and isinstance(val, (list, tuple)):
+                setattr(obj.ViewObject, prop, (float(val[0]), float(val[1]), float(val[2]), float(val[3])))
+            elif prop == "ViewObject" and isinstance(val, dict):
+                for k, v in val.items():
+                    if k == "ShapeColor":
+                        setattr(obj.ViewObject, k, (float(v[0]), float(v[1]), float(v[2]), float(v[3])))
+                    else:
+                        setattr(obj.ViewObject, k, v)
+            else:
+                setattr(obj, prop, val)
+        except Exception as e:
+            FreeCAD.Console.PrintError(f"Property '{prop}' assignment error: {e}\n")
+
+
+_VIEW_PRESETS = {
+    "Isometric": lambda v: v.viewIsometric(),
+    "Front": lambda v: v.viewFront(),
+    "Back": lambda v: v.viewBack(),
+    "Top": lambda v: v.viewTop(),
+    "Bottom": lambda v: v.viewBottom(),
+    "Right": lambda v: v.viewRight(),
+    "Left": lambda v: v.viewLeft(),
+    "Dimetric": lambda v: v.viewDimetric(),
+    "Trimetric": lambda v: v.viewTrimetric(),
+}
+
+
+_VALID_DISPLAY_MODES = (
+    "Shaded",
+    "Wireframe",
+    "Flat Lines",
+    "Hidden line",
+    "Points",
+    "As is",
+    "FlatLines",
+    "HiddenLine",
+)
+
+
+def _make_object_uid(doc_name: str, obj_name: str) -> str:
+    raw = f"obj|{doc_name}|{obj_name}".encode("utf-8")
+    return "obj_" + hashlib.sha1(raw).hexdigest()[:12]
+
+
+def _make_sub_uid(doc_name: str, obj_name: str, sub_kind: str, sub_index: int) -> str:
+    raw = f"sub|{doc_name}|{obj_name}|{sub_kind}|{sub_index}".encode("utf-8")
+    return "sub_" + hashlib.sha1(raw).hexdigest()[:12]
+
+
+def _resolve_target(doc, identifier: str):
+    if not identifier:
+        return None, None
+    if identifier.startswith("obj_") or identifier.startswith("sub_"):
+        for o in doc.Objects:
+            if _make_object_uid(doc.Name, o.Name) == identifier:
+                return o, None
+            if hasattr(o, "Shape") and o.Shape is not None:
+                shape = o.Shape
+                try:
+                    for i in range(len(shape.Faces)):
+                        if _make_sub_uid(doc.Name, o.Name, "Face", i + 1) == identifier:
+                            return o, f"Face{i + 1}"
+                    for i in range(len(shape.Edges)):
+                        if _make_sub_uid(doc.Name, o.Name, "Edge", i + 1) == identifier:
+                            return o, f"Edge{i + 1}"
+                    for i in range(len(shape.Vertexes)):
+                        if _make_sub_uid(doc.Name, o.Name, "Vertex", i + 1) == identifier:
+                            return o, f"Vertex{i + 1}"
+                except Exception:
+                    pass
+        return None, None
+
+    if "#" in identifier:
+        obj_part, sub_part = identifier.split("#", 1)
+        ref = doc.getObject(obj_part)
+        return ref, sub_part if ref else (None, None)
+    ref = doc.getObject(identifier)
+    return ref, None
+
+
+def _capture_view_object_state(view_obj) -> dict[str, Any]:
+    state: dict[str, Any] = {}
+    for attr in ("Visibility", "DisplayMode", "LineColor", "ShapeColor", "Transparency",
+                 "LineWidth", "PointSize", "BoundingBox", "Selectable", "DrawStyle"):
+        try:
+            if hasattr(view_obj, attr):
+                state[attr] = getattr(view_obj, attr)
+        except Exception:
+            pass
+    return state
+
+
+def _restore_view_object_state(view_obj, state: dict[str, Any]) -> None:
+    for attr, value in state.items():
+        try:
+            setattr(view_obj, attr, value)
+        except Exception:
+            continue
+
+
+def _apply_display_mode(view_obj, mode: str) -> None:
+    if mode is None:
+        return
+    if not hasattr(view_obj, "DisplayMode"):
+        return
+    candidates = [mode]
+    normalized = mode.replace(" ", "").lower()
+    aliases = {
+        "wireframe": ["Wireframe"],
+        "shaded": ["Shaded"],
+        "flatlines": ["Flat Lines", "FlatLines"],
+        "hiddenline": ["Hidden line", "HiddenLine"],
+        "points": ["Points"],
+        "asis": ["As is"],
+    }
+    candidates.extend(aliases.get(normalized, []))
+
+    available: list[str] = []
+    try:
+        available = [str(m) for m in view_obj.listDisplayModes()]
+    except Exception:
+        try:
+            available = list(getattr(view_obj, "DisplayMode").getEnumerations())
+        except Exception:
+            available = []
+
+    for c in candidates:
+        if not available or c in available:
+            try:
+                view_obj.DisplayMode = c
+                return
+            except Exception:
+                continue
+
+
+def _apply_view_overrides(
+    doc,
+    display_mode: str | None,
+    hide: list[str] | None,
+    show_only: list[str] | None,
+    highlight: list[str] | None,
+    highlight_color: tuple[float, float, float] | None,
+) -> dict[str, dict[str, Any]]:
+    saved: dict[str, dict[str, Any]] = {}
+    if doc is None:
+        return saved
+
+    def _save(o):
+        if o is None or not hasattr(o, "ViewObject") or o.ViewObject is None:
+            return
+        if o.Name in saved:
+            return
+        saved[o.Name] = _capture_view_object_state(o.ViewObject)
+
+    show_only_targets: set[str] = set()
+    if show_only:
+        for ident in show_only:
+            ref, _ = _resolve_target(doc, ident)
+            if ref is not None:
+                show_only_targets.add(ref.Name)
+
+    if show_only_targets:
+        for o in doc.Objects:
+            if not hasattr(o, "ViewObject") or o.ViewObject is None:
+                continue
+            _save(o)
+            try:
+                o.ViewObject.Visibility = (o.Name in show_only_targets)
+            except Exception:
+                pass
+
+    if hide:
+        for ident in hide:
+            ref, _ = _resolve_target(doc, ident)
+            if ref is None or not hasattr(ref, "ViewObject") or ref.ViewObject is None:
+                continue
+            _save(ref)
+            try:
+                ref.ViewObject.Visibility = False
+            except Exception:
+                pass
+
+    if display_mode is not None:
+        for o in doc.Objects:
+            if not hasattr(o, "ViewObject") or o.ViewObject is None:
+                continue
+            try:
+                if not o.ViewObject.Visibility:
+                    continue
+            except Exception:
+                continue
+            _save(o)
+            _apply_display_mode(o.ViewObject, display_mode)
+
+    if highlight:
+        color = highlight_color or (1.0, 0.4, 0.0)
+        try:
+            FreeCADGui.Selection.clearSelection()
+        except Exception:
+            pass
+        for ident in highlight:
+            ref, sub = _resolve_target(doc, ident)
+            if ref is None:
+                continue
+            if hasattr(ref, "ViewObject") and ref.ViewObject is not None:
+                _save(ref)
+                try:
+                    ref.ViewObject.LineColor = color
+                except Exception:
+                    pass
+                try:
+                    ref.ViewObject.LineWidth = 4.0
+                except Exception:
+                    pass
+                try:
+                    ref.ViewObject.Visibility = True
+                except Exception:
+                    pass
+            try:
+                if sub:
+                    FreeCADGui.Selection.addSelection(ref, sub)
+                else:
+                    FreeCADGui.Selection.addSelection(ref)
+            except Exception:
+                pass
+
+    return saved
+
+
+def _restore_view_overrides(doc, saved: dict[str, dict[str, Any]]) -> None:
+    if not saved or doc is None:
+        return
+    for name, state in saved.items():
+        ref = doc.getObject(name)
+        if ref is None or not hasattr(ref, "ViewObject") or ref.ViewObject is None:
+            continue
+        _restore_view_object_state(ref.ViewObject, state)
+    try:
+        FreeCADGui.Selection.clearSelection()
+    except Exception:
+        pass
+
+
+def _serialize_snapshot_node(obj, doc_name: str, include_subelements: bool) -> dict[str, Any]:
+    type_id = str(getattr(obj, "TypeId", ""))
+    node: dict[str, Any] = {
+        "uid": _make_object_uid(doc_name, obj.Name),
+        "name": obj.Name,
+        "label": getattr(obj, "Label", obj.Name),
+        "type_id": type_id,
+        "category": _feature_category(type_id),
+    }
+    view = getattr(obj, "ViewObject", None)
+    if view is not None:
+        try:
+            node["visible"] = bool(getattr(view, "Visibility", True))
+        except Exception:
+            node["visible"] = True
+        try:
+            if hasattr(view, "DisplayMode"):
+                node["display_mode"] = str(view.DisplayMode)
+        except Exception:
+            pass
+    else:
+        node["visible"] = True
+
+    shape = getattr(obj, "Shape", None)
+    if shape is not None:
+        try:
+            node["shape_type"] = type(shape).__name__
+        except Exception:
+            pass
+        sub_counts = {}
+        try:
+            sub_counts["faces"] = len(shape.Faces)
+        except Exception:
+            pass
+        try:
+            sub_counts["edges"] = len(shape.Edges)
+        except Exception:
+            pass
+        try:
+            sub_counts["vertices"] = len(shape.Vertexes)
+        except Exception:
+            pass
+        if sub_counts:
+            node["sub_counts"] = sub_counts
+
+        if include_subelements:
+            faces, edges, vertices = [], [], []
+            try:
+                for i in range(len(shape.Faces)):
+                    f = shape.Faces[i]
+                    entry: dict[str, Any] = {
+                        "uid": _make_sub_uid(doc_name, obj.Name, "Face", i + 1),
+                        "ref": f"{obj.Name}#Face{i + 1}",
+                        "index": i + 1,
+                    }
+                    try:
+                        entry["area"] = float(f.Area)
+                    except Exception:
+                        pass
+                    try:
+                        cog = f.CenterOfMass
+                        entry["center"] = {"x": float(cog.x), "y": float(cog.y), "z": float(cog.z)}
+                    except Exception:
+                        pass
+                    faces.append(entry)
+            except Exception:
+                pass
+            try:
+                for i in range(len(shape.Edges)):
+                    e = shape.Edges[i]
+                    entry = {
+                        "uid": _make_sub_uid(doc_name, obj.Name, "Edge", i + 1),
+                        "ref": f"{obj.Name}#Edge{i + 1}",
+                        "index": i + 1,
+                    }
+                    try:
+                        entry["length"] = float(e.Length)
+                    except Exception:
+                        pass
+                    edges.append(entry)
+            except Exception:
+                pass
+            try:
+                for i in range(len(shape.Vertexes)):
+                    v = shape.Vertexes[i]
+                    entry = {
+                        "uid": _make_sub_uid(doc_name, obj.Name, "Vertex", i + 1),
+                        "ref": f"{obj.Name}#Vertex{i + 1}",
+                        "index": i + 1,
+                    }
+                    try:
+                        p = v.Point
+                        entry["position"] = {"x": float(p.x), "y": float(p.y), "z": float(p.z)}
+                    except Exception:
+                        pass
+                    vertices.append(entry)
+            except Exception:
+                pass
+            if faces:
+                node["faces"] = faces
+            if edges:
+                node["edges"] = edges
+            if vertices:
+                node["vertices"] = vertices
+
+    children = list(getattr(obj, "Group", []) or [])
+    if children:
+        node["children"] = [_serialize_snapshot_node(c, doc_name, include_subelements) for c in children]
+    return node
+
+
+_FEATURE_LINK_PROPS = (
+    "BaseFeature",
+    "Profile",
+    "Sketch",
+    "Sketches",
+    "Tool",
+    "Source",
+    "Base",
+    "Objects",
+    "References",
+    "Spine",
+    "Path",
+    "Sections",
+    "Reversed",
+    "ReferenceAxis",
+    "Refine",
+    "ProfileBased",
+    "UpToFace",
+    "UpToShape",
+    "SupportingFace",
+    "Support",
+    "AttachmentSupport",
+    "Originals",
+)
+
+
+def _link_target_names(value) -> list[str]:
+    out: list[str] = []
+    if value is None:
+        return out
+    if isinstance(value, FreeCAD.DocumentObject):
+        out.append(value.Name)
+        return out
+    if isinstance(value, (list, tuple)):
+        for entry in value:
+            out.extend(_link_target_names(entry))
+        return out
+    if isinstance(value, dict):
+        for v in value.values():
+            out.extend(_link_target_names(v))
+        return out
+    return out
+
+
+def _collect_feature_links(obj) -> list[dict[str, Any]]:
+    links: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    try:
+        for prop in obj.PropertiesList:
+            try:
+                type_id = obj.getTypeIdOfProperty(prop)
+            except Exception:
+                type_id = ""
+            try:
+                value = getattr(obj, prop)
+            except Exception:
+                continue
+
+            is_link_type = (
+                "Link" in type_id
+                or "PropertyLinkSub" in type_id
+                or prop in _FEATURE_LINK_PROPS
+            )
+            if not is_link_type and not isinstance(value, FreeCAD.DocumentObject):
+                if not (isinstance(value, (list, tuple)) and value
+                        and any(isinstance(x, FreeCAD.DocumentObject) or
+                                (isinstance(x, tuple) and x and isinstance(x[0], FreeCAD.DocumentObject))
+                                for x in value)):
+                    continue
+
+            if "PropertyLinkSub" in type_id and isinstance(value, tuple) and len(value) == 2:
+                ref_obj, sub = value
+                if isinstance(ref_obj, FreeCAD.DocumentObject):
+                    sub_list = list(sub) if isinstance(sub, (list, tuple)) else ([sub] if sub else [])
+                    if not sub_list:
+                        sub_list = [""]
+                    for s in sub_list:
+                        key = (prop, ref_obj.Name, str(s) if s else "")
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        links.append({
+                            "property": prop,
+                            "target": ref_obj.Name,
+                            "subelement": str(s) if s else "",
+                        })
+                continue
+
+            if isinstance(value, list) and value and all(
+                isinstance(e, tuple) and len(e) == 2 and isinstance(e[0], FreeCAD.DocumentObject)
+                for e in value
+            ):
+                for ref_obj, sub in value:
+                    sub_list = list(sub) if isinstance(sub, (list, tuple)) else ([sub] if sub else [])
+                    if not sub_list:
+                        sub_list = [""]
+                    for s in sub_list:
+                        key = (prop, ref_obj.Name, str(s) if s else "")
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        links.append({
+                            "property": prop,
+                            "target": ref_obj.Name,
+                            "subelement": str(s) if s else "",
+                        })
+                continue
+
+            for target_name in _link_target_names(value):
+                key = (prop, target_name, "")
+                if key in seen:
+                    continue
+                seen.add(key)
+                links.append({
+                    "property": prop,
+                    "target": target_name,
+                    "subelement": "",
+                })
+    except Exception:
+        pass
+
+    return links
+
+
+def _serialize_feature_node(obj) -> dict[str, Any]:
+    type_id = str(getattr(obj, "TypeId", ""))
+    node: dict[str, Any] = {
+        "name": obj.Name,
+        "label": getattr(obj, "Label", obj.Name),
+        "type_id": type_id,
+        "category": _feature_category(type_id),
+        "links": _collect_feature_links(obj),
+        "state": list(getattr(obj, "State", []) or []),
+    }
+    try:
+        if hasattr(obj, "mustExecute"):
+            node["must_execute"] = bool(obj.mustExecute())
+        elif hasattr(obj, "MustExecute"):
+            node["must_execute"] = bool(getattr(obj, "MustExecute"))
+    except Exception:
+        node["must_execute"] = False
+
+    shape = getattr(obj, "Shape", None)
+    if shape is not None:
+        try:
+            is_null = bool(shape.isNull())
+        except Exception:
+            is_null = None
+        try:
+            is_valid = bool(shape.isValid())
+        except Exception:
+            is_valid = None
+        try:
+            volume = float(shape.Volume)
+        except Exception:
+            volume = None
+        node["shape_summary"] = {
+            "type": type(shape).__name__,
+            "is_null": is_null,
+            "is_valid": is_valid,
+            "volume": volume,
+        }
+
+    if type_id.startswith("Sketcher::SketchObject"):
+        try:
+            node["sketch_summary"] = {
+                "geometry_count": len(list(getattr(obj, "Geometry", []) or [])),
+                "constraint_count": len(list(getattr(obj, "Constraints", []) or [])),
+                "fully_constrained": bool(getattr(obj, "FullyConstrained", False)) if hasattr(obj, "FullyConstrained") else None,
+                "map_mode": str(getattr(obj, "MapMode")) if hasattr(obj, "MapMode") else None,
+            }
+        except Exception:
+            pass
+
+    return node
+
+
+def _feature_category(type_id: str) -> str:
+    if type_id.startswith("PartDesign::Body"):
+        return "Body"
+    if type_id.startswith("Sketcher::SketchObject"):
+        return "Sketch"
+    if type_id.startswith("PartDesign::"):
+        return "PartDesignFeature"
+    if type_id.startswith("Part::"):
+        return "PartFeature"
+    if "Plane" in type_id or "Line" in type_id or "Datum" in type_id or "ShapeBinder" in type_id:
+        return "Datum"
+    return "Other"
+
+
+def _serialize_partdesign_body(body, tracked: set[str]) -> dict[str, Any]:    tracked.add(body.Name)
+
+    group = list(getattr(body, "Group", []) or [])
+    sequence: list[dict[str, Any]] = []
+    feature_section: list[dict[str, Any]] = []
+
+    tip = getattr(body, "Tip", None)
+    tip_name = tip.Name if isinstance(tip, FreeCAD.DocumentObject) else None
+
+    sketch_to_consumer: dict[str, list[str]] = {}
+
+    for child in group:
+        tracked.add(child.Name)
+        node = _serialize_feature_node(child)
+        node["is_tip"] = (child.Name == tip_name)
+        type_id = str(getattr(child, "TypeId", ""))
+
+        if type_id.startswith("Sketcher::SketchObject"):
+            feature_section.append(node)
+        elif type_id.startswith("PartDesign::"):
+            for link in node.get("links", []):
+                if link.get("property") in ("Profile", "Sketch", "Sketches"):
+                    sketch_to_consumer.setdefault(link["target"], []).append(child.Name)
+            sequence.append(node)
+        else:
+            feature_section.append(node)
+
+    for sketch_node in feature_section:
+        if sketch_node.get("category") == "Sketch":
+            consumers = sketch_to_consumer.get(sketch_node["name"], [])
+            sketch_node["consumed_by"] = consumers
+
+    feature_chain: list[dict[str, Any]] = []
+    name_to_seq = {n["name"]: n for n in sequence}
+    for n in sequence:
+        previous: list[str] = []
+        for link in n.get("links", []):
+            if link.get("property") == "BaseFeature" and link.get("target") in name_to_seq:
+                previous.append(link["target"])
+        n["base_features"] = previous
+        feature_chain.append(n)
+
+    return {
+        "name": body.Name,
+        "label": getattr(body, "Label", body.Name),
+        "type_id": str(getattr(body, "TypeId", "")),
+        "tip": tip_name,
+        "feature_count": len(sequence),
+        "sketch_count": sum(1 for n in feature_section if n.get("category") == "Sketch"),
+        "datum_count": sum(1 for n in feature_section if n.get("category") not in ("Sketch", "PartDesignFeature")),
+        "feature_chain": feature_chain,
+        "sketches_and_datums": feature_section,
+    }
+
+
+class FreeCADRPC:
+    TIMEOUT = 30
+
+
+    def ping(self):
+        return True
+
+    def create_document(self, name="New_Document"):
+        rpc_request_queue.put(lambda: self._create_document_gui(name))
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if res is True:
+            return {"success": True, "document_name": name}
+        return {"success": False, "error": res}
+
+    def create_object(self, doc_name, obj_data: dict[str, Any]):
+        obj = _Object(
+            name=obj_data.get("Name", "New_Object"),
+            type=obj_data["Type"],
+            analysis=obj_data.get("Analysis", None),
+            properties=obj_data.get("Properties", {}),
+        )
+        rpc_request_queue.put(lambda: self._create_object_gui(doc_name, obj))
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if res is True:
+            return {"success": True, "object_name": obj.name}
+        return {"success": False, "error": res}
+
+    def edit_object(self, doc_name: str, obj_name: str, properties: dict[str, Any]) -> dict[str, Any]:
+        obj = _Object(name=obj_name, properties=properties.get("Properties", {}))
+        rpc_request_queue.put(lambda: self._edit_object_gui(doc_name, obj))
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if res is True:
+            return {"success": True, "object_name": obj.name}
+        return {"success": False, "error": res}
+
+    def delete_object(self, doc_name: str, obj_name: str):
+        rpc_request_queue.put(lambda: self._delete_object_gui(doc_name, obj_name))
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if res is True:
+            return {"success": True, "object_name": obj_name}
+        return {"success": False, "error": res}
+
+    def execute_code(self, code: str) -> dict[str, Any]:
+        output_buffer = io.StringIO()
+
+        def task():
+            try:
+                with contextlib.redirect_stdout(output_buffer):
+                    exec(code, globals())
+                FreeCAD.Console.PrintMessage("Python code executed successfully.\n")
+                return True
+            except Exception as e:
+                FreeCAD.Console.PrintError(f"Error executing Python code: {e}\n")
+                return f"Error executing Python code: {e}\n"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if res is True:
+            return {"success": True, "message": "Python code execution scheduled. \nOutput: " + output_buffer.getvalue()}
+        return {"success": False, "error": res}
+
+    def get_objects(self, doc_name):
+        doc = FreeCAD.getDocument(doc_name)
+        if doc:
+            return [serialize_object(obj) for obj in doc.Objects]
+        return []
+
+    def get_object(self, doc_name, obj_name):
+        doc = FreeCAD.getDocument(doc_name)
+        if doc:
+            obj = doc.getObject(obj_name)
+            return serialize_object(obj) if obj else None
+        return None
+
+    def insert_part_from_library(self, relative_path):
+        rpc_request_queue.put(lambda: self._insert_part_from_library_gui(relative_path))
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if res is True:
+            return {"success": True, "message": "Part inserted from library."}
+        return {"success": False, "error": res}
+
+    def list_documents(self):
+        return list(FreeCAD.listDocuments().keys())
+
+    def get_parts_list(self):
+        return _get_parts_list()
+
+    def get_sketch(self, doc_name: str, sketch_name: str) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                sketch = doc.getObject(sketch_name)
+                if not sketch:
+                    return f"Object '{sketch_name}' not found in '{doc_name}'"
+                if not str(getattr(sketch, "TypeId", "")).startswith("Sketcher::SketchObject"):
+                    return f"Object '{sketch_name}' is not a Sketcher::SketchObject (TypeId={sketch.TypeId})"
+                return _serialize_full_sketch(sketch)
+            except Exception as e:
+                return f"get_sketch error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, "sketch": res}
+        return {"success": False, "error": str(res)}
+
+    def edit_sketch_geometry(
+        self,
+        doc_name: str,
+        sketch_name: str,
+        operation: str = "append",
+        geometry: list[dict[str, Any]] | None = None,
+        delete_indices: list[int] | None = None,
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        op = (operation or "append").strip().lower()
+        if op not in ("append", "replace", "delete"):
+            return {"success": False, "error": f"Unknown operation '{operation}'. Use 'append', 'replace', or 'delete'."}
+
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                sketch = doc.getObject(sketch_name)
+                if not sketch:
+                    return f"Object '{sketch_name}' not found in '{doc_name}'"
+                if not str(getattr(sketch, "TypeId", "")).startswith("Sketcher::SketchObject"):
+                    return f"Object '{sketch_name}' is not a Sketcher::SketchObject"
+
+                added_indices: list[int] = []
+                deleted_indices: list[int] = []
+
+                if op in ("replace", "delete"):
+                    if op == "replace":
+                        target_count = len(list(getattr(sketch, "Geometry", []) or []))
+                        for idx in sorted(range(target_count), reverse=True):
+                            sketch.delGeometry(int(idx))
+                            deleted_indices.append(int(idx))
+                    else:
+                        if not delete_indices:
+                            return "operation='delete' requires non-empty 'delete_indices'"
+                        unique_sorted = sorted({int(i) for i in delete_indices}, reverse=True)
+                        for idx in unique_sorted:
+                            sketch.delGeometry(idx)
+                            deleted_indices.append(idx)
+
+                if op in ("append", "replace"):
+                    entries = geometry or []
+                    for entry in entries:
+                        is_construction = bool(entry.get("construction", False))
+                        part_geom = _build_part_geometry(entry)
+                        new_id = sketch.addGeometry(part_geom, is_construction)
+                        if isinstance(new_id, list):
+                            added_indices.extend(int(i) for i in new_id)
+                        else:
+                            added_indices.append(int(new_id))
+
+                if recompute:
+                    sketch.recompute()
+                    doc.recompute()
+
+                return {
+                    "added_indices": added_indices,
+                    "deleted_indices": sorted(set(deleted_indices)),
+                    "geometry_count": len(list(getattr(sketch, "Geometry", []) or [])),
+                }
+            except Exception as e:
+                return f"edit_sketch_geometry error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def add_sketch_constraints(
+        self,
+        doc_name: str,
+        sketch_name: str,
+        constraints: list[dict[str, Any]],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        if not isinstance(constraints, list) or not constraints:
+            return {"success": False, "error": "'constraints' must be a non-empty list"}
+
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                sketch = doc.getObject(sketch_name)
+                if not sketch:
+                    return f"Object '{sketch_name}' not found in '{doc_name}'"
+                if not str(getattr(sketch, "TypeId", "")).startswith("Sketcher::SketchObject"):
+                    return f"Object '{sketch_name}' is not a Sketcher::SketchObject"
+
+                added_indices: list[int] = []
+                for entry in constraints:
+                    constraint = _build_sketch_constraint(entry)
+                    new_id = sketch.addConstraint(constraint)
+                    if isinstance(new_id, list):
+                        added_indices.extend(int(i) for i in new_id)
+                    else:
+                        added_indices.append(int(new_id))
+
+                    if entry.get("driving") is False and added_indices:
+                        try:
+                            sketch.setDriving(added_indices[-1], False)
+                        except Exception:
+                            pass
+
+                if recompute:
+                    sketch.recompute()
+                    doc.recompute()
+
+                return {
+                    "added_indices": added_indices,
+                    "constraint_count": len(list(getattr(sketch, "Constraints", []) or [])),
+                }
+            except Exception as e:
+                return f"add_sketch_constraints error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def clear_sketch_constraints(
+        self,
+        doc_name: str,
+        sketch_name: str,
+        indices: list[int] | None = None,
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                sketch = doc.getObject(sketch_name)
+                if not sketch:
+                    return f"Object '{sketch_name}' not found in '{doc_name}'"
+                if not str(getattr(sketch, "TypeId", "")).startswith("Sketcher::SketchObject"):
+                    return f"Object '{sketch_name}' is not a Sketcher::SketchObject"
+
+                deleted: list[int] = []
+                if indices is None:
+                    total = len(list(getattr(sketch, "Constraints", []) or []))
+                    for idx in sorted(range(total), reverse=True):
+                        sketch.delConstraint(int(idx))
+                        deleted.append(int(idx))
+                else:
+                    if not isinstance(indices, list):
+                        return "'indices' must be a list of integers"
+                    unique_sorted = sorted({int(i) for i in indices}, reverse=True)
+                    for idx in unique_sorted:
+                        sketch.delConstraint(idx)
+                        deleted.append(idx)
+
+                if recompute:
+                    sketch.recompute()
+                    doc.recompute()
+
+                return {
+                    "deleted_indices": sorted(set(deleted)),
+                    "constraint_count": len(list(getattr(sketch, "Constraints", []) or [])),
+                }
+            except Exception as e:
+                return f"clear_sketch_constraints error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def recompute_document(
+        self,
+        doc_name: str | None = None,
+        force: bool = False,
+        clear_redo: bool = False,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                if doc_name:
+                    doc = FreeCAD.getDocument(doc_name)
+                    if not doc:
+                        return f"Document '{doc_name}' not found"
+                    docs = [doc]
+                else:
+                    docs = list(FreeCAD.listDocuments().values())
+                    if not docs:
+                        return "No open documents to recompute"
+
+                results: list[dict[str, Any]] = []
+                for d in docs:
+                    try:
+                        if clear_redo:
+                            try:
+                                d.clearUndos()
+                            except Exception:
+                                pass
+                        try:
+                            objects_recomputed = int(d.recompute(None, bool(force)))
+                        except TypeError:
+                            objects_recomputed = int(d.recompute())
+
+                        unhealthy: list[dict[str, Any]] = []
+                        for o in d.Objects:
+                            health = _object_health(o)
+                            if not health.get("healthy", True):
+                                unhealthy.append(health)
+
+                        results.append({
+                            "document": d.Name,
+                            "objects_recomputed": objects_recomputed,
+                            "object_count": len(list(d.Objects)),
+                            "unhealthy_count": len(unhealthy),
+                            "unhealthy_objects": unhealthy,
+                        })
+                    except Exception as e:
+                        results.append({
+                            "document": d.Name,
+                            "error": str(e),
+                        })
+
+                return {"results": results}
+            except Exception as e:
+                return f"recompute_document error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def check_objects(
+        self,
+        doc_name: str,
+        obj_names: list[str] | None = None,
+        only_unhealthy: bool = False,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                if obj_names:
+                    targets = []
+                    missing: list[str] = []
+                    for name in obj_names:
+                        ref = doc.getObject(name)
+                        if ref is None:
+                            missing.append(name)
+                        else:
+                            targets.append(ref)
+                else:
+                    targets = list(doc.Objects)
+                    missing = []
+
+                all_reports = [_object_health(o) for o in targets]
+                unhealthy_total = sum(1 for r in all_reports if not r.get("healthy", True))
+                reports = [r for r in all_reports if not r.get("healthy", True)] if only_unhealthy else all_reports
+
+                return {
+                    "document": doc.Name,
+                    "object_count": len(list(doc.Objects)),
+                    "checked_count": len(targets),
+                    "unhealthy_count": unhealthy_total,
+                    "missing_objects": missing,
+                    "objects": reports,
+                }
+            except Exception as e:
+                return f"check_objects error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def get_shape_info(
+        self,
+        doc_name: str,
+        obj_name: str,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                obj = doc.getObject(obj_name)
+                if obj is None:
+                    return f"Object '{obj_name}' not found in '{doc_name}'"
+                return _object_health(obj)
+            except Exception as e:
+                return f"get_shape_info error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, "object": res}
+        return {"success": False, "error": str(res)}
+
+    def get_feature_tree(
+        self,
+        doc_name: str,
+        body_name: str | None = None,
+        include_orphans: bool = True,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                bodies = []
+                if body_name:
+                    body = doc.getObject(body_name)
+                    if body is None:
+                        return f"Object '{body_name}' not found in '{doc_name}'"
+                    if not str(getattr(body, "TypeId", "")).startswith("PartDesign::Body"):
+                        return f"Object '{body_name}' is not a PartDesign::Body (TypeId={body.TypeId})"
+                    bodies.append(body)
+                else:
+                    for o in doc.Objects:
+                        if str(getattr(o, "TypeId", "")).startswith("PartDesign::Body"):
+                            bodies.append(o)
+
+                tracked_in_body: set[str] = set()
+                body_reports: list[dict[str, Any]] = []
+                for body in bodies:
+                    body_reports.append(_serialize_partdesign_body(body, tracked_in_body))
+
+                orphans = []
+                if include_orphans:
+                    for o in doc.Objects:
+                        if o.Name in tracked_in_body:
+                            continue
+                        type_id = str(getattr(o, "TypeId", ""))
+                        if not (
+                            type_id.startswith("PartDesign::")
+                            or type_id.startswith("Part::")
+                            or type_id.startswith("Sketcher::")
+                        ):
+                            continue
+                        if type_id.startswith("PartDesign::Body"):
+                            continue
+                        orphans.append(_serialize_feature_node(o))
+
+                return {
+                    "document": doc.Name,
+                    "body_count": len(body_reports),
+                    "bodies": body_reports,
+                    "orphan_features": orphans,
+                }
+            except Exception as e:
+                return f"get_feature_tree error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def take_snapshot(
+        self,
+        doc_name: str,
+        include_subelements: bool = False,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                tracked: set[int] = set()
+                roots = []
+                in_group: set[str] = set()
+                for o in doc.Objects:
+                    for child in (getattr(o, "Group", []) or []):
+                        in_group.add(child.Name)
+
+                for o in doc.Objects:
+                    if o.Name in in_group:
+                        continue
+                    if id(o) in tracked:
+                        continue
+                    tracked.add(id(o))
+                    roots.append(_serialize_snapshot_node(o, doc.Name, include_subelements))
+
+                index: list[dict[str, Any]] = []
+                def _walk(node: dict[str, Any]):
+                    index.append({
+                        "uid": node["uid"],
+                        "name": node["name"],
+                        "label": node.get("label"),
+                        "type_id": node.get("type_id"),
+                        "category": node.get("category"),
+                        "visible": node.get("visible"),
+                        "display_mode": node.get("display_mode"),
+                    })
+                    for face in node.get("faces", []) or []:
+                        index.append({
+                            "uid": face["uid"],
+                            "ref": face["ref"],
+                            "kind": "Face",
+                        })
+                    for edge in node.get("edges", []) or []:
+                        index.append({
+                            "uid": edge["uid"],
+                            "ref": edge["ref"],
+                            "kind": "Edge",
+                        })
+                    for vertex in node.get("vertices", []) or []:
+                        index.append({
+                            "uid": vertex["uid"],
+                            "ref": vertex["ref"],
+                            "kind": "Vertex",
+                        })
+                    for child in node.get("children", []) or []:
+                        _walk(child)
+                for r in roots:
+                    _walk(r)
+
+                return {
+                    "document": doc.Name,
+                    "object_count": len(list(doc.Objects)),
+                    "include_subelements": bool(include_subelements),
+                    "tree": roots,
+                    "index": index,
+                }
+            except Exception as e:
+                return f"take_snapshot error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def get_active_screenshot(
+        self,
+        view_name: str = "Isometric",
+        width: int | None = None,
+        height: int | None = None,
+        focus_object: str | None = None,
+        display_mode: str | None = None,
+        hide: list[str] | None = None,
+        show_only: list[str] | None = None,
+        highlight: list[str] | None = None,
+        highlight_color: tuple | None = None,
+    ) -> str | None:
+        def check_view():
+            try:
+                active_view = FreeCADGui.ActiveDocument.ActiveView
+                if active_view is None:
+                    return False
+                has_save = hasattr(active_view, "saveImage")
+                FreeCAD.Console.PrintMessage(f"View type: {type(active_view).__name__}, Has saveImage: {has_save}\n")
+                return has_save
+            except Exception as e:
+                FreeCAD.Console.PrintError(f"Error checking view: {e}\n")
+                return False
+
+        rpc_request_queue.put(check_view)
+        supports = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if not supports:
+            return None
+
+        fd, tmp_path = tempfile.mkstemp(suffix=".png")
+        os.close(fd)
+        rpc_request_queue.put(
+            lambda: self._save_active_screenshot(
+                tmp_path, view_name, width, height, focus_object,
+                display_mode, hide, show_only, highlight, highlight_color,
+            )
+        )
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if res is True:
+            try:
+                with open(tmp_path, "rb") as f:
+                    encoded = base64.b64encode(f.read()).decode("utf-8")
+            finally:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            return encoded
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        FreeCAD.Console.PrintWarning(f"Failed to capture screenshot: {res}\n")
+        return None
+
+    def get_ortho_views(
+        self,
+        views: list[str] | None = None,
+        tile_width: int = 800,
+        tile_height: int = 600,
+        focus_object: str | None = None,
+        display_mode: str | None = None,
+        hide: list[str] | None = None,
+        show_only: list[str] | None = None,
+        highlight: list[str] | None = None,
+        highlight_color: tuple | None = None,
+    ) -> dict[str, str]:
+        if views is None:
+            views = ["Front", "Right", "Top", "Back", "Left", "Bottom", "Isometric"]
+
+        def check_view():
+            try:
+                active_view = FreeCADGui.ActiveDocument.ActiveView
+                return active_view is not None and hasattr(active_view, "saveImage")
+            except Exception:
+                return False
+
+        rpc_request_queue.put(check_view)
+        if not rpc_response_queue.get(timeout=self.TIMEOUT):
+            return {}
+
+        results = {}
+        for view_name in views:
+            if view_name not in _VIEW_PRESETS and view_name != "current":
+                continue
+            fd, tmp_path = tempfile.mkstemp(suffix=".png")
+            os.close(fd)
+            rpc_request_queue.put(
+                lambda p=tmp_path, v=view_name: self._save_active_screenshot(
+                    p, v, tile_width, tile_height, focus_object,
+                    display_mode, hide, show_only, highlight, highlight_color,
+                )
+            )
+            res = rpc_response_queue.get(timeout=self.TIMEOUT)
+            if res is True:
+                try:
+                    with open(tmp_path, "rb") as f:
+                        results[view_name] = base64.b64encode(f.read()).decode("utf-8")
+                finally:
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+            else:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+                FreeCAD.Console.PrintWarning(f"Failed to capture {view_name}: {res}\n")
+
+        return results
+
+    def move_viewport(
+        self,
+        action: str,
+        params: dict[str, Any] | None = None,
+        take_screenshot: bool = True,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> dict[str, Any]:
+        if params is None:
+            params = {}
+
+        def gui_task():
+            try:
+                view = FreeCADGui.ActiveDocument.ActiveView
+                if not hasattr(view, "viewIsometric"):
+                    return "No 3D view available"
+
+                if action == "fit_all":
+                    view.fitAll()
+
+                elif action == "zoom_to_object":
+                    obj_name = params.get("object_name")
+                    doc = FreeCAD.ActiveDocument
+                    obj = doc.getObject(obj_name) if doc and obj_name else None
+                    if obj:
+                        FreeCADGui.Selection.clearSelection()
+                        FreeCADGui.Selection.addSelection(obj)
+                        FreeCADGui.SendMsgToActiveView("ViewSelection")
+                    else:
+                        view.fitAll()
+
+                elif action in ("zoom_in", "zoom_out"):
+                    try:
+                        from pivy import coin
+                        factor = float(params.get("factor", 1.25))
+                        if action == "zoom_out":
+                            factor = 1.0 / factor
+                        camera = view.getCameraNode()
+                        if camera.getTypeId() == coin.SoOrthographicCamera.getClassTypeId():
+                            camera.height.setValue(camera.height.getValue() / factor)
+                        else:
+                            pos = camera.position.getValue()
+                            direction = camera.orientation.getValue().multVec(coin.SbVec3f(0, 0, -1))
+                            move = coin.SbVec3f(
+                                direction[0] * camera.focalDistance.getValue() * (1.0 - 1.0 / factor),
+                                direction[1] * camera.focalDistance.getValue() * (1.0 - 1.0 / factor),
+                                direction[2] * camera.focalDistance.getValue() * (1.0 - 1.0 / factor),
+                            )
+                            camera.position.setValue(pos + move)
+                            camera.focalDistance.setValue(camera.focalDistance.getValue() / factor)
+                    except ImportError:
+                        view.fitAll()
+
+                elif action == "navicube":
+                    preset = params.get("preset", "Isometric")
+                    fn = _VIEW_PRESETS.get(preset, lambda v: v.viewIsometric())
+                    fn(view)
+                    view.fitAll()
+
+                elif action == "pan":
+                    try:
+                        from pivy import coin
+                        dx = float(params.get("dx", 0))
+                        dy = float(params.get("dy", 0))
+                        camera = view.getCameraNode()
+                        orient = camera.orientation.getValue()
+                        right = orient.multVec(coin.SbVec3f(1, 0, 0))
+                        up = orient.multVec(coin.SbVec3f(0, 1, 0))
+                        scale = camera.focalDistance.getValue() * 0.001
+                        pos = camera.position.getValue()
+                        camera.position.setValue(
+                            pos[0] - right[0] * dx * scale - up[0] * dy * scale,
+                            pos[1] - right[1] * dx * scale - up[1] * dy * scale,
+                            pos[2] - right[2] * dx * scale - up[2] * dy * scale,
+                        )
+                    except ImportError:
+                        pass
+
+                elif action == "rotate":
+                    axis = params.get("axis", [0, 0, 1])
+                    angle_deg = float(params.get("angle_deg", 45))
+                    rot = FreeCAD.Rotation(FreeCAD.Vector(*axis), angle_deg)
+                    current = view.getCameraOrientation()
+                    combined = rot.multiply(current)
+                    view.setCameraOrientation(combined)
+
+                elif action == "set_camera":
+                    if "orientation" in params:
+                        o = params["orientation"]
+                        rot = FreeCAD.Rotation(
+                            FreeCAD.Vector(o.get("axis_x", 0), o.get("axis_y", 0), o.get("axis_z", 1)),
+                            o.get("angle_deg", 0),
+                        )
+                        view.setCameraOrientation(rot)
+                    if "type" in params:
+                        view.setCameraType(params["type"])
+                    if "fit" in params and params["fit"]:
+                        view.fitAll()
+
+                FreeCADGui.updateGui()
+                return True
+            except Exception as e:
+                FreeCAD.Console.PrintError(f"move_viewport error: {e}\n")
+                return str(e)
+
+        rpc_request_queue.put(gui_task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+
+        if res is not True:
+            return {"success": False, "error": res, "screenshot": None}
+
+        if not take_screenshot:
+            return {"success": True, "error": None, "screenshot": None}
+
+        fd, tmp_path = tempfile.mkstemp(suffix=".png")
+        os.close(fd)
+        rpc_request_queue.put(lambda: self._capture_current_view_gui(tmp_path, width, height))
+        cap_res = rpc_response_queue.get(timeout=self.TIMEOUT)
+
+        if cap_res is True:
+            try:
+                with open(tmp_path, "rb") as f:
+                    encoded = base64.b64encode(f.read()).decode("utf-8")
+            finally:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            return {"success": True, "error": None, "screenshot": encoded}
+
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        return {"success": True, "error": None, "screenshot": None}
+
+    def reset_view(
+        self,
+        take_screenshot: bool = True,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> dict[str, Any]:
+        def gui_task():
+            try:
+                view = FreeCADGui.ActiveDocument.ActiveView
+                if not hasattr(view, "viewIsometric"):
+                    return "No 3D view available"
+                view.viewIsometric()
+                view.fitAll()
+                FreeCADGui.updateGui()
+                return True
+            except Exception as e:
+                FreeCAD.Console.PrintError(f"reset_view error: {e}\n")
+                return str(e)
+
+        rpc_request_queue.put(gui_task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+
+        if res is not True:
+            return {"success": False, "error": res, "screenshot": None}
+
+        if not take_screenshot:
+            return {"success": True, "error": None, "screenshot": None}
+
+        fd, tmp_path = tempfile.mkstemp(suffix=".png")
+        os.close(fd)
+        rpc_request_queue.put(lambda: self._capture_current_view_gui(tmp_path, width, height))
+        cap_res = rpc_response_queue.get(timeout=self.TIMEOUT)
+
+        if cap_res is True:
+            try:
+                with open(tmp_path, "rb") as f:
+                    encoded = base64.b64encode(f.read()).decode("utf-8")
+            finally:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            return {"success": True, "error": None, "screenshot": encoded}
+
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        return {"success": True, "error": None, "screenshot": None}
+
+    def _create_document_gui(self, name):
+        doc = FreeCAD.newDocument(name)
+        doc.recompute()
+        FreeCAD.Console.PrintMessage(f"Document '{name}' created via RPC.\n")
+        return True
+
+    def _create_object_gui(self, doc_name, obj: _Object):
+        import ObjectsFem
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            FreeCAD.Console.PrintError(f"Document '{doc_name}' not found.\n")
+            return f"Document '{doc_name}' not found.\n"
+        try:
+            if obj.type == "Fem::FemMeshGmsh" and obj.analysis:
+                from femmesh.gmshtools import GmshTools
+                res = getattr(doc, obj.analysis).addObject(ObjectsFem.makeMeshGmsh(doc, obj.name))[0]
+                if "Part" in obj.properties:
+                    target_obj = doc.getObject(obj.properties["Part"])
+                    if target_obj:
+                        res.Part = target_obj
+                    else:
+                        raise ValueError(f"Referenced object '{obj.properties['Part']}' not found.")
+                    del obj.properties["Part"]
+                else:
+                    raise ValueError("'Part' property not found in properties.")
+                for param, value in obj.properties.items():
+                    if hasattr(res, param):
+                        setattr(res, param, value)
+                doc.recompute()
+                gmsh_tools = GmshTools(res)
+                gmsh_tools.create_mesh()
+                FreeCAD.Console.PrintMessage(f"FEM Mesh '{res.Name}' generated successfully in '{doc_name}'.\n")
+            elif obj.type.startswith("Fem::"):
+                fem_make_methods = {
+                    "MaterialCommon": ObjectsFem.makeMaterialSolid,
+                    "AnalysisPython": ObjectsFem.makeAnalysis,
+                }
+                obj_type_short = obj.type.split("::")[1]
+                method_name = "make" + obj_type_short
+                make_method = fem_make_methods.get(obj_type_short, getattr(ObjectsFem, method_name, None))
+                if callable(make_method):
+                    res = make_method(doc, obj.name)
+                    _set_object_property(doc, res, obj.properties)
+                    FreeCAD.Console.PrintMessage(f"FEM object '{res.Name}' created with '{method_name}'.\n")
+                else:
+                    raise ValueError(f"No creation method '{method_name}' found in ObjectsFem.")
+                if obj.type != "Fem::AnalysisPython" and obj.analysis:
+                    getattr(doc, obj.analysis).addObject(res)
+            else:
+                res = doc.addObject(obj.type, obj.name)
+                _set_object_property(doc, res, obj.properties)
+                FreeCAD.Console.PrintMessage(f"{res.TypeId} '{res.Name}' added to '{doc_name}' via RPC.\n")
+            doc.recompute()
+            return True
+        except Exception as e:
+            return str(e)
+
+    def _edit_object_gui(self, doc_name: str, obj: _Object):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            FreeCAD.Console.PrintError(f"Document '{doc_name}' not found.\n")
+            return f"Document '{doc_name}' not found.\n"
+        obj_ins = doc.getObject(obj.name)
+        if not obj_ins:
+            FreeCAD.Console.PrintError(f"Object '{obj.name}' not found in document '{doc_name}'.\n")
+            return f"Object '{obj.name}' not found in document '{doc_name}'.\n"
+        try:
+            if hasattr(obj_ins, "References") and "References" in obj.properties:
+                refs = []
+                for ref_name, face in obj.properties["References"]:
+                    ref_obj = doc.getObject(ref_name)
+                    if ref_obj:
+                        refs.append((ref_obj, face))
+                    else:
+                        raise ValueError(f"Referenced object '{ref_name}' not found.")
+                obj_ins.References = refs
+                FreeCAD.Console.PrintMessage(f"References updated for '{obj.name}' in '{doc_name}'.\n")
+                del obj.properties["References"]
+            _set_object_property(doc, obj_ins, obj.properties)
+            doc.recompute()
+            FreeCAD.Console.PrintMessage(f"Object '{obj.name}' updated via RPC.\n")
+            return True
+        except Exception as e:
+            return str(e)
+
+    def _delete_object_gui(self, doc_name: str, obj_name: str):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            FreeCAD.Console.PrintError(f"Document '{doc_name}' not found.\n")
+            return f"Document '{doc_name}' not found.\n"
+        try:
+            doc.removeObject(obj_name)
+            doc.recompute()
+            FreeCAD.Console.PrintMessage(f"Object '{obj_name}' deleted via RPC.\n")
+            return True
+        except Exception as e:
+            return str(e)
+
+    def _insert_part_from_library_gui(self, relative_path):
+        try:
+            _insert_part_from_library(relative_path)
+            return True
+        except Exception as e:
+            return str(e)
+
+    def _save_active_screenshot(
+        self,
+        save_path: str,
+        view_name: str = "Isometric",
+        width: int | None = None,
+        height: int | None = None,
+        focus_object: str | None = None,
+        display_mode: str | None = None,
+        hide: list[str] | None = None,
+        show_only: list[str] | None = None,
+        highlight: list[str] | None = None,
+        highlight_color: tuple | None = None,
+    ):
+        saved_state: dict[str, dict[str, Any]] = {}
+        try:
+            view = FreeCADGui.ActiveDocument.ActiveView
+            if not hasattr(view, "saveImage"):
+                return "Current view does not support screenshots"
+
+            doc = FreeCAD.ActiveDocument
+            color_tuple = None
+            if highlight_color is not None:
+                try:
+                    color_tuple = (float(highlight_color[0]), float(highlight_color[1]), float(highlight_color[2]))
+                except Exception:
+                    color_tuple = None
+
+            saved_state = _apply_view_overrides(
+                doc, display_mode, hide, show_only, highlight, color_tuple
+            )
+
+            fn = _VIEW_PRESETS.get(view_name)
+            if fn:
+                fn(view)
+            elif view_name != "current":
+                raise ValueError(f"Invalid view name: {view_name}")
+
+            if focus_object:
+                ref, _ = _resolve_target(doc, focus_object) if doc else (None, None)
+                if ref is not None:
+                    FreeCADGui.Selection.clearSelection()
+                    FreeCADGui.Selection.addSelection(ref)
+                    FreeCADGui.SendMsgToActiveView("ViewSelection")
+                else:
+                    view.fitAll()
+            else:
+                view.fitAll()
+
+            FreeCADGui.updateGui()
+
+            if width is not None and height is not None:
+                view.saveImage(save_path, width, height)
+            else:
+                view.saveImage(save_path)
+            return True
+        except Exception as e:
+            return str(e)
+        finally:
+            try:
+                _restore_view_overrides(FreeCAD.ActiveDocument, saved_state)
+                FreeCADGui.updateGui()
+            except Exception:
+                pass
+
+    def _capture_current_view_gui(
+        self,
+        save_path: str,
+        width: int | None = None,
+        height: int | None = None,
+    ):
+        try:
+            view = FreeCADGui.ActiveDocument.ActiveView
+            if not hasattr(view, "saveImage"):
+                return "Current view does not support screenshots"
+            FreeCADGui.updateGui()
+            if width is not None and height is not None:
+                view.saveImage(save_path, width, height)
+            else:
+                view.saveImage(save_path)
+            return True
+        except Exception as e:
+            return str(e)
+
+
+rpc_server_thread = None
+rpc_server_instance = None
+
+
+def start_rpc_server(port=9875):
+    global rpc_server_thread, rpc_server_instance
+
+    if rpc_server_instance:
+        return True
+
+    rpc_server_instance = LocalOnlyXMLRPCServer(
+        ("localhost", port), allow_none=True, logRequests=False
+    )
+    rpc_server_instance.register_instance(FreeCADRPC())
+
+    def server_loop():
+        FreeCAD.Console.PrintMessage(f"MCP RPC Server started at localhost:{port}\n")
+        rpc_server_instance.serve_forever()
+
+    rpc_server_thread = threading.Thread(target=server_loop, daemon=True)
+    rpc_server_thread.start()
+    _resolve_qtcore().QTimer.singleShot(500, process_gui_tasks)
+    return True
+
+
+def stop_rpc_server():
+    global rpc_server_instance, rpc_server_thread
+
+    if rpc_server_instance:
+        rpc_server_instance.shutdown()
+        rpc_server_thread.join()
+        rpc_server_instance = None
+        rpc_server_thread = None
+        FreeCAD.Console.PrintMessage("MCP RPC Server stopped.\n")
+

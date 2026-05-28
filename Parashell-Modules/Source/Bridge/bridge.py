@@ -1,0 +1,1377 @@
+import argparse
+import base64
+import io
+import json
+import logging
+import xmlrpc.client
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Any, AsyncIterator, Dict, Literal, Union
+
+from mcp.server.fastmcp import Context, FastMCP
+from mcp.types import ImageContent, TextContent
+
+import validators
+
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+logger = logging.getLogger("FreeCADMCPserver")
+
+
+ASSET_CREATION_STRATEGY = """
+Asset Creation Strategy for FreeCAD MCP
+
+When creating content in FreeCAD, always follow these steps:
+
+0. Before starting any task, always use get_objects() to confirm the current state of the document.
+
+1. Utilize the parts library:
+   - Check available parts using get_parts_list().
+   - If the required part exists in the library, use insert_part_from_library() to insert it into your document.
+
+2. If the appropriate asset is not available in the parts library:
+   - Create basic shapes (e.g., cubes, cylinders, spheres) using create_object().
+   - Adjust and define detailed properties of the shapes as necessary using edit_object().
+
+3. Always assign clear and descriptive names to objects when adding them to the document.
+
+4. Explicitly set the position, scale, and rotation properties of created or inserted objects using edit_object() to ensure proper spatial relationships.
+
+5. After editing an object, always verify that the set properties have been correctly applied by using get_object().
+
+6. If detailed customization or specialized operations are necessary, use execute_code() to run custom Python scripts.
+
+Only revert to basic creation methods in the following cases:
+- When the required asset is not available in the parts library.
+- When a basic shape is explicitly requested.
+- When creating complex shapes requires custom scripting.
+"""
+
+_SCREENSHOT_SUPPORT_CHECK = """
+import FreeCAD
+import FreeCADGui
+
+if FreeCAD.Gui.ActiveDocument and FreeCAD.Gui.ActiveDocument.ActiveView:
+    view_type = type(FreeCAD.Gui.ActiveDocument.ActiveView).__name__
+    unsupported_views = ['SpreadsheetGui::SheetView', 'DrawingGui::DrawingView', 'TechDrawGui::MDIViewPage']
+    if view_type in unsupported_views or not hasattr(FreeCAD.Gui.ActiveDocument.ActiveView, 'saveImage'):
+        print("Current view does not support screenshots")
+        False
+    else:
+        print(f"Current view supports screenshots: {view_type}")
+        True
+else:
+    print("No active view")
+    False
+"""
+
+ToolResponse = list[Union[TextContent, ImageContent]]
+
+
+def text_response(message: str) -> ToolResponse:
+    return [TextContent(type="text", text=message)]
+
+
+def json_response(data: object) -> ToolResponse:
+    return text_response(json.dumps(data, ensure_ascii=False, indent=2, default=str))
+
+
+def add_screenshot_if_available(response: ToolResponse, screenshot: str | None, only_text_feedback: bool) -> ToolResponse:
+    if only_text_feedback or screenshot is None:
+        return response
+    return [*response, ImageContent(type="image", data=screenshot, mimeType="image/png")]
+
+
+def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int) -> str:
+    from PIL import Image, ImageDraw, ImageFont
+
+    standard_order = ["Front", "Right", "Top", "Back", "Left", "Bottom", "Isometric"]
+    ortho = [(k, v) for k, v in views_data.items() if k != "Isometric"]
+    ortho.sort(key=lambda x: standard_order.index(x[0]) if x[0] in standard_order else 99)
+    iso = [(k, v) for k, v in views_data.items() if k == "Isometric"]
+
+    cols = 3
+    padding = 6
+    label_h = 28
+    border = 2
+
+    rows = (len(ortho) + cols - 1) // cols
+    total_rows = rows + (1 if iso else 0)
+    total_w = cols * tile_w + (cols + 1) * padding
+    total_h = total_rows * (tile_h + label_h) + (total_rows + 1) * padding
+
+    canvas = Image.new("RGB", (total_w, total_h), (22, 22, 22))
+    draw = ImageDraw.Draw(canvas)
+
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 14)
+        font_small = font
+    except Exception:
+        try:
+            font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 14)
+            font_small = font
+        except Exception:
+            font = ImageFont.load_default()
+            font_small = font
+
+    label_bg = (40, 40, 40)
+    label_fg = (210, 210, 210)
+    border_col = (60, 60, 60)
+
+    for i, (name, b64data) in enumerate(ortho):
+        row = i // cols
+        col = i % cols
+        x = padding + col * (tile_w + padding)
+        y = padding + row * (tile_h + label_h + padding)
+
+        draw.rectangle([x - border, y - border, x + tile_w + border, y + tile_h + label_h + border], fill=border_col)
+        draw.rectangle([x, y, x + tile_w, y + label_h], fill=label_bg)
+
+        try:
+            bbox = draw.textbbox((0, 0), name, font=font)
+            tw = bbox[2] - bbox[0]
+            draw.text((x + (tile_w - tw) // 2, y + (label_h - (bbox[3] - bbox[1])) // 2), name, fill=label_fg, font=font)
+        except Exception:
+            draw.text((x + 4, y + 6), name, fill=label_fg, font=font)
+
+        try:
+            tile_img = Image.open(io.BytesIO(base64.b64decode(b64data))).convert("RGB").resize((tile_w, tile_h), Image.LANCZOS)
+            canvas.paste(tile_img, (x, y + label_h))
+        except Exception as e:
+            draw.rectangle([x, y + label_h, x + tile_w, y + label_h + tile_h], fill=(40, 10, 10))
+            draw.text((x + 4, y + label_h + 4), f"Error: {e}", fill=(200, 80, 80), font=font_small)
+
+    if iso:
+        name, b64data = iso[0]
+        iso_w = total_w - 2 * padding
+        iso_h = tile_h
+        x = padding
+        y = padding + rows * (tile_h + label_h + padding)
+
+        draw.rectangle([x - border, y - border, x + iso_w + border, y + iso_h + label_h + border], fill=border_col)
+        draw.rectangle([x, y, x + iso_w, y + label_h], fill=(50, 40, 60))
+
+        try:
+            bbox = draw.textbbox((0, 0), name, font=font)
+            tw = bbox[2] - bbox[0]
+            draw.text((x + (iso_w - tw) // 2, y + (label_h - (bbox[3] - bbox[1])) // 2), name, fill=(200, 180, 230), font=font)
+        except Exception:
+            draw.text((x + 4, y + 6), name, fill=(200, 180, 230), font=font)
+
+        try:
+            tile_img = Image.open(io.BytesIO(base64.b64decode(b64data))).convert("RGB").resize((iso_w, iso_h), Image.LANCZOS)
+            canvas.paste(tile_img, (x, y + label_h))
+        except Exception as e:
+            draw.rectangle([x, y + label_h, x + iso_w, y + label_h + iso_h], fill=(40, 10, 10))
+            draw.text((x + 4, y + label_h + 4), f"Error: {e}", fill=(200, 80, 80), font=font_small)
+
+    buf = io.BytesIO()
+    canvas.save(buf, format="PNG", optimize=True)
+    return base64.b64encode(buf.getvalue()).decode("utf-8")
+
+
+class FreeCADConnection:
+    def __init__(self, host: str = "localhost", port: int = 9875):
+        self.server = xmlrpc.client.ServerProxy(f"http://{host}:{port}", allow_none=True)
+
+    def disconnect(self) -> None:
+        transport = getattr(self.server, "_ServerProxy__transport", None)
+        close = getattr(transport, "close", None)
+        if callable(close):
+            close()
+
+    def ping(self) -> bool:
+        return self.server.ping()
+
+    def create_document(self, name: str) -> dict[str, Any]:
+        return self.server.create_document(name)
+
+    def create_object(self, doc_name: str, obj_data: dict[str, Any]) -> dict[str, Any]:
+        return self.server.create_object(doc_name, obj_data)
+
+    def edit_object(self, doc_name: str, obj_name: str, obj_data: dict[str, Any]) -> dict[str, Any]:
+        return self.server.edit_object(doc_name, obj_name, obj_data)
+
+    def delete_object(self, doc_name: str, obj_name: str) -> dict[str, Any]:
+        return self.server.delete_object(doc_name, obj_name)
+
+    def insert_part_from_library(self, relative_path: str) -> dict[str, Any]:
+        return self.server.insert_part_from_library(relative_path)
+
+    def execute_code(self, code: str) -> dict[str, Any]:
+        return self.server.execute_code(code)
+
+    def get_active_screenshot(
+        self,
+        view_name: str = "Isometric",
+        width: int | None = None,
+        height: int | None = None,
+        focus_object: str | None = None,
+        display_mode: str | None = None,
+        hide: list[str] | None = None,
+        show_only: list[str] | None = None,
+        highlight: list[str] | None = None,
+        highlight_color: tuple | None = None,
+    ) -> str | None:
+        try:
+            result = self.server.execute_code(_SCREENSHOT_SUPPORT_CHECK)
+            if not result.get("success", False) or "Current view does not support screenshots" in result.get("message", ""):
+                logger.info("Screenshot unavailable in current view")
+                return None
+            return self.server.get_active_screenshot(
+                view_name, width, height, focus_object,
+                display_mode, hide, show_only, highlight, highlight_color,
+            )
+        except Exception as e:
+            logger.error(f"Error getting screenshot: {e}")
+            return None
+
+    def get_ortho_views(
+        self,
+        views: list[str] | None = None,
+        tile_width: int = 800,
+        tile_height: int = 600,
+        focus_object: str | None = None,
+        display_mode: str | None = None,
+        hide: list[str] | None = None,
+        show_only: list[str] | None = None,
+        highlight: list[str] | None = None,
+        highlight_color: tuple | None = None,
+    ) -> dict[str, str]:
+        try:
+            return self.server.get_ortho_views(
+                views or [], tile_width, tile_height, focus_object,
+                display_mode, hide, show_only, highlight, highlight_color,
+            )
+        except Exception as e:
+            logger.error(f"Error getting ortho views: {e}")
+            return {}
+
+    def take_snapshot(self, doc_name: str, include_subelements: bool) -> dict[str, Any]:
+        return self.server.take_snapshot(doc_name, include_subelements)
+
+    def move_viewport(
+        self,
+        action: str,
+        params: dict[str, Any] | None = None,
+        take_screenshot: bool = True,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> dict[str, Any]:
+        try:
+            return self.server.move_viewport(action, params or {}, take_screenshot, width, height)
+        except Exception as e:
+            logger.error(f"Error in move_viewport: {e}")
+            return {"success": False, "error": str(e), "screenshot": None}
+
+    def reset_view(
+        self,
+        take_screenshot: bool = True,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> dict[str, Any]:
+        try:
+            return self.server.reset_view(take_screenshot, width, height)
+        except Exception as e:
+            logger.error(f"Error in reset_view: {e}")
+            return {"success": False, "error": str(e), "screenshot": None}
+
+    def get_objects(self, doc_name: str) -> list[dict[str, Any]]:
+        return self.server.get_objects(doc_name)
+
+    def get_object(self, doc_name: str, obj_name: str) -> dict[str, Any]:
+        return self.server.get_object(doc_name, obj_name)
+
+    def get_parts_list(self) -> list[str]:
+        return self.server.get_parts_list()
+
+    def get_sketch(self, doc_name: str, sketch_name: str) -> dict[str, Any]:
+        return self.server.get_sketch(doc_name, sketch_name)
+
+    def edit_sketch_geometry(
+        self,
+        doc_name: str,
+        sketch_name: str,
+        operation: str,
+        geometry: list[dict[str, Any]] | None,
+        delete_indices: list[int] | None,
+        recompute: bool,
+    ) -> dict[str, Any]:
+        return self.server.edit_sketch_geometry(
+            doc_name, sketch_name, operation, geometry, delete_indices, recompute
+        )
+
+    def add_sketch_constraints(
+        self,
+        doc_name: str,
+        sketch_name: str,
+        constraints: list[dict[str, Any]],
+        recompute: bool,
+    ) -> dict[str, Any]:
+        return self.server.add_sketch_constraints(doc_name, sketch_name, constraints, recompute)
+
+    def clear_sketch_constraints(
+        self,
+        doc_name: str,
+        sketch_name: str,
+        indices: list[int] | None,
+        recompute: bool,
+    ) -> dict[str, Any]:
+        return self.server.clear_sketch_constraints(doc_name, sketch_name, indices, recompute)
+
+    def recompute_document(
+        self,
+        doc_name: str | None,
+        force: bool,
+        clear_redo: bool,
+    ) -> dict[str, Any]:
+        return self.server.recompute_document(doc_name, force, clear_redo)
+
+    def check_objects(
+        self,
+        doc_name: str,
+        obj_names: list[str] | None,
+        only_unhealthy: bool,
+    ) -> dict[str, Any]:
+        return self.server.check_objects(doc_name, obj_names, only_unhealthy)
+
+    def get_shape_info(self, doc_name: str, obj_name: str) -> dict[str, Any]:
+        return self.server.get_shape_info(doc_name, obj_name)
+
+    def get_feature_tree(
+        self,
+        doc_name: str,
+        body_name: str | None,
+        include_orphans: bool,
+    ) -> dict[str, Any]:
+        return self.server.get_feature_tree(doc_name, body_name, include_orphans)
+
+    def list_documents(self) -> list[str]:
+        return self.server.list_documents()
+
+
+@dataclass
+class ServerState:
+    only_text_feedback: bool = False
+    rpc_host: str = "localhost"
+    freecad_connection: FreeCADConnection | None = None
+
+
+state = ServerState()
+
+
+@asynccontextmanager
+async def server_lifespan(server: FastMCP) -> AsyncIterator[Dict[str, Any]]:
+    try:
+        logger.info("FreeCADMCP server starting up")
+        try:
+            _ = get_freecad_connection()
+            logger.info("Successfully connected to FreeCAD on startup")
+        except Exception as e:
+            logger.warning(f"Could not connect to FreeCAD on startup: {str(e)}")
+            logger.warning("Make sure the FreeCAD addon is running before using FreeCAD resources or tools")
+        yield {}
+    finally:
+        if state.freecad_connection:
+            logger.info("Disconnecting from FreeCAD on shutdown")
+            state.freecad_connection.disconnect()
+            state.freecad_connection = None
+        logger.info("FreeCADMCP server shut down")
+
+
+mcp = FastMCP(
+    "FreeCADMCP",
+    instructions="FreeCAD integration through the Model Context Protocol",
+    lifespan=server_lifespan,
+)
+
+
+def get_freecad_connection() -> FreeCADConnection:
+    if state.freecad_connection is None:
+        state.freecad_connection = FreeCADConnection(host=state.rpc_host, port=9875)
+        if not state.freecad_connection.ping():
+            logger.error("Failed to ping FreeCAD")
+            state.freecad_connection = None
+            raise Exception("Failed to connect to FreeCAD. Make sure the FreeCAD addon is running.")
+    return state.freecad_connection
+
+
+@mcp.tool()
+def create_document(ctx: Context, name: str) -> list[TextContent]:
+    """Create a new document in FreeCAD.
+
+    Args:
+        name: The name of the document to create.
+    """
+    try:
+        res = get_freecad_connection().create_document(name)
+        if res["success"]:
+            return text_response(f"Document '{res['document_name']}' created successfully")
+        return text_response(f"Failed to create document: {res['error']}")
+    except Exception as e:
+        logger.error(f"Failed to create document: {str(e)}")
+        return text_response(f"Failed to create document: {str(e)}")
+
+
+@mcp.tool()
+def create_object(
+    ctx: Context,
+    doc_name: str,
+    obj_type: str,
+    obj_name: str,
+    analysis_name: str | None = None,
+    obj_properties: dict[str, Any] = None,
+) -> list[TextContent | ImageContent]:
+    """Create a new object in FreeCAD. Object type starts with 'Part::', 'Draft::', 'PartDesign::', or 'Fem::'.
+
+    Args:
+        doc_name: The name of the document to create the object in.
+        obj_type: The type of the object to create (e.g. 'Part::Box', 'Part::Cylinder', 'Draft::Circle').
+        obj_name: The name of the object to create.
+        analysis_name: Optional FEM analysis container name to add the object to.
+        obj_properties: The properties of the object to create.
+    """
+    try:
+        obj_data = {
+            "Name": obj_name,
+            "Type": obj_type,
+            "Properties": obj_properties or {},
+            "Analysis": analysis_name,
+        }
+        freecad = get_freecad_connection()
+        res = freecad.create_object(doc_name, obj_data)
+        screenshot = freecad.get_active_screenshot()
+        if res["success"]:
+            response = text_response(f"Object '{res['object_name']}' created successfully")
+        else:
+            response = text_response(f"Failed to create object: {res['error']}")
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"Failed to create object: {str(e)}")
+        return text_response(f"Failed to create object: {str(e)}")
+
+
+@mcp.tool()
+def edit_object(
+    ctx: Context, doc_name: str, obj_name: str, obj_properties: dict[str, Any]
+) -> list[TextContent | ImageContent]:
+    """Edit an object in FreeCAD.
+
+    Args:
+        doc_name: The name of the document containing the object.
+        obj_name: The name of the object to edit.
+        obj_properties: The properties to update on the object.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.edit_object(doc_name, obj_name, {"Properties": obj_properties})
+        screenshot = freecad.get_active_screenshot()
+        if res["success"]:
+            response = text_response(f"Object '{res['object_name']}' edited successfully")
+        else:
+            response = text_response(f"Failed to edit object: {res['error']}")
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"Failed to edit object: {str(e)}")
+        return text_response(f"Failed to edit object: {str(e)}")
+
+
+@mcp.tool()
+def delete_object(ctx: Context, doc_name: str, obj_name: str) -> list[TextContent | ImageContent]:
+    """Delete an object from a FreeCAD document.
+
+    Args:
+        doc_name: The name of the document containing the object.
+        obj_name: The name of the object to delete.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.delete_object(doc_name, obj_name)
+        screenshot = freecad.get_active_screenshot()
+        if res["success"]:
+            response = text_response(f"Object '{res['object_name']}' deleted successfully")
+        else:
+            response = text_response(f"Failed to delete object: {res['error']}")
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"Failed to delete object: {str(e)}")
+        return text_response(f"Failed to delete object: {str(e)}")
+
+
+@mcp.tool()
+def execute_code(ctx: Context, code: str) -> list[TextContent | ImageContent]:
+    """Execute arbitrary Python code in FreeCAD.
+
+    Args:
+        code: The Python code to execute inside FreeCAD's interpreter.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.execute_code(code)
+        screenshot = freecad.get_active_screenshot()
+        if res["success"]:
+            response = text_response(f"Code executed successfully: {res['message']}")
+        else:
+            response = text_response(f"Failed to execute code: {res['error']}")
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"Failed to execute code: {str(e)}")
+        return text_response(f"Failed to execute code: {str(e)}")
+
+
+@mcp.tool()
+def get_view(
+    ctx: Context,
+    view_name: Literal["Isometric", "Front", "Top", "Right", "Back", "Left", "Bottom", "Dimetric", "Trimetric"],
+    width: int | None = None,
+    height: int | None = None,
+    focus_object: str | None = None,
+    display_mode: Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"] | None = None,
+    hide: list[str] | None = None,
+    show_only: list[str] | None = None,
+    highlight: list[str] | None = None,
+    highlight_color: list[float] | None = None,
+) -> list[ImageContent | TextContent]:
+    """Get a screenshot of the FreeCAD viewport from a named standard view.
+
+    Visual overrides are applied for the duration of the screenshot, then every
+    affected ViewObject is restored to its original Visibility / DisplayMode /
+    LineColor / LineWidth. Targets accept either a stable uid from take_snapshot
+    (e.g. "obj_a1b2c3...") or a plain object name. Subelements use either a
+    sub_ uid or "ObjectName#Face3" notation.
+
+    Args:
+        view_name: Standard view name — Isometric, Front, Top, Right, Back, Left, Bottom, Dimetric, or Trimetric.
+        width: Screenshot width in pixels. Defaults to viewport width.
+        height: Screenshot height in pixels. Defaults to viewport height.
+        focus_object: Object uid or name to focus on. Fits all objects if omitted.
+        display_mode: Force every visible ViewObject into a specific display mode for
+                      the screenshot. Useful for verifying internal cuts (Wireframe or
+                      Hidden line) or thin features (Wireframe).
+        hide: List of object uids or names to hide for the screenshot.
+        show_only: List of object uids or names — every other object is hidden,
+                   isolating the listed targets. Useful for verifying a specific
+                   pad / pocket / boolean.
+        highlight: List of object uids, "ObjectName#Face3" refs, or sub_ uids to
+                   draw with a thick outline color and select for the screenshot.
+                   Useful for tracing feature outlines on top of the model.
+        highlight_color: Optional RGB triple in [0,1] for the highlight outline.
+                         Defaults to bright orange (1.0, 0.4, 0.0).
+    """
+    color_arg = tuple(highlight_color) if highlight_color else None
+    screenshot = get_freecad_connection().get_active_screenshot(
+        view_name, width, height, focus_object,
+        display_mode, hide, show_only, highlight, color_arg,
+    )
+    if screenshot is not None:
+        size_kb = len(screenshot) * 3 / 4 / 1024
+        focus_part = f", focused on '{focus_object}'" if focus_object else ", fit-all"
+        size_part = f"{width}x{height}" if width and height else "viewport size"
+        overrides: list[str] = []
+        if display_mode:
+            overrides.append(f"display={display_mode}")
+        if show_only:
+            overrides.append(f"show_only={show_only}")
+        if hide:
+            overrides.append(f"hide={hide}")
+        if highlight:
+            overrides.append(f"highlight={highlight}")
+        override_part = f". Overrides: {', '.join(overrides)}" if overrides else ""
+        return [
+            TextContent(
+                type="text",
+                text=f"Captured {view_name} view ({size_part}{focus_part}). PNG ~{size_kb:.1f} KB{override_part}.",
+            ),
+            ImageContent(type="image", data=screenshot, mimeType="image/png"),
+        ]
+    return text_response("Cannot get screenshot in the current view type (such as TechDraw or Spreadsheet)")
+
+
+@mcp.tool()
+def get_ortho(
+    ctx: Context,
+    views: list[str] | None = None,
+    tile_width: int = 480,
+    tile_height: int = 360,
+    focus_object: str | None = None,
+    include_isometric: bool = True,
+    display_mode: Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"] | None = None,
+    hide: list[str] | None = None,
+    show_only: list[str] | None = None,
+    highlight: list[str] | None = None,
+    highlight_color: list[float] | None = None,
+) -> list[ImageContent | TextContent]:
+    """Get all orthographic views composited into a single labeled grid image.
+
+    Captures the requested standard views and stitches them into a grid with
+    dark-themed labeled tiles. Ortho views are arranged in a 3-column grid
+    (Front/Right/Top, Back/Left/Bottom) with the Isometric view spanning the
+    full width below. Ideal for a spatial overview of a model in a single call.
+
+    Visual overrides (display_mode, hide, show_only, highlight) follow the same
+    rules as get_view — applied per tile, restored after each capture, and
+    accept either object names or take_snapshot uids.
+
+    Args:
+        views: List of view names to include. Defaults to all six orthographic views
+               plus Isometric: ["Front", "Right", "Top", "Back", "Left", "Bottom", "Isometric"].
+               Any subset of these can be requested.
+        tile_width: Width in pixels of each individual view tile. Default 480.
+        tile_height: Height in pixels of each individual view tile. Default 360.
+        focus_object: Name or uid of an object to focus each view on. Fits all if omitted.
+        include_isometric: Whether to append the Isometric view spanning full width
+                           at the bottom of the composite. Default True.
+        display_mode: Force every visible ViewObject into a specific display mode for
+                      every tile (Wireframe / Hidden line is great for verifying
+                      internal cuts).
+        hide: Objects to hide while capturing.
+        show_only: Objects to isolate; everything else is hidden.
+        highlight: Objects or subelement refs to outline + select for the capture.
+        highlight_color: Optional RGB triple in [0,1].
+    """
+    if views is None:
+        views = ["Front", "Right", "Top", "Back", "Left", "Bottom"]
+        if include_isometric:
+            views.append("Isometric")
+    elif include_isometric and "Isometric" not in views:
+        views = list(views) + ["Isometric"]
+
+    try:
+        freecad = get_freecad_connection()
+        color_arg = tuple(highlight_color) if highlight_color else None
+        views_data = freecad.get_ortho_views(
+            views, tile_width, tile_height, focus_object,
+            display_mode, hide, show_only, highlight, color_arg,
+        )
+
+        if not views_data:
+            return text_response("No views could be captured. Ensure a 3D view is active in FreeCAD.")
+
+        overrides: list[str] = []
+        if display_mode:
+            overrides.append(f"display={display_mode}")
+        if show_only:
+            overrides.append(f"show_only={show_only}")
+        if hide:
+            overrides.append(f"hide={hide}")
+        if highlight:
+            overrides.append(f"highlight={highlight}")
+        override_part = f" Overrides: {', '.join(overrides)}." if overrides else ""
+
+        try:
+            composite_b64 = _composite_ortho_views(views_data, tile_width, tile_height)
+            captured = list(views_data.keys())
+            size_kb = len(composite_b64) * 3 / 4 / 1024
+            focus_part = f", focused on '{focus_object}'" if focus_object else ", fit-all per view"
+            return [
+                TextContent(
+                    type="text",
+                    text=(
+                        f"Composited {len(captured)} views into one image: {captured}. "
+                        f"Tile size {tile_width}x{tile_height}{focus_part}. PNG ~{size_kb:.1f} KB.{override_part}"
+                    ),
+                ),
+                ImageContent(type="image", data=composite_b64, mimeType="image/png"),
+            ]
+        except ImportError:
+            return [
+                TextContent(
+                    type="text",
+                    text=(
+                        f"Captured {len(views_data)} views: {list(views_data.keys())}. "
+                        f"Pillow not available for compositing — returning individual tiles.{override_part}"
+                    ),
+                ),
+                *[ImageContent(type="image", data=b64, mimeType="image/png") for b64 in views_data.values()],
+            ]
+    except Exception as e:
+        logger.error(f"get_ortho failed: {e}")
+        return text_response(f"Failed to get orthographic views: {str(e)}")
+
+
+@mcp.tool()
+def move_viewport(
+    ctx: Context,
+    action: Literal["fit_all", "zoom_in", "zoom_out", "zoom_to_object", "navicube", "pan", "rotate", "set_camera"],
+    params: dict[str, Any] | None = None,
+    get_screenshot: bool = True,
+    width: int | None = None,
+    height: int | None = None,
+) -> list[ImageContent | TextContent]:
+    """Interact with the FreeCAD 3D viewport — navigate, zoom, orient the camera, and optionally get a screenshot.
+
+    Supported actions and their params:
+
+    - "fit_all": Zoom to fit all objects. No params needed.
+
+    - "zoom_in": Zoom in. Params: {"factor": 1.25}
+
+    - "zoom_out": Zoom out. Params: {"factor": 1.25}
+
+    - "zoom_to_object": Zoom to a specific object. Params: {"object_name": "MyBox"}
+
+    - "navicube": Set a named camera orientation (like clicking the NaviCube).
+      Params: {"preset": "Front"} — preset can be any of: Isometric, Front, Back,
+      Top, Bottom, Right, Left, Dimetric, Trimetric.
+
+    - "pan": Pan the camera. Params: {"dx": 50, "dy": 0} — dx/dy in screen units.
+
+    - "rotate": Rotate camera around an axis by degrees.
+      Params: {"axis": [0, 0, 1], "angle_deg": 45}
+
+    - "set_camera": Set camera orientation directly.
+      Params: {"orientation": {"axis_x": 0, "axis_y": 0, "axis_z": 1, "angle_deg": 45},
+               "type": "Orthographic", "fit": true}
+
+    Args:
+        action: The viewport action to perform.
+        params: Action-specific parameters dict.
+        get_screenshot: Whether to return a screenshot after the action. Default True.
+        width: Screenshot width in pixels.
+        height: Screenshot height in pixels.
+    """
+    try:
+        freecad = get_freecad_connection()
+        result = freecad.move_viewport(action, params or {}, get_screenshot, width, height)
+
+        if not result.get("success"):
+            return text_response(f"Viewport action '{action}' failed: {result.get('error')}")
+
+        screenshot = result.get("screenshot")
+        if screenshot:
+            return [
+                TextContent(type="text", text=f"Viewport action '{action}' applied successfully."),
+                ImageContent(type="image", data=screenshot, mimeType="image/png"),
+            ]
+        return text_response(f"Viewport action '{action}' applied successfully.")
+    except Exception as e:
+        logger.error(f"move_viewport failed: {e}")
+        return text_response(f"Failed to perform viewport action '{action}': {str(e)}")
+
+
+@mcp.tool()
+def reset_view(
+    ctx: Context,
+    get_screenshot: bool = True,
+    width: int | None = None,
+    height: int | None = None,
+) -> list[ImageContent | TextContent]:
+    """Reset the FreeCAD viewport to a standard isometric view with all objects fitted in frame.
+
+    Equivalent to pressing Home or clicking the Isometric preset on the NaviCube and
+    then fitting all objects. Useful after panning, zooming, or orbiting the model to
+    get back to a clean reference view.
+
+    Args:
+        get_screenshot: Whether to return a screenshot of the reset view. Default True.
+        width: Screenshot width in pixels.
+        height: Screenshot height in pixels.
+    """
+    try:
+        freecad = get_freecad_connection()
+        result = freecad.reset_view(get_screenshot, width, height)
+
+        if not result.get("success"):
+            return text_response(f"reset_view failed: {result.get('error')}")
+
+        screenshot = result.get("screenshot")
+        if screenshot:
+            return [
+                TextContent(type="text", text="View reset to isometric with fit-all."),
+                ImageContent(type="image", data=screenshot, mimeType="image/png"),
+            ]
+        return text_response("View reset to isometric with fit-all.")
+    except Exception as e:
+        logger.error(f"reset_view failed: {e}")
+        return text_response(f"Failed to reset view: {str(e)}")
+
+
+@mcp.tool()
+def insert_part_from_library(ctx: Context, relative_path: str) -> list[TextContent | ImageContent]:
+    """Insert a part from the FreeCAD parts library addon.
+
+    Args:
+        relative_path: Relative path of the part within the parts library directory.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.insert_part_from_library(relative_path)
+        screenshot = freecad.get_active_screenshot()
+        if res["success"]:
+            response = text_response(f"Part inserted from library: {res['message']}")
+        else:
+            response = text_response(f"Failed to insert part from library: {res['error']}")
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"Failed to insert part from library: {str(e)}")
+        return text_response(f"Failed to insert part from library: {str(e)}")
+
+
+@mcp.tool()
+def get_objects(ctx: Context, doc_name: str) -> list[TextContent | ImageContent]:
+    """Get all objects in a FreeCAD document.
+
+    Args:
+        doc_name: The name of the document.
+    """
+    try:
+        freecad = get_freecad_connection()
+        screenshot = freecad.get_active_screenshot()
+        response = json_response(freecad.get_objects(doc_name))
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"Failed to get objects: {str(e)}")
+        return text_response(f"Failed to get objects: {str(e)}")
+
+
+@mcp.tool()
+def get_object(ctx: Context, doc_name: str, obj_name: str) -> list[TextContent | ImageContent]:
+    """Get a specific object and its properties from a FreeCAD document.
+
+    Args:
+        doc_name: The name of the document.
+        obj_name: The name of the object.
+    """
+    try:
+        freecad = get_freecad_connection()
+        screenshot = freecad.get_active_screenshot()
+        response = json_response(freecad.get_object(doc_name, obj_name))
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"Failed to get object: {str(e)}")
+        return text_response(f"Failed to get object: {str(e)}")
+
+
+@mcp.tool()
+def get_parts_list(ctx: Context) -> list[TextContent]:
+    """Get the list of parts available in the FreeCAD parts library addon."""
+    parts = get_freecad_connection().get_parts_list()
+    if parts:
+        return json_response(parts)
+    return text_response("No parts found in the parts library. You must add parts_library addon.")
+
+
+@mcp.tool()
+def get_sketch(ctx: Context, doc_name: str, sketch_name: str) -> list[TextContent]:
+    """Inspect a Sketcher::SketchObject and return a structured snapshot.
+
+    Returns a JSON document containing:
+      - Name, Label, TypeId, Placement
+      - Attachment: { map_mode, support: [{object, subelement}, ...] }
+      - GeometryCount, Geometry: [{ index, type, construction, ...type-specific fields }]
+        Geometry types include LineSegment (start_point, end_point), Circle (center,
+        radius, normal), ArcOfCircle (center, radius, first/last_parameter_rad+deg,
+        start/end_point), Point (position), Ellipse, ArcOfEllipse, BSplineCurve.
+      - ConstraintCount, Constraints: [{ index, type, name, first, first_pos_id,
+        first_pos_name, second, second_pos_id, value, driving, active, ... }]
+      - OpenVertices, Shape summary
+
+    Position ids: 0=none/edge, 1=start, 2=end, 3=center.
+
+    Args:
+        doc_name: The name of the document containing the sketch.
+        sketch_name: The Sketcher::SketchObject name to inspect.
+    """
+    try:
+        res = get_freecad_connection().get_sketch(doc_name, sketch_name)
+        if res.get("success"):
+            return json_response(res["sketch"])
+        return text_response(f"Failed to get sketch: {res.get('error')}")
+    except Exception as e:
+        logger.error(f"Failed to get sketch: {e}")
+        return text_response(f"Failed to get sketch: {e}")
+
+
+@mcp.tool()
+def edit_sketch_geometry(
+    ctx: Context,
+    doc_name: str,
+    sketch_name: str,
+    operation: Literal["append", "replace", "delete"] = "append",
+    geometry: list[dict[str, Any]] | None = None,
+    delete_indices: list[int] | None = None,
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Add, replace, or delete geometry entries in a Sketcher::SketchObject.
+
+    Operations:
+      - "append": add `geometry` entries to the sketch (default).
+      - "replace": delete all existing geometry, then add `geometry` entries.
+      - "delete": remove geometry entries listed in `delete_indices`.
+
+    Geometry entry schema (each item in `geometry`):
+      Common: { "type": <one of below>, "construction": bool (optional, default false) }
+
+      - LineSegment / Line:
+          { "type": "LineSegment", "start": [x, y] | {"x":..,"y":..,"z":..},
+            "end":   [x, y] | {...} }
+      - Circle:
+          { "type": "Circle", "center": [x, y] | {...}, "radius": float,
+            "normal": [x, y, z] (optional, default [0,0,1]) }
+      - ArcOfCircle / Arc:
+          { "type": "ArcOfCircle", "center": [...], "radius": float,
+            "start_angle": float, "end_angle": float,
+            "angle_unit": "deg" | "rad" (default "deg"),
+            "normal": [...] (optional) }
+      - Point:
+          { "type": "Point", "position": [x, y] | {...} }
+      - Ellipse:
+          { "type": "Ellipse", "center": [...], "major_radius": float,
+            "minor_radius": float,
+            "major_axis_direction": [...] (optional, default [1,0,0]) }
+
+    Args:
+        doc_name: Document containing the sketch.
+        sketch_name: Sketcher::SketchObject name to edit.
+        operation: "append", "replace", or "delete".
+        geometry: List of geometry entries to add (used by append/replace).
+        delete_indices: Indices to remove (required for "delete").
+        recompute: Whether to recompute the sketch and document after editing.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.edit_sketch_geometry(
+            doc_name, sketch_name, operation, geometry, delete_indices, recompute
+        )
+        screenshot = freecad.get_active_screenshot()
+        if res.get("success"):
+            response = json_response({
+                "operation": operation,
+                "added_indices": res.get("added_indices", []),
+                "deleted_indices": res.get("deleted_indices", []),
+                "geometry_count": res.get("geometry_count", 0),
+            })
+        else:
+            response = text_response(f"Failed to edit sketch geometry: {res.get('error')}")
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"Failed to edit sketch geometry: {e}")
+        return text_response(f"Failed to edit sketch geometry: {e}")
+
+
+@mcp.tool()
+def add_sketch_constraints(
+    ctx: Context,
+    doc_name: str,
+    sketch_name: str,
+    constraints: list[dict[str, Any]],
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Add one or more constraints to a Sketcher::SketchObject.
+
+    Position ids accept ints (0=none/edge, 1=start, 2=end, 3=center) or names
+    ("none", "start", "end", "center"). Geometry indices are sketch geometry ids
+    as returned by get_sketch (use -1 / -2 for the sketch X / Y axes, -3 for origin).
+
+    Constraint schemas (one entry per constraint, "type" is required, "name" is optional):
+
+      - Coincident:    { "type": "Coincident", "first": id, "first_pos": pos,
+                         "second": id, "second_pos": pos }
+      - Horizontal:    { "type": "Horizontal", "first": geom_id }
+                       or two-point form with first/first_pos/second/second_pos
+      - Vertical:      same shape as Horizontal
+      - Equal:         { "type": "Equal", "first": id, "second": id }
+      - Parallel:      { "type": "Parallel", "first": id, "second": id }
+      - Perpendicular: { "type": "Perpendicular", "first": id, "second": id }
+      - Tangent:       { "type": "Tangent", "first": id, "second": id }
+                       optional: first_pos / second_pos for endpoint tangency
+      - Distance:      { "type": "Distance", "first": id, "value": mm }
+                       or point-to-point: first/first_pos/second/second_pos/value
+                       or point-to-edge:  first/first_pos/value
+      - DistanceX / DistanceY: same shapes as Distance
+      - Radius:        { "type": "Radius", "first": id, "value": mm }
+      - Diameter:      { "type": "Diameter", "first": id, "value": mm }
+      - Angle:         { "type": "Angle", "first": id, "second": id, "value": deg,
+                         "angle_unit": "deg" | "rad" (default "deg") }
+      - PointOnObject: { "type": "PointOnObject", "first": id, "first_pos": pos,
+                         "second": edge_id }
+      - Symmetric:     { "type": "Symmetric", "first": id, "first_pos": pos,
+                         "second": id, "second_pos": pos,
+                         "third": id, "third_pos": pos (optional, line form omits it) }
+      - Block:         { "type": "Block", "first": id }
+
+    All constraints accept an optional "driving": false to make the constraint
+    a reference (only meaningful for dimensional constraints).
+
+    Args:
+        doc_name: Document containing the sketch.
+        sketch_name: Sketcher::SketchObject name to constrain.
+        constraints: List of constraint entry dicts.
+        recompute: Whether to recompute the sketch and document after adding.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.add_sketch_constraints(doc_name, sketch_name, constraints, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if res.get("success"):
+            response = json_response({
+                "added_indices": res.get("added_indices", []),
+                "constraint_count": res.get("constraint_count", 0),
+            })
+        else:
+            response = text_response(f"Failed to add sketch constraints: {res.get('error')}")
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"Failed to add sketch constraints: {e}")
+        return text_response(f"Failed to add sketch constraints: {e}")
+
+
+@mcp.tool()
+def clear_sketch_constraints(
+    ctx: Context,
+    doc_name: str,
+    sketch_name: str,
+    indices: list[int] | None = None,
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Remove constraints from a Sketcher::SketchObject.
+
+    If `indices` is omitted or None, every constraint on the sketch is removed.
+    Otherwise only the constraints at the listed indices are removed. Indices
+    refer to the constraint list as returned by get_sketch (Constraints[i].index).
+
+    Args:
+        doc_name: Document containing the sketch.
+        sketch_name: Sketcher::SketchObject name.
+        indices: Specific constraint indices to remove. None / omitted clears all.
+        recompute: Whether to recompute the sketch and document after deletion.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.clear_sketch_constraints(doc_name, sketch_name, indices, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if res.get("success"):
+            response = json_response({
+                "deleted_indices": res.get("deleted_indices", []),
+                "constraint_count": res.get("constraint_count", 0),
+            })
+        else:
+            response = text_response(f"Failed to clear sketch constraints: {res.get('error')}")
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"Failed to clear sketch constraints: {e}")
+        return text_response(f"Failed to clear sketch constraints: {e}")
+
+
+@mcp.tool()
+def recompute_document(
+    ctx: Context,
+    doc_name: str | None = None,
+    force: bool = False,
+    clear_redo: bool = False,
+) -> list[TextContent | ImageContent]:
+    """Recompute one or all open FreeCAD documents.
+
+    Re-evaluates parametric features and dependency graphs. Useful after editing
+    properties or geometry through execute_code or other tools where a recompute
+    has not been triggered automatically.
+
+    The response includes per-document health: how many objects were recomputed,
+    how many remain unhealthy after the pass, and the full health record for each
+    unhealthy object — including state flags, must_execute, and shape diagnostics
+    (is_null, is_valid, is_closed, volume, area, vertex/edge/face/solid counts,
+    and bounding box). Use check_objects for an on-demand scan that does not
+    trigger a recompute.
+
+    Args:
+        doc_name: Document name to recompute. If omitted, recomputes every open document.
+        force: Pass True to recompute every object regardless of touched state.
+        clear_redo: Pass True to clear the document's undo/redo stack before recomputing.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.recompute_document(doc_name, force, clear_redo)
+        screenshot = freecad.get_active_screenshot()
+        if res.get("success"):
+            results = res.get("results", [])
+            total_recomputed = sum(int(r.get("objects_recomputed", 0)) for r in results)
+            total_unhealthy = sum(int(r.get("unhealthy_count", 0)) for r in results)
+            doc_summaries = ", ".join(
+                f"{r.get('document', '?')}: {r.get('objects_recomputed', 0)} recomputed, "
+                f"{r.get('unhealthy_count', 0)} unhealthy"
+                for r in results
+            )
+            header = (
+                f"Recompute complete across {len(results)} document(s). "
+                f"Total objects recomputed: {total_recomputed}. "
+                f"Total unhealthy objects: {total_unhealthy}. "
+                f"[{doc_summaries}]"
+            )
+            response: ToolResponse = [
+                TextContent(type="text", text=header),
+                TextContent(type="text", text=json.dumps({"results": results}, ensure_ascii=False, indent=2, default=str)),
+            ]
+        else:
+            response = text_response(f"Failed to recompute: {res.get('error')}")
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"Failed to recompute: {e}")
+        return text_response(f"Failed to recompute: {e}")
+
+
+@mcp.tool()
+def check_objects(
+    ctx: Context,
+    doc_name: str,
+    obj_names: list[str] | None = None,
+    only_unhealthy: bool = False,
+) -> list[TextContent]:
+    """Inspect the validity of one or more objects in a FreeCAD document.
+
+    Runs a non-destructive health scan (no recompute). For each object reports:
+      - state flags (FreeCAD's internal State list, e.g. Touched, Invalid, Restore Error)
+      - must_execute (whether the object still requires re-execution)
+      - shape diagnostics (when a Shape exists): type, is_null, is_valid, is_closed,
+        volume, area, vertex_count, edge_count, face_count, solid_count, bbox
+      - sketch diagnostics (for Sketcher::SketchObject): geometry/constraint counts,
+        fully_constrained, open_vertex_count, map_mode
+      - issues: a list of short tokens describing why the object is unhealthy
+        (state:Invalid, must_execute, shape:null, shape:invalid, shape:empty,
+        shape:zero_volume)
+      - healthy: convenience boolean (true when issues is empty)
+
+    Use this after a sketch swap, attachment edit, or feature parameter change to
+    confirm dependent features (Pad, Pocket, Boolean, Fillet, etc.) still produce
+    valid geometry. Pair with recompute_document when you need to force the
+    re-evaluation first.
+
+    Args:
+        doc_name: Document to inspect.
+        obj_names: Specific objects to check. If omitted, checks every object in the document.
+        only_unhealthy: When True, the returned 'objects' list is filtered to entries
+                        with at least one issue. The unhealthy_count and missing_objects
+                        fields are still reported regardless.
+    """
+    try:
+        res = get_freecad_connection().check_objects(doc_name, obj_names, only_unhealthy)
+        if not res.get("success"):
+            return text_response(f"Failed to check objects: {res.get('error')}")
+
+        unhealthy_count = int(res.get("unhealthy_count", 0))
+        checked_count = int(res.get("checked_count", 0))
+        object_count = int(res.get("object_count", 0))
+        missing = res.get("missing_objects", []) or []
+        missing_part = f" Missing: {missing}." if missing else ""
+        verdict = "All checked objects are healthy." if unhealthy_count == 0 else f"{unhealthy_count} unhealthy object(s) detected."
+
+        header = (
+            f"Health scan of '{res.get('document')}': checked {checked_count} of "
+            f"{object_count} object(s). {verdict}{missing_part}"
+        )
+        payload = {
+            "document": res.get("document"),
+            "object_count": object_count,
+            "checked_count": checked_count,
+            "unhealthy_count": unhealthy_count,
+            "missing_objects": missing,
+            "objects": res.get("objects", []),
+        }
+        return [
+            TextContent(type="text", text=header),
+            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+        ]
+    except Exception as e:
+        logger.error(f"Failed to check objects: {e}")
+        return text_response(f"Failed to check objects: {e}")
+
+
+@mcp.tool()
+def get_shape_info(
+    ctx: Context,
+    doc_name: str,
+    obj_name: str,
+) -> list[TextContent]:
+    """Return shape diagnostics for a single object without writing Python.
+
+    Reports state flags, must_execute, and shape diagnostics: type, is_null, is_valid,
+    is_closed, volume, area, vertex/edge/face/solid counts, and bounding box (with
+    min/max plus side lengths). For Sketcher::SketchObject it also includes geometry
+    and constraint counts plus map_mode. The 'issues' field summarizes any problems
+    (state:Invalid, must_execute, shape:null, shape:invalid, shape:empty,
+    shape:zero_volume) and 'healthy' is true when 'issues' is empty.
+
+    Use this for one-off "is this Pad/Pocket/Boolean still producing valid geometry?"
+    checks. For multi-object scans, use check_objects.
+
+    Args:
+        doc_name: Document containing the object.
+        obj_name: Object name to inspect.
+    """
+    try:
+        res = get_freecad_connection().get_shape_info(doc_name, obj_name)
+        if res.get("success"):
+            return json_response(res["object"])
+        return text_response(f"Failed to get shape info: {res.get('error')}")
+    except Exception as e:
+        logger.error(f"Failed to get shape info: {e}")
+        return text_response(f"Failed to get shape info: {e}")
+
+
+@mcp.tool()
+def get_feature_tree(
+    ctx: Context,
+    doc_name: str,
+    body_name: str | None = None,
+    include_orphans: bool = True,
+) -> list[TextContent]:
+    """Return PartDesign body feature dependency graphs for a document.
+
+    For each PartDesign::Body in the document (or only the named one), returns:
+      - name, label, type_id, tip (the body's current tip feature)
+      - feature_chain: ordered list of PartDesign features (Pad, Pocket, Boolean,
+        Fillet, Chamfer, Mirrored, ...). Each entry has:
+          name, label, type_id, category, state, must_execute, is_tip,
+          base_features (the BaseFeature predecessor names — the linear chain),
+          links (every link property and target plus subelement when present, e.g.
+            Profile -> Sketch001, ReferenceAxis -> Origin#X_Axis, UpToFace -> Pad.Face3),
+          shape_summary (type, is_null, is_valid, volume).
+      - sketches_and_datums: every sketch / datum / shape binder that lives inside
+        the body's Group. Sketches include 'consumed_by' listing every PartDesign
+        feature whose Profile/Sketch references them, so you can see which Pocket
+        owns which sketch without piecing it together yourself.
+      - feature_count, sketch_count, datum_count
+
+    Outside the bodies, when include_orphans is True the response also lists any
+    PartDesign / Part / Sketcher objects that are not inside a body, with the same
+    node format. This catches Part::Box/Cut/Fuse trees and dangling sketches.
+
+    Args:
+        doc_name: Document to inspect.
+        body_name: Optional PartDesign::Body name. If omitted, every body in the
+                   document is returned.
+        include_orphans: When True, also report PartDesign/Part/Sketcher objects
+                         that are not inside a body. Default True.
+    """
+    try:
+        res = get_freecad_connection().get_feature_tree(doc_name, body_name, include_orphans)
+        if not res.get("success"):
+            return text_response(f"Failed to get feature tree: {res.get('error')}")
+
+        bodies = res.get("bodies", []) or []
+        orphans = res.get("orphan_features", []) or []
+        body_summary = ", ".join(
+            f"{b.get('name')}: {b.get('feature_count', 0)} features, "
+            f"{b.get('sketch_count', 0)} sketches"
+            for b in bodies
+        ) or "no PartDesign bodies"
+
+        header = (
+            f"Feature tree for '{res.get('document')}': {len(bodies)} body(ies) "
+            f"[{body_summary}], {len(orphans)} orphan feature(s)."
+        )
+        payload = {
+            "document": res.get("document"),
+            "body_count": len(bodies),
+            "bodies": bodies,
+            "orphan_features": orphans,
+        }
+        return [
+            TextContent(type="text", text=header),
+            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+        ]
+    except Exception as e:
+        logger.error(f"Failed to get feature tree: {e}")
+        return text_response(f"Failed to get feature tree: {e}")
+
+
+@mcp.tool()
+def take_snapshot(
+    ctx: Context,
+    doc_name: str,
+    include_subelements: bool = False,
+) -> list[TextContent]:
+    """Return a structured snapshot of a document with stable uids per object.
+
+    Mirrors the chrome devtools take_snapshot pattern: every object is reported
+    with a deterministic 'uid' that round-trips across calls (the uid is a hash
+    of doc + object name, so the same object always returns the same uid). Use
+    those uids in any other viewport tool that accepts a target — get_view,
+    get_ortho, move_viewport, get_object, get_shape_info, edit_object, etc. all
+    accept either a uid or a plain object name.
+
+    Response shape:
+      - document, object_count, include_subelements
+      - tree: nested object tree (children come from FreeCAD's Group property,
+        so PartDesign bodies, App::Part containers, and Document groups are
+        rendered as parents). Each node carries:
+          uid, name, label, type_id, category, visible, display_mode,
+          shape_type, sub_counts {faces, edges, vertices}
+      - index: flat list of all uids and a few metadata fields, easy to scan
+        for a single match. Subelements appear with kind = "Face" / "Edge" /
+        "Vertex" and a 'ref' like "Pad001#Face3" for use in highlight params.
+
+    When include_subelements is True, each shaped node also gets faces / edges /
+    vertices arrays containing per-element uids plus a quick metric (face area
+    + center, edge length, vertex position). This makes it possible to click /
+    highlight individual faces by uid without having to enumerate them through
+    execute_code.
+
+    Args:
+        doc_name: Document to snapshot.
+        include_subelements: When True, list every face/edge/vertex of every
+                             shaped object with its own uid. Larger payload —
+                             keep False for whole-document overview.
+    """
+    try:
+        res = get_freecad_connection().take_snapshot(doc_name, include_subelements)
+        if not res.get("success"):
+            return text_response(f"Failed to take snapshot: {res.get('error')}")
+
+        index = res.get("index", []) or []
+        tree = res.get("tree", []) or []
+        header = (
+            f"Snapshot of '{res.get('document')}': {res.get('object_count', 0)} object(s), "
+            f"{len(index)} uid entries (subelements={'on' if include_subelements else 'off'})."
+        )
+        payload = {
+            "document": res.get("document"),
+            "object_count": res.get("object_count", 0),
+            "include_subelements": bool(res.get("include_subelements")),
+            "tree": tree,
+            "index": index,
+        }
+        return [
+            TextContent(type="text", text=header),
+            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+        ]
+    except Exception as e:
+        logger.error(f"Failed to take snapshot: {e}")
+        return text_response(f"Failed to take snapshot: {e}")
+
+
+@mcp.tool()
+def list_documents(ctx: Context) -> list[TextContent]:
+    """Get the list of currently open documents in FreeCAD."""
+    return json_response(get_freecad_connection().list_documents())
+
+
+@mcp.prompt()
+def asset_creation_strategy() -> str:
+    return ASSET_CREATION_STRATEGY
+
+
+def _validate_host(value: str) -> str:
+    if validators.ipv4(value) or validators.ipv6(value) or validators.hostname(value):
+        return value
+    raise argparse.ArgumentTypeError(f"Invalid host: '{value}'. Must be a valid IP address or hostname.")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--only-text-feedback", action="store_true", help="Only return text feedback")
+    parser.add_argument(
+        "--host",
+        type=_validate_host,
+        default="localhost",
+        help="Host address of the FreeCAD RPC server to connect to (default: localhost)",
+    )
+    args = parser.parse_args()
+    state.only_text_feedback = args.only_text_feedback
+    state.rpc_host = args.host
+    logger.info(f"Only text feedback: {state.only_text_feedback}")
+    logger.info(f"Connecting to FreeCAD RPC server at: {state.rpc_host}")
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()
