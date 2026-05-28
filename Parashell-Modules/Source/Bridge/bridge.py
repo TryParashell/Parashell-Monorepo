@@ -82,8 +82,7 @@ def add_screenshot_if_available(response: ToolResponse, screenshot: str | None, 
     return [*response, ImageContent(type="image", data=screenshot, mimeType="image/png")]
 
 
-def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int) -> str:
-    from PIL import Image, ImageDraw, ImageFont
+def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int) -> str:    from PIL import Image, ImageDraw, ImageFont
 
     standard_order = ["Front", "Right", "Top", "Back", "Left", "Bottom", "Isometric"]
     ortho = [(k, v) for k, v in views_data.items() if k != "Isometric"]
