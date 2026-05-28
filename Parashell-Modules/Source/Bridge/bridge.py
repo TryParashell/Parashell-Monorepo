@@ -349,6 +349,61 @@ class FreeCADConnection:
     def list_documents(self) -> list[str]:
         return self.server.list_documents()
 
+    def create_objects(self, doc_name: str, items: list[dict[str, Any]], recompute: bool) -> dict[str, Any]:
+        return self.server.create_objects(doc_name, items, recompute)
+
+    def create_pattern(
+        self,
+        doc_name: str,
+        source_object: str,
+        kind: str,
+        count: int,
+        params: dict[str, Any] | None,
+        copy_mode: str,
+        name_prefix: str | None,
+        recompute: bool,
+    ) -> dict[str, Any]:
+        return self.server.create_pattern(
+            doc_name, source_object, kind, count, params or {}, copy_mode, name_prefix, recompute
+        )
+
+    def make_ring(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+        return self.server.make_ring(doc_name, name, params, recompute)
+
+    def make_strut_between_points(
+        self, doc_name: str, name: str, params: dict[str, Any], recompute: bool
+    ) -> dict[str, Any]:
+        return self.server.make_strut_between_points(doc_name, name, params, recompute)
+
+    def make_gear(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+        return self.server.make_gear(doc_name, name, params, recompute)
+
+    def get_bounding_box(self, doc_name: str, target: str) -> dict[str, Any]:
+        return self.server.get_bounding_box(doc_name, target)
+
+    def measure_distance(self, doc_name: str, a, b) -> dict[str, Any]:
+        return self.server.measure_distance(doc_name, a, b)
+
+    def create_group(
+        self, doc_name: str, name: str, members: list[str] | None, parent: str | None
+    ) -> dict[str, Any]:
+        return self.server.create_group(doc_name, name, members or [], parent)
+
+    def add_to_group(self, doc_name: str, group: str, members: list[str]) -> dict[str, Any]:
+        return self.server.add_to_group(doc_name, group, members)
+
+    def remove_from_group(self, doc_name: str, group: str, members: list[str]) -> dict[str, Any]:
+        return self.server.remove_from_group(doc_name, group, members)
+
+    def begin_transaction(self, doc_name: str, label: str | None) -> dict[str, Any]:
+        return self.server.begin_transaction(doc_name, label)
+
+    def commit_transaction(self, doc_name: str) -> dict[str, Any]:
+        return self.server.commit_transaction(doc_name)
+
+    def rollback_transaction(self, doc_name: str) -> dict[str, Any]:
+        return self.server.rollback_transaction(doc_name)
+
 
 @dataclass
 class ServerState:

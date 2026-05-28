@@ -2416,6 +2416,546 @@ class FreeCADRPC:
             return {"success": True, **res}
         return {"success": False, "error": str(res)}
 
+    def create_objects(
+        self,
+        doc_name: str,
+        items: list[dict[str, Any]],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        if not isinstance(items, list) or not items:
+            return {"success": False, "error": "'items' must be a non-empty list"}
+
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                created: list[dict[str, Any]] = []
+                errors: list[dict[str, Any]] = []
+
+                for index, raw in enumerate(items):
+                    if not isinstance(raw, dict):
+                        errors.append({"index": index, "error": "item must be a dict"})
+                        continue
+                    obj_spec = _Object(
+                        name=raw.get("Name") or raw.get("name") or f"BatchObject_{index}",
+                        type=raw.get("Type") or raw.get("type"),
+                        analysis=raw.get("Analysis") or raw.get("analysis"),
+                        properties=raw.get("Properties") or raw.get("properties") or {},
+                    )
+                    if not obj_spec.type:
+                        errors.append({"index": index, "name": obj_spec.name, "error": "missing 'Type'"})
+                        continue
+                    res = self._create_object_gui(doc_name, obj_spec)
+                    if res is True:
+                        created.append({"index": index, "name": obj_spec.name, "type": obj_spec.type})
+                    else:
+                        errors.append({"index": index, "name": obj_spec.name, "error": str(res)})
+
+                if recompute:
+                    doc.recompute()
+
+                return {
+                    "created": created,
+                    "errors": errors,
+                    "created_count": len(created),
+                    "error_count": len(errors),
+                }
+            except Exception as e:
+                return f"create_objects error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def create_pattern(
+        self,
+        doc_name: str,
+        source_object: str,
+        kind: str,
+        count: int,
+        params: dict[str, Any] | None = None,
+        copy_mode: str = "duplicate",
+        name_prefix: str | None = None,
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        params = params or {}
+
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                source, _ = _resolve_target(doc, source_object)
+                if source is None:
+                    return f"Source object '{source_object}' not found in '{doc_name}'"
+
+                placements = _compute_pattern_placements(kind, int(count), params)
+                if not placements:
+                    return "Pattern produced no placements"
+
+                base_placement = getattr(source, "Placement", FreeCAD.Placement())
+                created_names: list[str] = []
+                prefix = name_prefix or f"{source.Name}_{kind.lower()}_"
+
+                if copy_mode == "duplicate":
+                    import Part
+                    if not hasattr(source, "Shape") or source.Shape is None:
+                        return f"Source '{source.Name}' has no Shape — cannot duplicate"
+                    base_shape = source.Shape
+                    base_inv = base_placement.inverse()
+                    local_shape = base_shape.copy()
+                    local_shape.Placement = base_inv.multiply(base_shape.Placement)
+
+                    for i, p in enumerate(placements):
+                        new_obj = doc.addObject("Part::Feature", f"{prefix}{i + 1}")
+                        copy = local_shape.copy()
+                        copy.Placement = p.multiply(copy.Placement)
+                        new_obj.Shape = copy
+                        new_obj.Placement = p.multiply(base_placement)
+                        created_names.append(new_obj.Name)
+                elif copy_mode == "link":
+                    for i, p in enumerate(placements):
+                        link = doc.addObject("App::Link", f"{prefix}{i + 1}")
+                        link.LinkedObject = source
+                        link.Placement = p.multiply(base_placement)
+                        created_names.append(link.Name)
+                else:
+                    return f"Unknown copy_mode '{copy_mode}'. Use 'duplicate' or 'link'."
+
+                if recompute:
+                    doc.recompute()
+
+                return {
+                    "source": source.Name,
+                    "kind": kind,
+                    "count": len(created_names),
+                    "created": created_names,
+                }
+            except Exception as e:
+                return f"create_pattern error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def make_ring(
+        self,
+        doc_name: str,
+        name: str,
+        params: dict[str, Any],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                outer_radius = float(params.get("outer_radius"))
+                inner_radius = float(params.get("inner_radius", 0.0))
+                thickness = float(params.get("thickness"))
+                tilt_deg = float(params.get("tilt_deg", 0.0))
+
+                shape = _build_ring_shape(outer_radius, inner_radius, thickness, tilt_deg)
+                obj = doc.addObject("Part::Feature", name)
+                obj.Shape = shape
+
+                placement = _placement_from_dict(params.get("placement"))
+                if placement is not None:
+                    obj.Placement = placement.multiply(obj.Placement)
+
+                if recompute:
+                    doc.recompute()
+
+                return {
+                    "name": obj.Name,
+                    "outer_radius": outer_radius,
+                    "inner_radius": inner_radius,
+                    "thickness": thickness,
+                    "tilt_deg": tilt_deg,
+                }
+            except Exception as e:
+                return f"make_ring error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def make_strut_between_points(
+        self,
+        doc_name: str,
+        name: str,
+        params: dict[str, Any],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                p1 = params.get("p1") or params.get("point1") or params.get("start")
+                p2 = params.get("p2") or params.get("point2") or params.get("end")
+                radius = float(params.get("radius"))
+                end_caps = str(params.get("end_caps", "flat")).lower()
+
+                shape = _build_strut_shape(p1, p2, radius, end_caps)
+                obj = doc.addObject("Part::Feature", name)
+                obj.Shape = shape
+
+                if recompute:
+                    doc.recompute()
+
+                v1 = _vec_from(p1)
+                v2 = _vec_from(p2)
+                length = (v2 - v1).Length
+                return {
+                    "name": obj.Name,
+                    "p1": _vec_to_dict(v1),
+                    "p2": _vec_to_dict(v2),
+                    "radius": radius,
+                    "length": length,
+                    "end_caps": end_caps,
+                }
+            except Exception as e:
+                return f"make_strut_between_points error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def make_gear(
+        self,
+        doc_name: str,
+        name: str,
+        params: dict[str, Any],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                module = float(params.get("module"))
+                tooth_count = int(params.get("tooth_count"))
+                thickness = float(params.get("thickness"))
+                pressure_angle_deg = float(params.get("pressure_angle_deg", 20.0))
+                hub_radius = float(params.get("hub_radius", 0.0))
+                bore_radius = float(params.get("bore_radius", 0.0))
+                helix_angle_deg = float(params.get("helix_angle_deg", 0.0))
+
+                shape = _build_gear_shape(
+                    module, tooth_count, thickness,
+                    pressure_angle_deg, hub_radius, bore_radius, helix_angle_deg,
+                )
+                obj = doc.addObject("Part::Feature", name)
+                obj.Shape = shape
+
+                placement = _placement_from_dict(params.get("placement"))
+                if placement is not None:
+                    obj.Placement = placement.multiply(obj.Placement)
+
+                if recompute:
+                    doc.recompute()
+
+                pitch_radius = module * tooth_count / 2.0
+                outer_radius = pitch_radius + module
+                root_radius = max(pitch_radius - 1.25 * module, 0.0)
+                return {
+                    "name": obj.Name,
+                    "module": module,
+                    "tooth_count": tooth_count,
+                    "thickness": thickness,
+                    "pressure_angle_deg": pressure_angle_deg,
+                    "pitch_radius": pitch_radius,
+                    "outer_radius": outer_radius,
+                    "root_radius": root_radius,
+                    "hub_radius": hub_radius,
+                    "bore_radius": bore_radius,
+                    "helix_angle_deg": helix_angle_deg,
+                }
+            except Exception as e:
+                return f"make_gear error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def get_bounding_box(
+        self,
+        doc_name: str,
+        target: str,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                ref, sub = _resolve_target(doc, target)
+                if ref is None:
+                    return f"Object '{target}' not found in '{doc_name}'"
+                shape = _resolve_subshape(ref, sub)
+                if shape is None:
+                    return f"Object '{ref.Name}' has no Shape"
+                bb = _bbox_dict_full(shape.BoundBox)
+                return {
+                    "object": ref.Name,
+                    "subelement": sub or "",
+                    "bbox": bb,
+                }
+            except Exception as e:
+                return f"get_bounding_box error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def measure_distance(
+        self,
+        doc_name: str,
+        a,
+        b,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                point_a, label_a = _point_for_distance(doc, a)
+                point_b, label_b = _point_for_distance(doc, b)
+                if point_a is None or point_b is None:
+                    return f"Could not resolve point for {label_a if point_a is None else label_b}"
+
+                delta = point_b - point_a
+                distance = float(delta.Length)
+                return {
+                    "a": label_a,
+                    "b": label_b,
+                    "point_a": _vec_to_dict(point_a),
+                    "point_b": _vec_to_dict(point_b),
+                    "delta": _vec_to_dict(delta),
+                    "distance": distance,
+                    "distance_x": float(abs(delta.x)),
+                    "distance_y": float(abs(delta.y)),
+                    "distance_z": float(abs(delta.z)),
+                }
+            except Exception as e:
+                return f"measure_distance error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def create_group(
+        self,
+        doc_name: str,
+        name: str,
+        members: list[str] | None = None,
+        parent: str | None = None,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                group = doc.addObject("App::DocumentObjectGroup", name)
+                added: list[str] = []
+                missing: list[str] = []
+                if members:
+                    for ident in members:
+                        ref, _ = _resolve_target(doc, ident)
+                        if ref is None:
+                            missing.append(ident)
+                            continue
+                        try:
+                            group.addObject(ref)
+                            added.append(ref.Name)
+                        except Exception as e:
+                            missing.append(f"{ident} ({e})")
+
+                if parent:
+                    parent_ref, _ = _resolve_target(doc, parent)
+                    if parent_ref is None:
+                        missing.append(f"parent:{parent}")
+                    else:
+                        try:
+                            parent_ref.addObject(group)
+                        except Exception as e:
+                            missing.append(f"parent:{parent} ({e})")
+
+                doc.recompute()
+                return {
+                    "name": group.Name,
+                    "added": added,
+                    "missing": missing,
+                }
+            except Exception as e:
+                return f"create_group error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def add_to_group(
+        self,
+        doc_name: str,
+        group: str,
+        members: list[str],
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                group_ref, _ = _resolve_target(doc, group)
+                if group_ref is None:
+                    return f"Group '{group}' not found"
+                if not hasattr(group_ref, "addObject"):
+                    return f"'{group_ref.Name}' is not a group container"
+
+                added: list[str] = []
+                missing: list[str] = []
+                for ident in members:
+                    ref, _ = _resolve_target(doc, ident)
+                    if ref is None:
+                        missing.append(ident)
+                        continue
+                    try:
+                        group_ref.addObject(ref)
+                        added.append(ref.Name)
+                    except Exception as e:
+                        missing.append(f"{ident} ({e})")
+
+                doc.recompute()
+                return {"group": group_ref.Name, "added": added, "missing": missing}
+            except Exception as e:
+                return f"add_to_group error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def remove_from_group(
+        self,
+        doc_name: str,
+        group: str,
+        members: list[str],
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                group_ref, _ = _resolve_target(doc, group)
+                if group_ref is None:
+                    return f"Group '{group}' not found"
+                if not hasattr(group_ref, "removeObject"):
+                    return f"'{group_ref.Name}' is not a group container"
+
+                removed: list[str] = []
+                missing: list[str] = []
+                for ident in members:
+                    ref, _ = _resolve_target(doc, ident)
+                    if ref is None:
+                        missing.append(ident)
+                        continue
+                    try:
+                        group_ref.removeObject(ref)
+                        removed.append(ref.Name)
+                    except Exception as e:
+                        missing.append(f"{ident} ({e})")
+
+                doc.recompute()
+                return {"group": group_ref.Name, "removed": removed, "missing": missing}
+            except Exception as e:
+                return f"remove_from_group error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def begin_transaction(
+        self,
+        doc_name: str,
+        label: str | None = None,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                txn_label = label or "BridgeTransaction"
+                doc.openTransaction(txn_label)
+                return {"document": doc.Name, "label": txn_label}
+            except Exception as e:
+                return f"begin_transaction error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def commit_transaction(self, doc_name: str) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                doc.commitTransaction()
+                return {"document": doc.Name, "committed": True}
+            except Exception as e:
+                return f"commit_transaction error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def rollback_transaction(self, doc_name: str) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                doc.abortTransaction()
+                doc.recompute()
+                return {"document": doc.Name, "rolled_back": True}
+            except Exception as e:
+                return f"rollback_transaction error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
     def get_active_screenshot(
         self,
         view_name: str = "Isometric",
