@@ -82,6 +82,96 @@ def add_screenshot_if_available(response: ToolResponse, screenshot: str | None, 
     return [*response, ImageContent(type="image", data=screenshot, mimeType="image/png")]
 
 
+def _draw_overlay_image(
+    base_b64: str,
+    title: str,
+    bbox_lines: list[str],
+    measurements: list[dict[str, Any]],
+    show_axis_legend: bool,
+) -> str:
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.open(io.BytesIO(base64.b64decode(base_b64))).convert("RGB")
+    draw = ImageDraw.Draw(img, "RGBA")
+
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 14)
+        font_small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 12)
+    except Exception:
+        try:
+            font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 14)
+            font_small = font
+        except Exception:
+            try:
+                font = ImageFont.truetype("arial.ttf", 14)
+                font_small = font
+            except Exception:
+                font = ImageFont.load_default()
+                font_small = font
+
+    width, height = img.size
+
+    if title:
+        bar_height = 30
+        draw.rectangle([0, 0, width, bar_height], fill=(20, 20, 30, 200))
+        try:
+            bbox_t = draw.textbbox((0, 0), title, font=font)
+            tw = bbox_t[2] - bbox_t[0]
+            draw.text(((width - tw) // 2, (bar_height - (bbox_t[3] - bbox_t[1])) // 2), title, fill=(240, 240, 240), font=font)
+        except Exception:
+            draw.text((10, 8), title, fill=(240, 240, 240), font=font)
+
+    if bbox_lines:
+        line_h = 18
+        panel_w = max(180, max((draw.textlength(line, font=font_small) for line in bbox_lines), default=180) + 20)
+        panel_h = line_h * len(bbox_lines) + 16
+        x0 = 10
+        y0 = height - panel_h - 10
+        draw.rectangle([x0, y0, x0 + panel_w, y0 + panel_h], fill=(20, 20, 30, 220), outline=(120, 200, 255, 220), width=1)
+        for i, line in enumerate(bbox_lines):
+            draw.text((x0 + 10, y0 + 8 + i * line_h), line, fill=(220, 230, 240), font=font_small)
+
+    if show_axis_legend:
+        leg_w = 92
+        leg_h = 92
+        cx = width - leg_w - 10
+        cy = 10 if not title else 40
+        draw.rectangle([cx, cy, cx + leg_w, cy + leg_h], fill=(15, 15, 25, 210), outline=(80, 80, 100, 220), width=1)
+        origin = (cx + 24, cy + leg_h - 24)
+        draw.line([origin, (origin[0] + 50, origin[1])], fill=(220, 60, 60, 255), width=3)
+        draw.text((origin[0] + 54, origin[1] - 8), "X", fill=(220, 60, 60), font=font_small)
+        draw.line([origin, (origin[0], origin[1] - 50)], fill=(80, 200, 80, 255), width=3)
+        draw.text((origin[0] - 4, origin[1] - 70), "Y", fill=(80, 200, 80), font=font_small)
+        draw.line([origin, (origin[0] - 30, origin[1] - 30)], fill=(80, 140, 240, 255), width=3)
+        draw.text((origin[0] - 44, origin[1] - 44), "Z", fill=(80, 140, 240), font=font_small)
+
+    if measurements:
+        right_panel_lines: list[str] = []
+        for m in measurements:
+            label = str(m.get("label") or f"{m.get('a','?')}\u2192{m.get('b','?')}")
+            distance = m.get("distance")
+            if distance is None:
+                continue
+            right_panel_lines.append(f"{label}: {distance:.3f} mm")
+            for axis_key, axis_label in (("distance_x", "dx"), ("distance_y", "dy"), ("distance_z", "dz")):
+                if m.get(axis_key) is not None and m.get(axis_key, 0) > 1e-6:
+                    right_panel_lines.append(f"  {axis_label}: {m[axis_key]:.3f}")
+
+        if right_panel_lines:
+            line_h = 16
+            panel_w = max(180, max((draw.textlength(line, font=font_small) for line in right_panel_lines), default=180) + 20)
+            panel_h = line_h * len(right_panel_lines) + 16
+            x0 = width - panel_w - 10
+            y0 = height - panel_h - 10
+            draw.rectangle([x0, y0, x0 + panel_w, y0 + panel_h], fill=(20, 20, 30, 220), outline=(255, 200, 80, 220), width=1)
+            for i, line in enumerate(right_panel_lines):
+                draw.text((x0 + 10, y0 + 8 + i * line_h), line, fill=(245, 230, 200), font=font_small)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return base64.b64encode(buf.getvalue()).decode("utf-8")
+
+
 def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int) -> str:    from PIL import Image, ImageDraw, ImageFont
 
     standard_order = ["Front", "Right", "Top", "Back", "Left", "Bottom", "Isometric"]
