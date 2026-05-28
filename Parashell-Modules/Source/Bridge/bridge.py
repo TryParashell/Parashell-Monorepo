@@ -172,7 +172,8 @@ def _draw_overlay_image(
     return base64.b64encode(buf.getvalue()).decode("utf-8")
 
 
-def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int) -> str:    from PIL import Image, ImageDraw, ImageFont
+def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int) -> str:
+    from PIL import Image, ImageDraw, ImageFont
 
     standard_order = ["Front", "Right", "Top", "Back", "Left", "Bottom", "Isometric"]
     ortho = [(k, v) for k, v in views_data.items() if k != "Isometric"]
@@ -1481,6 +1482,645 @@ def take_snapshot(
     except Exception as e:
         logger.error(f"Failed to take snapshot: {e}")
         return text_response(f"Failed to take snapshot: {e}")
+
+
+@mcp.tool()
+def create_objects(
+    ctx: Context,
+    doc_name: str,
+    items: list[dict[str, Any]],
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Batch-create many objects in a single call.
+
+    Each entry in 'items' has the same shape as create_object's parameters:
+        {
+          "Name": "Tier1",                  optional, auto-generated when omitted
+          "Type": "Part::Box",              required, FreeCAD TypeId
+          "Properties": {                   optional, applied via the same setter
+              "Length": 50,
+              "Width": 50,
+              "Height": 10,
+              "Placement": {"Base": {"x": 0, "y": 0, "z": 100}}
+          },
+          "Analysis": "MyFEMAnalysis"       optional FEM container
+        }
+
+    The whole list is processed inside a single GUI task, so the recompute happens
+    once at the end (set recompute=False to defer entirely). Errors on individual
+    items don't abort the batch — they are reported in the 'errors' array with the
+    item index, attempted name, and message.
+
+    Args:
+        doc_name: Document to create objects in.
+        items: List of object specs.
+        recompute: Whether to recompute the document at the end. Default True.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.create_objects(doc_name, items, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"Failed batch create: {res.get('error')}")
+        else:
+            response = json_response({
+                "created_count": res.get("created_count", 0),
+                "error_count": res.get("error_count", 0),
+                "created": res.get("created", []),
+                "errors": res.get("errors", []),
+            })
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"create_objects failed: {e}")
+        return text_response(f"create_objects failed: {e}")
+
+
+@mcp.tool()
+def create_pattern(
+    ctx: Context,
+    doc_name: str,
+    source_object: str,
+    kind: Literal["circular", "linear", "grid"],
+    count: int,
+    params: dict[str, Any] | None = None,
+    copy_mode: Literal["duplicate", "link"] = "duplicate",
+    name_prefix: str | None = None,
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Place N copies of a source object in a circular, linear, or grid pattern.
+
+    Pattern kinds and their params:
+
+      - "circular":
+          {"center": [x, y, z],          default [0, 0, 0]
+           "axis":   [x, y, z],          default [0, 0, 1]
+           "total_angle_deg": 360,       360 = full circle, e.g. 90 for quarter sweep
+           "full_circle": true,          when true, count divides 360 exactly
+           "include_first": true}        when false, first instance is skipped
+
+      - "linear":
+          {"direction": [x, y, z],       default [1, 0, 0]
+           "spacing": 50.0,              distance between adjacent copies in mm
+           "length": 200.0}              alternative to 'spacing': total span
+
+      - "grid":
+          {"u_axis": [1, 0, 0],          row direction
+           "v_axis": [0, 1, 0],          column direction
+           "cols": 4,                    columns per row
+           "rows": 3,                    number of rows
+           "spacing_x": 50,
+           "spacing_y": 50}              count is ignored when rows*cols is given
+
+    copy_mode controls how the copies are produced:
+      - "duplicate": creates an independent Part::Feature for each copy with a
+        deep-copied shape. Best for permanent geometry like gear teeth, planet
+        arms, sun rays.
+      - "link": creates an App::Link to the source for each copy. Edits to the
+        source propagate to every copy. Best for orbital tracks or instances
+        that should share a master.
+
+    Source can be referenced by name or take_snapshot uid.
+
+    Args:
+        doc_name: Document containing the source.
+        source_object: Object name or uid.
+        kind: "circular", "linear", or "grid".
+        count: Number of copies. For circular full circles this becomes the
+               division count.
+        params: Pattern-specific params (see above).
+        copy_mode: "duplicate" or "link".
+        name_prefix: Optional prefix for new object names. Defaults to
+                     "<source>_<kind>_".
+        recompute: Whether to recompute after placement. Default True.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.create_pattern(
+            doc_name, source_object, kind, count, params, copy_mode, name_prefix, recompute
+        )
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"create_pattern failed: {res.get('error')}")
+        else:
+            response = json_response({
+                "source": res.get("source"),
+                "kind": res.get("kind"),
+                "count": res.get("count", 0),
+                "created": res.get("created", []),
+            })
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"create_pattern failed: {e}")
+        return text_response(f"create_pattern failed: {e}")
+
+
+@mcp.tool()
+def make_ring(
+    ctx: Context,
+    doc_name: str,
+    name: str,
+    outer_radius: float,
+    thickness: float,
+    inner_radius: float = 0.0,
+    tilt_deg: float = 0.0,
+    placement: dict[str, Any] | None = None,
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Create a ring (or solid disc when inner_radius=0) in one call.
+
+    Replaces the manual outer-cylinder-minus-inner-cylinder pattern. The optional
+    tilt_deg rotates the ring about the X axis, useful for Saturn-style rings or
+    tilted orbital tracks. Custom placements (translation + rotation) override
+    the default flat XY orientation.
+
+    Args:
+        doc_name: Document to add the ring to.
+        name: Name for the new Part::Feature.
+        outer_radius: Outer ring radius (mm).
+        thickness: Ring thickness along the local Z axis (mm).
+        inner_radius: Inner radius (mm). 0 produces a solid disc.
+        tilt_deg: Rotation about local X axis applied after construction.
+        placement: Optional placement dict {"Base": {x,y,z}, "Rotation": {Axis: {x,y,z}, Angle: deg}}.
+        recompute: Whether to recompute after creation. Default True.
+    """
+    params = {
+        "outer_radius": outer_radius,
+        "inner_radius": inner_radius,
+        "thickness": thickness,
+        "tilt_deg": tilt_deg,
+    }
+    if placement is not None:
+        params["placement"] = placement
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.make_ring(doc_name, name, params, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"make_ring failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"make_ring failed: {e}")
+        return text_response(f"make_ring failed: {e}")
+
+
+@mcp.tool()
+def make_strut_between_points(
+    ctx: Context,
+    doc_name: str,
+    name: str,
+    p1: list[float],
+    p2: list[float],
+    radius: float,
+    end_caps: Literal["flat", "round"] = "flat",
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Create a cylindrical strut between two world-space points.
+
+    Computes the direction vector and rotation automatically — replaces manual
+    Vector / Rotation math for diagonal supports, frame elements, gantry struts.
+
+    Args:
+        doc_name: Document to add the strut to.
+        name: Name for the new Part::Feature.
+        p1: Start point [x, y, z] in mm.
+        p2: End point [x, y, z] in mm.
+        radius: Strut radius in mm.
+        end_caps: "flat" (default) or "round" (hemispherical caps fused on each end).
+        recompute: Whether to recompute after creation. Default True.
+    """
+    params = {"p1": p1, "p2": p2, "radius": radius, "end_caps": end_caps}
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.make_strut_between_points(doc_name, name, params, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"make_strut_between_points failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"make_strut_between_points failed: {e}")
+        return text_response(f"make_strut_between_points failed: {e}")
+
+
+@mcp.tool()
+def make_gear(
+    ctx: Context,
+    doc_name: str,
+    name: str,
+    module: float,
+    tooth_count: int,
+    thickness: float,
+    pressure_angle_deg: float = 20.0,
+    hub_radius: float = 0.0,
+    bore_radius: float = 0.0,
+    helix_angle_deg: float = 0.0,
+    placement: dict[str, Any] | None = None,
+    recompute: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Create an involute spur (or helical) gear in one call.
+
+    Generates a true involute tooth profile, extrudes it to the requested
+    thickness, optionally fuses an axial hub, and optionally cuts a central bore.
+    Replaces hand-built gears made from boxes-as-teeth fused to a disc.
+
+    Geometry:
+      pitch_radius = module * tooth_count / 2
+      addendum     = module
+      dedendum     = 1.25 * module
+      base_radius  = pitch_radius * cos(pressure_angle)
+
+    Helical gears (helix_angle_deg != 0) are produced by lofting twisted copies
+    of the tooth profile.
+
+    Args:
+        doc_name: Document to add the gear to.
+        name: Name for the new Part::Feature.
+        module: Gear module in mm. Pitch diameter = module * tooth_count.
+        tooth_count: Number of teeth (>= 4).
+        thickness: Axial gear thickness in mm.
+        pressure_angle_deg: Standard 20° unless you need a custom value.
+        hub_radius: Optional cylindrical hub fused to the gear face. 0 = no hub.
+        bore_radius: Optional cylindrical bore through the center. 0 = no bore.
+        helix_angle_deg: Helical twist angle. 0 = spur gear.
+        placement: Optional placement dict.
+        recompute: Whether to recompute after creation. Default True.
+    """
+    params = {
+        "module": module,
+        "tooth_count": tooth_count,
+        "thickness": thickness,
+        "pressure_angle_deg": pressure_angle_deg,
+        "hub_radius": hub_radius,
+        "bore_radius": bore_radius,
+        "helix_angle_deg": helix_angle_deg,
+    }
+    if placement is not None:
+        params["placement"] = placement
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.make_gear(doc_name, name, params, recompute)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"make_gear failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"make_gear failed: {e}")
+        return text_response(f"make_gear failed: {e}")
+
+
+@mcp.tool()
+def get_bounding_box(
+    ctx: Context,
+    doc_name: str,
+    target: str,
+) -> list[TextContent]:
+    """Return the bounding box of an object or subelement.
+
+    Target accepts a plain object name, a take_snapshot uid (obj_/sub_), or a
+    subelement reference like "Pad001#Face3". Reports min/max in each axis,
+    side lengths (x_length / y_length / z_length), center, and 3D diagonal.
+
+    Args:
+        doc_name: Document containing the target.
+        target: Object name, uid, or "Object#Face3"-style reference.
+    """
+    try:
+        res = get_freecad_connection().get_bounding_box(doc_name, target)
+        if not res.get("success"):
+            return text_response(f"get_bounding_box failed: {res.get('error')}")
+        return json_response({
+            "object": res.get("object"),
+            "subelement": res.get("subelement", ""),
+            "bbox": res.get("bbox"),
+        })
+    except Exception as e:
+        logger.error(f"get_bounding_box failed: {e}")
+        return text_response(f"get_bounding_box failed: {e}")
+
+
+@mcp.tool()
+def measure_distance(
+    ctx: Context,
+    doc_name: str,
+    a,
+    b,
+) -> list[TextContent]:
+    """Measure the distance between two points, objects, or subelements.
+
+    Each of 'a' and 'b' can be:
+      - An object name or uid (uses the shape's center of mass / bbox center)
+      - A subelement reference like "Pad001#Vertex2", "Pad001#Edge5", or
+        "Pad001#Face3" (uses Vertex.Point, Edge midpoint via CenterOfMass,
+        or face center)
+      - A literal point: [x, y, z] or {"x": .., "y": .., "z": ..}
+
+    Returns the absolute distance plus per-axis distances (distance_x/y/z) and
+    the resolved point coordinates so the math can be verified.
+
+    Args:
+        doc_name: Document containing referenced objects.
+        a: First endpoint identifier or literal point.
+        b: Second endpoint identifier or literal point.
+    """
+    try:
+        res = get_freecad_connection().measure_distance(doc_name, a, b)
+        if not res.get("success"):
+            return text_response(f"measure_distance failed: {res.get('error')}")
+        return json_response({k: v for k, v in res.items() if k != "success"})
+    except Exception as e:
+        logger.error(f"measure_distance failed: {e}")
+        return text_response(f"measure_distance failed: {e}")
+
+
+@mcp.tool()
+def get_view_with_overlays(
+    ctx: Context,
+    doc_name: str,
+    view_name: Literal["Isometric", "Front", "Top", "Right", "Back", "Left", "Bottom", "Dimetric", "Trimetric"] = "Isometric",
+    bbox_objects: list[str] | None = None,
+    measurements: list[dict[str, Any]] | None = None,
+    title: str | None = None,
+    show_axis_legend: bool = True,
+    width: int | None = None,
+    height: int | None = None,
+    focus_object: str | None = None,
+    display_mode: Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"] | None = None,
+    hide: list[str] | None = None,
+    show_only: list[str] | None = None,
+    highlight: list[str] | None = None,
+) -> list[ImageContent | TextContent]:
+    """Get a viewport screenshot with axis legend, bounding-box dimensions, and distance overlays drawn on top.
+
+    The base capture goes through the same pipeline as get_view (so display_mode,
+    hide, show_only, highlight all work). Pillow then overlays:
+      - An optional title bar at the top (handy for build-stage labels).
+      - An XYZ axis legend in the corner (toggleable via show_axis_legend).
+      - A bounding-box dimensions panel listing each requested object's
+        x_length / y_length / z_length / center.
+      - A measurements panel listing each requested distance with its label
+        and per-axis components.
+
+    measurements entries take the same form as measure_distance, plus an
+    optional 'label':
+      [
+        {"a": "Tier1", "b": "Tier2", "label": "tier_gap"},
+        {"a": [0, 0, 0], "b": "Sun#Vertex1", "label": "core_radius"}
+      ]
+
+    Args:
+        doc_name: Document containing referenced objects.
+        view_name: Standard view preset.
+        bbox_objects: Object names / uids whose bbox dimensions should be drawn.
+        measurements: List of distance entries (see above).
+        title: Optional title shown across the top of the image.
+        show_axis_legend: Whether to draw the XYZ axis legend. Default True.
+        width / height: Screenshot pixel dimensions.
+        focus_object: Object to focus on. Fits all if omitted.
+        display_mode / hide / show_only / highlight: Same semantics as get_view.
+    """
+    try:
+        freecad = get_freecad_connection()
+        screenshot = freecad.get_active_screenshot(
+            view_name, width, height, focus_object,
+            display_mode, hide, show_only, highlight, None,
+        )
+        if screenshot is None:
+            return text_response("Cannot get screenshot in the current view type")
+
+        bbox_lines: list[str] = []
+        for ident in bbox_objects or []:
+            r = freecad.get_bounding_box(doc_name, ident)
+            if r.get("success"):
+                bb = r.get("bbox") or {}
+                bbox_lines.append(
+                    f"{r.get('object')}: {bb.get('x_length', 0):.2f} x "
+                    f"{bb.get('y_length', 0):.2f} x {bb.get('z_length', 0):.2f} mm"
+                )
+            else:
+                bbox_lines.append(f"{ident}: <error: {r.get('error')}>")
+
+        meas_results: list[dict[str, Any]] = []
+        for entry in measurements or []:
+            if not isinstance(entry, dict):
+                continue
+            a = entry.get("a")
+            b = entry.get("b")
+            if a is None or b is None:
+                continue
+            r = freecad.measure_distance(doc_name, a, b)
+            if r.get("success"):
+                m = {k: v for k, v in r.items() if k != "success"}
+                if entry.get("label"):
+                    m["label"] = entry["label"]
+                meas_results.append(m)
+
+        try:
+            overlay_b64 = _draw_overlay_image(
+                screenshot,
+                title or "",
+                bbox_lines,
+                meas_results,
+                bool(show_axis_legend),
+            )
+        except ImportError:
+            return [
+                TextContent(
+                    type="text",
+                    text="Pillow not available for overlay rendering — returning plain screenshot.",
+                ),
+                ImageContent(type="image", data=screenshot, mimeType="image/png"),
+            ]
+
+        size_kb = len(overlay_b64) * 3 / 4 / 1024
+        header = (
+            f"Captured {view_name} view with overlays "
+            f"(bbox={len(bbox_lines)}, measurements={len(meas_results)}). "
+            f"PNG ~{size_kb:.1f} KB."
+        )
+        return [
+            TextContent(type="text", text=header),
+            ImageContent(type="image", data=overlay_b64, mimeType="image/png"),
+        ]
+    except Exception as e:
+        logger.error(f"get_view_with_overlays failed: {e}")
+        return text_response(f"get_view_with_overlays failed: {e}")
+
+
+@mcp.tool()
+def create_group(
+    ctx: Context,
+    doc_name: str,
+    name: str,
+    members: list[str] | None = None,
+    parent: str | None = None,
+) -> list[TextContent | ImageContent]:
+    """Create an App::DocumentObjectGroup and optionally populate it.
+
+    Groups are a lightweight container — useful for organizing a flat object
+    list into Base / Column / PlanetSystem.Earth / etc. and for applying a
+    single placement to a whole sub-assembly.
+
+    Members and parent accept either object names or take_snapshot uids.
+
+    Args:
+        doc_name: Document to create the group in.
+        name: Name for the new group.
+        members: Optional list of objects to move into the group at creation.
+        parent: Optional parent group/container the new group should live inside.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.create_group(doc_name, name, members or [], parent)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"create_group failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"create_group failed: {e}")
+        return text_response(f"create_group failed: {e}")
+
+
+@mcp.tool()
+def add_to_group(
+    ctx: Context,
+    doc_name: str,
+    group: str,
+    members: list[str],
+) -> list[TextContent | ImageContent]:
+    """Move existing objects into a group.
+
+    Group and members accept either object names or take_snapshot uids.
+
+    Args:
+        doc_name: Document containing the objects.
+        group: Group name or uid.
+        members: List of object names / uids to move into the group.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.add_to_group(doc_name, group, members)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"add_to_group failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"add_to_group failed: {e}")
+        return text_response(f"add_to_group failed: {e}")
+
+
+@mcp.tool()
+def remove_from_group(
+    ctx: Context,
+    doc_name: str,
+    group: str,
+    members: list[str],
+) -> list[TextContent | ImageContent]:
+    """Remove objects from a group without deleting them.
+
+    Args:
+        doc_name: Document containing the objects.
+        group: Group name or uid.
+        members: List of object names / uids to remove from the group.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.remove_from_group(doc_name, group, members)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"remove_from_group failed: {res.get('error')}")
+        else:
+            response = json_response({k: v for k, v in res.items() if k != "success"})
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"remove_from_group failed: {e}")
+        return text_response(f"remove_from_group failed: {e}")
+
+
+@mcp.tool()
+def begin_transaction(
+    ctx: Context,
+    doc_name: str,
+    label: str | None = None,
+) -> list[TextContent]:
+    """Open a FreeCAD undo transaction. Wrap a stage of edits between this and
+    commit_transaction (to keep the changes) or rollback_transaction (to discard
+    every edit since the begin call atomically).
+
+    Useful for build stages where a step might look wrong and the whole stage
+    should be undone at once instead of deleting objects one by one.
+
+    Args:
+        doc_name: Document to open the transaction on.
+        label: Optional label for the undo entry. Defaults to "BridgeTransaction".
+    """
+    try:
+        res = get_freecad_connection().begin_transaction(doc_name, label)
+        if not res.get("success"):
+            return text_response(f"begin_transaction failed: {res.get('error')}")
+        return text_response(f"Transaction '{res.get('label')}' opened on '{res.get('document')}'.")
+    except Exception as e:
+        logger.error(f"begin_transaction failed: {e}")
+        return text_response(f"begin_transaction failed: {e}")
+
+
+@mcp.tool()
+def commit_transaction(
+    ctx: Context,
+    doc_name: str,
+) -> list[TextContent]:
+    """Commit the currently open transaction on a document.
+
+    The transaction's changes become a single entry in the undo stack — the user
+    can still undo the whole stage, but it can no longer be rolled back as part
+    of the bridge transaction protocol.
+
+    Args:
+        doc_name: Document whose transaction should be committed.
+    """
+    try:
+        res = get_freecad_connection().commit_transaction(doc_name)
+        if not res.get("success"):
+            return text_response(f"commit_transaction failed: {res.get('error')}")
+        return text_response(f"Transaction committed on '{res.get('document')}'.")
+    except Exception as e:
+        logger.error(f"commit_transaction failed: {e}")
+        return text_response(f"commit_transaction failed: {e}")
+
+
+@mcp.tool()
+def rollback_transaction(
+    ctx: Context,
+    doc_name: str,
+) -> list[TextContent | ImageContent]:
+    """Abort the open transaction and undo every change since begin_transaction.
+
+    Atomically rewinds the document to the state it was in when begin_transaction
+    was called, then runs a recompute. Use this when a build stage looks wrong.
+
+    Args:
+        doc_name: Document whose transaction should be rolled back.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.rollback_transaction(doc_name)
+        screenshot = freecad.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"rollback_transaction failed: {res.get('error')}")
+        else:
+            response = text_response(f"Transaction rolled back on '{res.get('document')}'.")
+        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+    except Exception as e:
+        logger.error(f"rollback_transaction failed: {e}")
+        return text_response(f"rollback_transaction failed: {e}")
 
 
 @mcp.tool()
