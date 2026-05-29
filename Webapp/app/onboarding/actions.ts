@@ -6,7 +6,6 @@ import { z } from "zod";
 import { withAuth, getWorkOS } from "@workos-inc/authkit-nextjs";
 import {
   saveOnboardingProfile,
-  completeOnboarding,
   getUserByWorkosId,
   isPhoneHashTaken,
   setUserPhoneVerified,
@@ -588,12 +587,6 @@ export async function selectOnboardingPlan(
   const plan = getPlanBySlug(slug);
   if (!plan) {
     return { error: "Select a valid plan to continue." };
-  }
-
-  await completeOnboarding(user.id);
-
-  if (plan.slug === "free") {
-    redirect("/dashboard");
   }
 
   redirect(`/api/checkout?priceId=${encodeURIComponent(plan.stripePriceId)}`);
