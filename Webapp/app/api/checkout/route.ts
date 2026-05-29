@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { getStripe } from "@/lib/stripe";
 import { getUserByWorkosId, setUserStripeCustomerId } from "@/lib/user";
+import { getSubscriptionState } from "@/lib/subscription";
 import { PLANS, STRIPE_OVERAGE_PRICE_ID } from "@/lib/plans";
 import { voidActiveGrants } from "@/lib/credits";
 
@@ -38,11 +39,9 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const isActive =
-    dbUser.subscriptionStatus === "active" ||
-    dbUser.subscriptionStatus === "trialing";
+  const subscription = await getSubscriptionState(dbUser.stripeCustomerId);
 
-  if (isActive && dbUser.planName !== "free") {
+  if (subscription.isActive && subscription.planSlug !== "free") {
     return NextResponse.redirect(
       `${appUrl}/dashboard/billing?error=already_subscribed`
     );
@@ -52,13 +51,13 @@ export async function GET(request: NextRequest) {
   let stripeCustomerId = dbUser.stripeCustomerId;
 
   if (
-    isActive &&
-    dbUser.planName === "free" &&
-    dbUser.subscriptionId &&
+    subscription.isActive &&
+    subscription.planSlug === "free" &&
+    subscription.subscriptionId &&
     stripeCustomerId
   ) {
     try {
-      await stripe.subscriptions.cancel(dbUser.subscriptionId);
+      await stripe.subscriptions.cancel(subscription.subscriptionId);
       await voidActiveGrants(stripeCustomerId);
     } catch (err) {
       console.error(
