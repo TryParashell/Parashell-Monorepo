@@ -1,43 +1,4 @@
 import type { NextConfig } from "next";
-import DopplerSDK from "@dopplerhq/node-sdk";
-
-async function loadDopplerSecrets(): Promise<Record<string, string>> {
-  const token = process.env.DOPPLER_TOKEN;
-  const project = process.env.DOPPLER_PROJECT;
-  const config = process.env.DOPPLER_CONFIG;
-
-  if (!token || !project || !config) {
-    return {};
-  }
-
-  const client = new DopplerSDK({ accessToken: token });
-
-  try {
-    const response = await client.secrets.list(project, config);
-    const secrets: Record<string, string> = {};
-
-    if (response?.secrets) {
-      for (const [key, value] of Object.entries(response.secrets)) {
-        if (
-          value &&
-          typeof value === "object" &&
-          "computed" in value &&
-          typeof value.computed === "string"
-        ) {
-          secrets[key] = value.computed;
-        }
-      }
-    }
-
-    return secrets;
-  } catch (err) {
-    console.error(
-      "[next.config] Failed to fetch Doppler secrets:",
-      err instanceof Error ? err.message : err
-    );
-    return {};
-  }
-}
 
 const securityHeaders = [
   {
