@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { getStripe } from "@/lib/stripe";
-import { getSecret } from "@/lib/doppler";
 import { getUserByWorkosId } from "@/lib/user";
 import { PLANS, STRIPE_OVERAGE_PRICE_ID } from "@/lib/plans";
 
@@ -16,7 +15,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "User not found" }, { status: 404 });
   }
 
-  const appUrl = await getSecret("APP_URL");
+  const appUrl = process.env.APP_URL;
   if (!appUrl) {
     return NextResponse.json(
       { error: "APP_URL is not configured" },
