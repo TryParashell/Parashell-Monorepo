@@ -49,17 +49,9 @@ const securityHeaders = [
 ];
 
 export default async function getNextConfig(): Promise<NextConfig> {
-  const secrets = await loadDopplerSecrets();
-
-  for (const [key, value] of Object.entries(secrets)) {
-    if (!process.env[key]) {
-      process.env[key] = value;
-    }
-  }
-
-  if (secrets["APP_URL"] && !process.env["NEXT_PUBLIC_WORKOS_REDIRECT_URI"]) {
+  if (process.env.APP_URL && !process.env["NEXT_PUBLIC_WORKOS_REDIRECT_URI"]) {
     process.env["NEXT_PUBLIC_WORKOS_REDIRECT_URI"] =
-      `${secrets["APP_URL"].replace(/\/+$/, "")}/callback`;
+      `${process.env.APP_URL.replace(/\/+$/, "")}/callback`;
   }
 
   return {
