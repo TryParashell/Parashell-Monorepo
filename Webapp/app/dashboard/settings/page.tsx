@@ -1,5 +1,6 @@
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { getUserByWorkosId } from "@/lib/user";
+import { getSubscriptionState } from "@/lib/subscription";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +13,10 @@ export default async function SettingsPage() {
     `${(user.firstName ?? "").charAt(0)}${(user.lastName ?? "").charAt(0)}`.toUpperCase() ||
     "?";
 
-  const planName = dbUser?.planName ?? "free";
+  const subscription = await getSubscriptionState(
+    dbUser?.stripeCustomerId ?? null
+  );
+  const planName = subscription.planSlug;
   const memberSince = dbUser?.createdAt
     ? dbUser.createdAt.toLocaleDateString("en-US", {
         month: "long",
