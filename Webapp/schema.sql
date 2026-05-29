@@ -8,10 +8,6 @@ CREATE TABLE IF NOT EXISTS "users" (
   "country" varchar(2),
   "onboarding_completed_at" timestamp with time zone,
   "stripe_customer_id" varchar(255) UNIQUE,
-  "subscription_id" varchar(255),
-  "subscription_status" varchar(50),
-  "plan_name" varchar(50) NOT NULL DEFAULT 'free',
-  "current_period_end" timestamp with time zone,
   "created_at" timestamp with time zone NOT NULL DEFAULT now(),
   "updated_at" timestamp with time zone NOT NULL DEFAULT now()
 );
