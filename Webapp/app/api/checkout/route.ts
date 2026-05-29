@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "User not found" }, { status: 404 });
   }
 
-  const appUrl = await getSecret("APP_URL");
+  const appUrl = process.env.APP_URL;
   if (!appUrl) {
     return NextResponse.json(
       { error: "APP_URL is not configured" },
