@@ -4,7 +4,6 @@ import {
   timestamp,
   varchar,
   boolean,
-  index,
 } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
@@ -48,15 +47,3 @@ export const authorizationCodes = pgTable("authorization_codes", {
 });
 
 export type AuthorizationCode = typeof authorizationCodes.$inferSelect;
-
-export const processedWebhookEvents = pgTable(
-  "processed_webhook_events",
-  {
-    eventId: varchar("event_id", { length: 255 }).primaryKey(),
-    eventType: varchar("event_type", { length: 100 }).notNull(),
-    processedAt: timestamp("processed_at", { withTimezone: true })
-      .defaultNow()
-      .notNull(),
-  },
-  (table) => [index("idx_processed_webhook_events_processed_at").on(table.processedAt)]
-);
