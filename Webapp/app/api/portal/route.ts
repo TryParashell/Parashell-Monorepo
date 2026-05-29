@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { getStripe } from "@/lib/stripe";
-import { getSecret } from "@/lib/doppler";
 import { getUserByWorkosId } from "@/lib/user";
 
 export async function GET() {
