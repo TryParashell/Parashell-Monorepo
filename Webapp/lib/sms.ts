@@ -1,23 +1,20 @@
-import twilio from "twilio";
-import type { Twilio } from "twilio";
+import { SNSClient, PublishCommand } from "@aws-sdk/client-sns";
 
-let client: Twilio | null = null;
+let client: SNSClient | null = null;
 
-function getClient(): Twilio {
+function getClient(): SNSClient {
   if (client !== null) {
     return client;
   }
 
-  const accountSid = process.env.TWILIO_ACCOUNT_SID;
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
-
-  if (!accountSid || !authToken) {
+  const region = process.env.AWS_SNS_REGION ?? process.env.AWS_REGION;
+  if (!region) {
     throw new Error(
-      "TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN must be set in the environment"
+      "AWS_SNS_REGION (or AWS_REGION) must be set in the environment"
     );
   }
 
-  client = twilio(accountSid, authToken);
+  client = new SNSClient({ region });
   return client;
 }
 
@@ -29,14 +26,26 @@ export async function sendVerificationSms(
   toE164: string,
   code: string
 ): Promise<void> {
-  const fromNumber = process.env.TWILIO_FROM_NUMBER;
-  if (!fromNumber) {
-    throw new Error("TWILIO_FROM_NUMBER must be set in the environment");
-  }
+  const senderId = process.env.AWS_SNS_SENDER_ID;
 
-  await getClient().messages.create({
-    to: toE164,
-    from: fromNumber,
-    body: buildVerificationMessage(code),
-  });
+  await getClient().send(
+    new PublishCommand({
+      PhoneNumber: toE164,
+      Message: buildVerificationMessage(code),
+      MessageAttributes: {
+        "AWS.SNS.SMS.SMSType": {
+          DataType: "String",
+          StringValue: "Transactional",
+        },
+        ...(senderId
+          ? {
+              "AWS.SNS.SMS.SenderID": {
+                DataType: "String",
+                StringValue: senderId,
+              },
+            }
+          : {}),
+      },
+    })
+  );
 }
