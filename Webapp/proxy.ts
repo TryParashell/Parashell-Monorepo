@@ -11,7 +11,6 @@ export default authkitProxy({
   middlewareAuth: {
     enabled: true,
     unauthenticatedPaths: [
-      "/api/webhook/stripe",
       "/api/authenticator/token",
     ],
   },
