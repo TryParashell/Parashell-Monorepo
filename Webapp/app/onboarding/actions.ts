@@ -20,6 +20,7 @@ import {
 import { isValidCountryCode } from "@/lib/countries";
 import { parsePhone } from "@/lib/phone";
 import { sendVerificationSms } from "@/lib/sms";
+import { verifyHcaptchaToken } from "@/lib/hcaptcha";
 import { getPlanBySlug } from "@/lib/plans";
 
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -92,6 +93,7 @@ export type ProfileFormState = {
     firstName?: string;
     lastName?: string;
     country?: string;
+    captcha?: string;
     form?: string;
   };
 };
@@ -116,6 +118,26 @@ export async function submitOnboardingProfile(
         firstName: fieldErrors.firstName?.[0],
         lastName: fieldErrors.lastName?.[0],
         country: fieldErrors.country?.[0],
+      },
+    };
+  }
+
+  const captchaToken = formData.get("hcaptchaToken");
+  if (typeof captchaToken !== "string" || captchaToken.length === 0) {
+    return {
+      ok: false,
+      errors: {
+        captcha: "Please complete the captcha to continue.",
+      },
+    };
+  }
+
+  const captchaOk = await verifyHcaptchaToken(captchaToken);
+  if (!captchaOk) {
+    return {
+      ok: false,
+      errors: {
+        captcha: "Captcha verification failed. Please try again.",
       },
     };
   }
