@@ -536,6 +536,44 @@ class FreeCADConnection:
     ) -> dict[str, Any]:
         return self.server.get_feature_tree(doc_name, body_name, include_orphans)
 
+    def check_geometry(
+        self,
+        doc_name: str,
+        obj_names: list[str] | None,
+        run_bop_check: bool,
+        min_edge_length: float,
+        min_face_area: float,
+        only_invalid: bool,
+    ) -> dict[str, Any]:
+        return self.server.check_geometry(
+            doc_name, obj_names, run_bop_check, min_edge_length, min_face_area, only_invalid
+        )
+
+    def analyze_mass_properties(
+        self,
+        doc_name: str,
+        target: str,
+        density: float | None,
+    ) -> dict[str, Any]:
+        return self.server.analyze_mass_properties(doc_name, target, density)
+
+    def check_interferences(
+        self,
+        doc_name: str,
+        obj_names: list[str] | None,
+        clearance: float,
+        compute_volume: bool,
+    ) -> dict[str, Any]:
+        return self.server.check_interferences(doc_name, obj_names, clearance, compute_volume)
+
+    def validate_document(
+        self,
+        doc_name: str,
+        deep_geometry: bool,
+        run_bop_check: bool,
+    ) -> dict[str, Any]:
+        return self.server.validate_document(doc_name, deep_geometry, run_bop_check)
+
     def list_documents(self) -> list[str]:
         return self.server.list_documents()
 
@@ -1591,6 +1629,288 @@ def get_feature_tree(
     except Exception as e:
         logger.error(f"Failed to get feature tree: {e}")
         return text_response(f"Failed to get feature tree: {e}")
+
+
+@mcp.tool()
+def check_geometry(
+    ctx: Context,
+    doc_name: str,
+    obj_names: list[str] | None = None,
+    run_bop_check: bool = True,
+    min_edge_length: float = 1e-7,
+    min_face_area: float = 1e-9,
+    only_invalid: bool = False,
+) -> list[TextContent]:
+    """Run a deep OCC geometry validity scan on the shapes you just built.
+
+    Where check_objects reports the parametric/document health (state flags,
+    must_execute, null/empty shape), this tool drills into the actual BRep solid
+    to answer "is this part geometrically and topologically sound?". For each
+    object with a Shape it reports:
+      - is_null, is_valid, is_closed (top-level OCC flags)
+      - counts: solids, shells, faces, wires, edges, vertices
+      - tolerance: average / max / min modelling tolerance of the shape
+      - invalid_subshapes: every Face/Edge/Wire/Solid that fails isValid(),
+        named like 'Face3' / 'Edge12' so you can target a repair
+      - short_edges: edges shorter than min_edge_length (sliver edges that break
+        downstream fillets/booleans), each with its length
+      - degenerate_faces: faces with area below min_face_area
+      - open_shells: shells that are not closed (a solid that should be watertight
+        but is not, e.g. after a failed boolean)
+      - bop_check: result of Shape.check() — the Boolean Operation checker that
+        finds self-intersections and bad geometry; 'ok', 'invalid', or the OCC
+        error text
+      - issues: short tokens (shape:null, shape:invalid, subshapes:invalid,
+        edges:short, faces:degenerate, shells:open, bop:problems)
+      - valid: convenience boolean, true when issues is empty
+
+    Use immediately after create_object, boolean_op, make_* helpers, or
+    make_sketch_extrude to confirm the produced solid is manufacturable before
+    building further features on top of it.
+
+    Args:
+        doc_name: Document to inspect.
+        obj_names: Specific objects (names or snapshot uids). If omitted, scans
+                   every object that has a Shape.
+        run_bop_check: Run the heavier Boolean Operation self-intersection check
+                       (Shape.check(True)). Default True. Set False for a faster
+                       structural-only pass on large assemblies.
+        min_edge_length: Edges shorter than this (mm) are flagged as slivers.
+        min_face_area: Faces with area below this (mm^2) are flagged as degenerate.
+        only_invalid: When True, only objects with at least one issue are returned.
+    """
+    try:
+        res = get_freecad_connection().check_geometry(
+            doc_name, obj_names, run_bop_check, min_edge_length, min_face_area, only_invalid
+        )
+        if not res.get("success"):
+            return text_response(f"Failed to check geometry: {res.get('error')}")
+
+        invalid_count = int(res.get("invalid_count", 0))
+        checked_count = int(res.get("checked_count", 0))
+        missing = res.get("missing_objects", []) or []
+        no_shape = res.get("objects_without_shape", []) or []
+        missing_part = f" Missing: {missing}." if missing else ""
+        no_shape_part = f" No shape: {no_shape}." if no_shape else ""
+        verdict = (
+            "All checked shapes are geometrically valid."
+            if invalid_count == 0
+            else f"{invalid_count} object(s) have geometry problems."
+        )
+        header = (
+            f"Geometry scan of '{res.get('document')}': checked {checked_count} "
+            f"shape(s). {verdict}{missing_part}{no_shape_part}"
+        )
+        payload = {
+            "document": res.get("document"),
+            "checked_count": checked_count,
+            "invalid_count": invalid_count,
+            "missing_objects": missing,
+            "objects_without_shape": no_shape,
+            "objects": res.get("objects", []),
+        }
+        return [
+            TextContent(type="text", text=header),
+            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+        ]
+    except Exception as e:
+        logger.error(f"Failed to check geometry: {e}")
+        return text_response(f"Failed to check geometry: {e}")
+
+
+@mcp.tool()
+def analyze_mass_properties(
+    ctx: Context,
+    doc_name: str,
+    target: str,
+    density: float | None = None,
+) -> list[TextContent]:
+    """Compute mass/inertia properties of a solid for engineering validation.
+
+    Answers the mathematical "does this part have the physical properties I
+    expect?" question. For the target shape it reports:
+      - volume (mm^3), area (mm^2), length (mm, for wire/edge targets)
+      - center_of_mass (x, y, z)
+      - matrix_of_inertia: the full 4x4 inertia matrix as nested lists
+      - principal_properties: FreeCAD's PrincipalProperties — symmetry point,
+        principal moments of inertia, principal axes (first/second/third),
+        radius of gyration, and moments about the center of mass — serialized
+        as plain numbers and vectors
+      - bbox: full bounding box with center and diagonal
+
+    When density (kg/mm^3 or any consistent unit) is supplied, also returns mass
+    (volume * density) and density-scaled principal moments, so you can sanity
+    check weight and balance.
+
+    Use to verify a created part is solid (non-zero volume), centered where you
+    intended, or symmetric about the expected axis.
+
+    Args:
+        doc_name: Document containing the object.
+        target: Object name, 'Object#Face3'/'Object#Edge2' subelement reference,
+                or a snapshot uid.
+        density: Optional material density. When provided, mass and density-scaled
+                 moments are included. Keep units consistent with the model
+                 (mm-based volume).
+    """
+    try:
+        res = get_freecad_connection().analyze_mass_properties(doc_name, target, density)
+        if not res.get("success"):
+            return text_response(f"Failed to analyze mass properties: {res.get('error')}")
+
+        volume = res.get("volume")
+        mass = res.get("mass")
+        com = res.get("center_of_mass") or {}
+        com_text = (
+            f"({com.get('x', 0):.3f}, {com.get('y', 0):.3f}, {com.get('z', 0):.3f})"
+            if com else "n/a"
+        )
+        mass_text = f", mass={mass:.6g}" if mass is not None else ""
+        vol_text = f"{volume:.6g}" if isinstance(volume, (int, float)) else "n/a"
+        header = (
+            f"Mass properties of '{res.get('object')}': volume={vol_text} mm^3, "
+            f"center_of_mass={com_text}{mass_text}."
+        )
+        payload = {k: v for k, v in res.items() if k != "success"}
+        return [
+            TextContent(type="text", text=header),
+            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+        ]
+    except Exception as e:
+        logger.error(f"Failed to analyze mass properties: {e}")
+        return text_response(f"Failed to analyze mass properties: {e}")
+
+
+@mcp.tool()
+def check_interferences(
+    ctx: Context,
+    doc_name: str,
+    obj_names: list[str] | None = None,
+    clearance: float = 0.0,
+    compute_volume: bool = True,
+) -> list[TextContent]:
+    """Detect solid-on-solid clashes and clearance violations in an assembly.
+
+    Performs read-only pairwise interference checking across the solids in the
+    document using FreeCAD's measurement APIs only — no boolean geometry is
+    constructed and the document is left completely unchanged. Bounding boxes
+    skip non-overlapping pairs first; remaining pairs are tested with
+    Shape.distToShape (gap measurement) and Solid.isInside point-containment on
+    sampled vertices/edge/face centers. For each relevant pair it reports:
+      - status: 'interference' (one solid's sampled points fall inside the other,
+        i.e. they physically penetrate), 'contact' (touching, distance ~0 with no
+        interior penetration), 'clearance_violation' (separated but closer than
+        the requested clearance), or 'error' (the measurement failed)
+      - distance: the measured minimum gap between the two solids
+      - interior_sample_count and overlap_region (sampled-point bounds) for
+        interferences when compute_volume is True
+
+    The summary reports solid_count, pairs evaluated, interference_count,
+    contact_count, and clearance_violation_count.
+
+    Use after positioning multiple parts (patterns, struts, inserted library
+    parts) to confirm nothing collides or sits too close before exporting or
+    booleaning them together.
+
+    Args:
+        doc_name: Document to inspect.
+        obj_names: Specific objects (names or snapshot uids) to test against each
+                   other. If omitted, every visible solid in the document is used.
+        clearance: Minimum allowed gap (mm) between non-touching solids. When > 0,
+                   pairs closer than this are reported as clearance violations.
+                   Default 0.0 reports only true interferences and contacts.
+        compute_volume: When True, report the sampled interior point count and the
+                        bounds of the penetrating region for each interfering pair.
+                        Set False for a faster status-only scan.
+    """
+    try:
+        res = get_freecad_connection().check_interferences(doc_name, obj_names, clearance, compute_volume)
+        if not res.get("success"):
+            return text_response(f"Failed to check interferences: {res.get('error')}")
+
+        interference_count = int(res.get("interference_count", 0))
+        contact_count = int(res.get("contact_count", 0))
+        clearance_count = int(res.get("clearance_violation_count", 0))
+        solid_count = int(res.get("solid_count", 0))
+        missing = res.get("missing_objects", []) or []
+        missing_part = f" Missing: {missing}." if missing else ""
+        if interference_count == 0 and contact_count == 0 and clearance_count == 0:
+            verdict = "No interferences, contacts, or clearance violations detected."
+        else:
+            verdict = (
+                f"{interference_count} interference(s), {contact_count} contact(s), "
+                f"{clearance_count} clearance violation(s)."
+            )
+        header = (
+            f"Interference scan of '{res.get('document')}': {solid_count} solid(s) tested. "
+            f"{verdict}{missing_part}"
+        )
+        payload = {k: v for k, v in res.items() if k != "success"}
+        return [
+            TextContent(type="text", text=header),
+            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+        ]
+    except Exception as e:
+        logger.error(f"Failed to check interferences: {e}")
+        return text_response(f"Failed to check interferences: {e}")
+
+
+@mcp.tool()
+def validate_document(
+    ctx: Context,
+    doc_name: str,
+    deep_geometry: bool = False,
+    run_bop_check: bool = False,
+) -> list[TextContent]:
+    """Run a whole-document introspective validation and return a single verdict.
+
+    Aggregates every other diagnostic into one pass so the model can ask "is the
+    document I just built internally consistent?". It reports:
+      - valid: overall boolean — true only when no problems are found
+      - problem_summary: human-readable list of every problem category hit
+      - unhealthy_objects: per-object health (state flags, must_execute, shape
+        diagnostics) for objects that fail the health scan
+      - dangling_links: link properties that point at objects which no longer
+        exist (object, property, target)
+      - dependency_cycles: cycles in the recompute dependency graph (each cycle
+        as an ordered list of object names) — these break recompute
+      - touched_objects: objects still flagged Touched (a recompute is pending)
+      - geometry_problems: when deep_geometry is True, per-object OCC geometry
+        diagnostics for any object whose BRep is invalid
+
+    Use as a final gate after a build sequence, or whenever a recompute behaves
+    unexpectedly, to locate the root cause without running each checker by hand.
+
+    Args:
+        doc_name: Document to validate.
+        deep_geometry: When True, also run the OCC geometry validity scan
+                       (check_geometry) on every shaped object and include any
+                       failures. Slower; off by default.
+        run_bop_check: Only relevant when deep_geometry is True. Runs the
+                       Boolean Operation self-intersection check on each shape.
+    """
+    try:
+        res = get_freecad_connection().validate_document(doc_name, deep_geometry, run_bop_check)
+        if not res.get("success"):
+            return text_response(f"Failed to validate document: {res.get('error')}")
+
+        problems = res.get("problem_summary", []) or []
+        if res.get("valid"):
+            verdict = "Document is valid: no problems detected."
+        else:
+            verdict = "Problems found: " + "; ".join(problems) + "."
+        header = (
+            f"Validation of '{res.get('document')}' ({res.get('object_count', 0)} object(s)). "
+            f"{verdict}"
+        )
+        payload = {k: v for k, v in res.items() if k != "success"}
+        return [
+            TextContent(type="text", text=header),
+            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+        ]
+    except Exception as e:
+        logger.error(f"Failed to validate document: {e}")
+        return text_response(f"Failed to validate document: {e}")
 
 
 @mcp.tool()

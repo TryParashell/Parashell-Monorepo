@@ -825,6 +825,353 @@ def _object_health(obj) -> dict[str, Any]:
     return info
 
 
+def _serialize_matrix(matrix) -> list[list[float]] | None:
+    try:
+        values = list(matrix.A)
+    except Exception:
+        return None
+    if len(values) < 16:
+        return None
+    return [
+        [float(values[0]), float(values[1]), float(values[2]), float(values[3])],
+        [float(values[4]), float(values[5]), float(values[6]), float(values[7])],
+        [float(values[8]), float(values[9]), float(values[10]), float(values[11])],
+        [float(values[12]), float(values[13]), float(values[14]), float(values[15])],
+    ]
+
+
+def _principal_properties(shape) -> dict[str, Any] | None:
+    try:
+        properties = shape.PrincipalProperties
+    except Exception:
+        return None
+    if not isinstance(properties, dict):
+        return None
+    result: dict[str, Any] = {}
+    for key, value in properties.items():
+        if isinstance(value, FreeCAD.Vector):
+            result[key] = _vec_to_dict(value)
+        elif isinstance(value, bool):
+            result[key] = value
+        elif isinstance(value, (int, float)):
+            result[key] = float(value)
+        elif isinstance(value, (list, tuple)):
+            serialized = []
+            for item in value:
+                if isinstance(item, FreeCAD.Vector):
+                    serialized.append(_vec_to_dict(item))
+                elif isinstance(item, (int, float)):
+                    serialized.append(float(item))
+                else:
+                    serialized.append(str(item))
+            result[key] = serialized
+        else:
+            result[key] = str(value)
+    return result
+
+
+def _geometry_diagnostics(shape, run_bop_check: bool, min_edge_length: float, min_face_area: float) -> dict[str, Any]:
+    diagnostics: dict[str, Any] = {"type": type(shape).__name__}
+    issues: list[str] = []
+
+    def _safe_bool(fn):
+        try:
+            return bool(fn())
+        except Exception:
+            return None
+
+    is_null = _safe_bool(shape.isNull)
+    is_valid = _safe_bool(shape.isValid)
+    is_closed = _safe_bool(shape.isClosed)
+    diagnostics["is_null"] = is_null
+    diagnostics["is_valid"] = is_valid
+    diagnostics["is_closed"] = is_closed
+
+    tolerance: dict[str, float] = {}
+    for label, mode in (("average", 0), ("max", 1), ("min", -1)):
+        try:
+            tolerance[label] = float(shape.getTolerance(mode))
+        except Exception:
+            pass
+    if tolerance:
+        diagnostics["tolerance"] = tolerance
+
+    counts: dict[str, int | None] = {}
+    for key, attr in (
+        ("solids", "Solids"),
+        ("shells", "Shells"),
+        ("faces", "Faces"),
+        ("wires", "Wires"),
+        ("edges", "Edges"),
+        ("vertices", "Vertexes"),
+    ):
+        try:
+            counts[key] = len(getattr(shape, attr))
+        except Exception:
+            counts[key] = None
+    diagnostics["counts"] = counts
+
+    invalid_subshapes: list[str] = []
+    for kind, attr in (
+        ("Solid", "Solids"),
+        ("Shell", "Shells"),
+        ("Face", "Faces"),
+        ("Wire", "Wires"),
+        ("Edge", "Edges"),
+        ("Vertex", "Vertexes"),
+    ):
+        try:
+            elements = getattr(shape, attr)
+        except Exception:
+            continue
+        for index, element in enumerate(elements):
+            try:
+                if not element.isValid():
+                    invalid_subshapes.append(f"{kind}{index + 1}")
+            except Exception:
+                invalid_subshapes.append(f"{kind}{index + 1}")
+    diagnostics["invalid_subshapes"] = invalid_subshapes
+
+    short_edges: list[dict[str, Any]] = []
+    try:
+        for index, edge in enumerate(shape.Edges):
+            try:
+                length = float(edge.Length)
+            except Exception:
+                continue
+            if length < min_edge_length:
+                short_edges.append({"edge": f"Edge{index + 1}", "length": length})
+    except Exception:
+        pass
+    diagnostics["short_edges"] = short_edges
+
+    degenerate_faces: list[dict[str, Any]] = []
+    try:
+        for index, face in enumerate(shape.Faces):
+            try:
+                area = float(face.Area)
+            except Exception:
+                continue
+            if area < min_face_area:
+                degenerate_faces.append({"face": f"Face{index + 1}", "area": area})
+    except Exception:
+        pass
+    diagnostics["degenerate_faces"] = degenerate_faces
+
+    open_shells: list[str] = []
+    try:
+        for index, shell in enumerate(shape.Shells):
+            try:
+                if not shell.isClosed():
+                    open_shells.append(f"Shell{index + 1}")
+            except Exception:
+                pass
+    except Exception:
+        pass
+    diagnostics["open_shells"] = open_shells
+
+    try:
+        check_result = shape.check(bool(run_bop_check))
+        if check_result is None or check_result is True:
+            diagnostics["bop_check"] = "ok"
+        elif check_result is False:
+            diagnostics["bop_check"] = "invalid"
+            issues.append("bop:problems")
+        else:
+            text = str(check_result).strip()
+            lowered = text.lower()
+            if not text or "valid" in lowered or "no error" in lowered:
+                diagnostics["bop_check"] = "ok"
+            else:
+                diagnostics["bop_check"] = text
+                issues.append("bop:problems")
+    except Exception as e:
+        diagnostics["bop_check"] = str(e).strip() or "invalid"
+        issues.append("bop:problems")
+
+    if is_null is True:
+        issues.append("shape:null")
+    if is_valid is False:
+        issues.append("shape:invalid")
+    if invalid_subshapes:
+        issues.append("subshapes:invalid")
+    if short_edges:
+        issues.append("edges:short")
+    if degenerate_faces:
+        issues.append("faces:degenerate")
+    if open_shells:
+        issues.append("shells:open")
+
+    diagnostics["issues"] = issues
+    diagnostics["valid"] = len(issues) == 0
+    return diagnostics
+
+
+def _bbox_overlap(bb1, bb2, gap: float) -> bool:
+    try:
+        return not (
+            bb1.XMin - gap > bb2.XMax
+            or bb2.XMin - gap > bb1.XMax
+            or bb1.YMin - gap > bb2.YMax
+            or bb2.YMin - gap > bb1.YMax
+            or bb1.ZMin - gap > bb2.ZMax
+            or bb2.ZMin - gap > bb1.ZMax
+        )
+    except Exception:
+        return True
+
+
+def _shape_sample_points(shape) -> list:
+    points: list = []
+    seen: set = set()
+
+    def _add(vec) -> None:
+        try:
+            key = (round(vec.x, 6), round(vec.y, 6), round(vec.z, 6))
+        except Exception:
+            return
+        if key not in seen:
+            seen.add(key)
+            points.append(FreeCAD.Vector(vec.x, vec.y, vec.z))
+
+    try:
+        for vertex in shape.Vertexes:
+            _add(vertex.Point)
+    except Exception:
+        pass
+    try:
+        for edge in shape.Edges:
+            try:
+                _add(edge.CenterOfMass)
+            except Exception:
+                continue
+    except Exception:
+        pass
+    try:
+        for face in shape.Faces:
+            try:
+                _add(face.CenterOfMass)
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return points
+
+
+def _points_inside_shape(shape, points: list, tolerance: float) -> list:
+    inside: list = []
+    try:
+        solids = list(shape.Solids)
+    except Exception:
+        solids = []
+    if not solids:
+        return inside
+    for vec in points:
+        for solid in solids:
+            try:
+                if solid.isInside(vec, tolerance, False):
+                    inside.append(vec)
+                    break
+            except Exception:
+                continue
+    return inside
+
+
+def _link_targets(value) -> list:
+    targets = []
+    if isinstance(value, FreeCAD.DocumentObject):
+        targets.append(value)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            if isinstance(item, FreeCAD.DocumentObject):
+                targets.append(item)
+            elif isinstance(item, (list, tuple)) and item and isinstance(item[0], FreeCAD.DocumentObject):
+                targets.append(item[0])
+    return targets
+
+
+def _dangling_links(objects) -> list[dict[str, Any]]:
+    dangling: list[dict[str, Any]] = []
+    for obj in objects:
+        try:
+            property_list = list(obj.PropertiesList)
+        except Exception:
+            continue
+        for prop in property_list:
+            try:
+                type_id = obj.getTypeIdOfProperty(prop)
+            except Exception:
+                continue
+            if "Link" not in type_id:
+                continue
+            try:
+                value = getattr(obj, prop)
+            except Exception:
+                continue
+            if value is None:
+                continue
+            for target in _link_targets(value):
+                alive = False
+                target_name = None
+                try:
+                    target_name = target.Name
+                    owner = target.Document
+                    alive = owner is not None and owner.getObject(target_name) is not None
+                except Exception:
+                    alive = False
+                if not alive:
+                    dangling.append({
+                        "object": obj.Name,
+                        "property": prop,
+                        "target": target_name,
+                    })
+    return dangling
+
+
+def _dependency_cycles(objects) -> list[list[str]]:
+    graph: dict[str, list[str]] = {}
+    for obj in objects:
+        deps: list[str] = []
+        for dependency in (getattr(obj, "OutList", []) or []):
+            try:
+                deps.append(dependency.Name)
+            except Exception:
+                pass
+        graph[obj.Name] = deps
+
+    white, gray, black = 0, 1, 2
+    color = {name: white for name in graph}
+    stack: list[str] = []
+    cycles: list[list[str]] = []
+
+    def visit(node: str) -> None:
+        color[node] = gray
+        stack.append(node)
+        for nxt in graph.get(node, []):
+            if nxt not in color:
+                continue
+            if color[nxt] == gray and nxt in stack:
+                index = stack.index(nxt)
+                cycles.append(stack[index:] + [nxt])
+            elif color[nxt] == white:
+                visit(nxt)
+        stack.pop()
+        color[node] = black
+
+    for name in graph:
+        if color[name] == white:
+            visit(name)
+
+    seen: set[frozenset] = set()
+    unique: list[list[str]] = []
+    for cycle in cycles:
+        key = frozenset(cycle)
+        if key not in seen:
+            seen.add(key)
+            unique.append(cycle)
+    return unique
+
+
 @cache
 def _get_parts_list() -> list[str]:
     parts_lib_path = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "parts_library")
@@ -2734,6 +3081,355 @@ class FreeCADRPC:
                 }
             except Exception as e:
                 return f"get_feature_tree error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def check_geometry(
+        self,
+        doc_name: str,
+        obj_names: list[str] | None = None,
+        run_bop_check: bool = True,
+        min_edge_length: float = 1e-7,
+        min_face_area: float = 1e-9,
+        only_invalid: bool = False,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                if obj_names:
+                    targets = []
+                    missing: list[str] = []
+                    for name in obj_names:
+                        ref, _ = _resolve_target(doc, name)
+                        if ref is None:
+                            missing.append(name)
+                        else:
+                            targets.append(ref)
+                else:
+                    targets = [o for o in doc.Objects if getattr(o, "Shape", None) is not None]
+                    missing = []
+
+                reports: list[dict[str, Any]] = []
+                invalid_total = 0
+                no_shape: list[str] = []
+                for obj in targets:
+                    shape = getattr(obj, "Shape", None)
+                    if shape is None:
+                        no_shape.append(obj.Name)
+                        continue
+                    diagnostics = _geometry_diagnostics(
+                        shape, run_bop_check, float(min_edge_length), float(min_face_area)
+                    )
+                    entry = {
+                        "name": obj.Name,
+                        "label": getattr(obj, "Label", obj.Name),
+                        "type_id": str(getattr(obj, "TypeId", "")),
+                        "geometry": diagnostics,
+                    }
+                    if not diagnostics.get("valid", True):
+                        invalid_total += 1
+                    reports.append(entry)
+
+                if only_invalid:
+                    reports = [r for r in reports if not r["geometry"].get("valid", True)]
+
+                return {
+                    "document": doc.Name,
+                    "checked_count": len(targets) - len(no_shape),
+                    "invalid_count": invalid_total,
+                    "missing_objects": missing,
+                    "objects_without_shape": no_shape,
+                    "objects": reports,
+                }
+            except Exception as e:
+                return f"check_geometry error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def analyze_mass_properties(
+        self,
+        doc_name: str,
+        target: str,
+        density: float | None = None,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                ref, sub = _resolve_target(doc, target)
+                if ref is None:
+                    return f"Object '{target}' not found in '{doc_name}'"
+                shape = _resolve_subshape(ref, sub)
+                if shape is None:
+                    return f"Object '{ref.Name}' has no Shape"
+
+                def _safe(fn, default=None):
+                    try:
+                        return fn()
+                    except Exception:
+                        return default
+
+                volume = _safe(lambda: float(shape.Volume))
+                area = _safe(lambda: float(shape.Area))
+                length = _safe(lambda: float(shape.Length))
+                center = _safe(lambda: _vec_to_dict(shape.CenterOfMass))
+                inertia = _safe(lambda: _serialize_matrix(shape.MatrixOfInertia))
+                principal = _principal_properties(shape)
+
+                result: dict[str, Any] = {
+                    "object": ref.Name,
+                    "subelement": sub or "",
+                    "shape_type": type(shape).__name__,
+                    "volume": volume,
+                    "area": area,
+                    "length": length,
+                    "center_of_mass": center,
+                    "matrix_of_inertia": inertia,
+                    "principal_properties": principal,
+                    "bbox": _bbox_dict_full(shape.BoundBox),
+                }
+
+                if density is not None and volume is not None:
+                    density_value = float(density)
+                    mass = volume * density_value
+                    result["density"] = density_value
+                    result["mass"] = mass
+                    moments = None
+                    if principal:
+                        for moment_key in ("Moments", "MomentsOfInertia"):
+                            candidate = principal.get(moment_key)
+                            if isinstance(candidate, list):
+                                moments = candidate
+                                break
+                    if moments is not None:
+                        result["principal_moments_mass_scaled"] = [
+                            float(m) * density_value for m in moments if isinstance(m, (int, float))
+                        ]
+
+                return result
+            except Exception as e:
+                return f"analyze_mass_properties error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def check_interferences(
+        self,
+        doc_name: str,
+        obj_names: list[str] | None = None,
+        clearance: float = 0.0,
+        compute_volume: bool = True,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                if obj_names:
+                    candidates = []
+                    missing: list[str] = []
+                    for name in obj_names:
+                        ref, _ = _resolve_target(doc, name)
+                        if ref is None:
+                            missing.append(name)
+                        else:
+                            candidates.append(ref)
+                else:
+                    candidates = []
+                    missing = []
+                    for o in doc.Objects:
+                        shape = getattr(o, "Shape", None)
+                        if shape is None:
+                            continue
+                        try:
+                            if len(shape.Solids) == 0:
+                                continue
+                        except Exception:
+                            continue
+                        if not bool(getattr(o, "Visibility", True)):
+                            continue
+                        candidates.append(o)
+
+                solids = []
+                for o in candidates:
+                    shape = getattr(o, "Shape", None)
+                    if shape is None:
+                        continue
+                    try:
+                        if shape.isNull() or len(shape.Solids) == 0:
+                            continue
+                    except Exception:
+                        continue
+                    solids.append((o.Name, shape))
+
+                gap = float(clearance)
+                pairs: list[dict[str, Any]] = []
+                for i in range(len(solids)):
+                    name_a, shape_a = solids[i]
+                    bb_a = shape_a.BoundBox
+                    for j in range(i + 1, len(solids)):
+                        name_b, shape_b = solids[j]
+                        if not _bbox_overlap(bb_a, shape_b.BoundBox, gap):
+                            continue
+
+                        try:
+                            dist_info = shape_a.distToShape(shape_b)
+                            distance = float(dist_info[0])
+                        except Exception as e:
+                            pairs.append({
+                                "a": name_a,
+                                "b": name_b,
+                                "status": "error",
+                                "error": str(e),
+                            })
+                            continue
+
+                        tolerance = 1e-7
+                        penetration_points = _points_inside_shape(
+                            shape_b, _shape_sample_points(shape_a), tolerance
+                        )
+                        if not penetration_points:
+                            penetration_points = _points_inside_shape(
+                                shape_a, _shape_sample_points(shape_b), tolerance
+                            )
+
+                        if penetration_points:
+                            entry: dict[str, Any] = {
+                                "a": name_a,
+                                "b": name_b,
+                                "status": "interference",
+                                "distance": distance,
+                            }
+                            if compute_volume:
+                                entry["interior_sample_count"] = len(penetration_points)
+                                xs = [p.x for p in penetration_points]
+                                ys = [p.y for p in penetration_points]
+                                zs = [p.z for p in penetration_points]
+                                entry["overlap_region"] = {
+                                    "x_min": min(xs), "x_max": max(xs),
+                                    "y_min": min(ys), "y_max": max(ys),
+                                    "z_min": min(zs), "z_max": max(zs),
+                                }
+                            pairs.append(entry)
+                        elif distance <= 1e-7:
+                            pairs.append({
+                                "a": name_a,
+                                "b": name_b,
+                                "status": "contact",
+                                "distance": distance,
+                            })
+                        elif gap > 0.0 and distance <= gap:
+                            pairs.append({
+                                "a": name_a,
+                                "b": name_b,
+                                "status": "clearance_violation",
+                                "distance": distance,
+                                "clearance": gap,
+                            })
+
+                interference_count = sum(1 for p in pairs if p.get("status") == "interference")
+                contact_count = sum(1 for p in pairs if p.get("status") == "contact")
+                clearance_count = sum(1 for p in pairs if p.get("status") == "clearance_violation")
+                return {
+                    "document": doc.Name,
+                    "solid_count": len(solids),
+                    "pair_count": len(solids) * (len(solids) - 1) // 2,
+                    "interference_count": interference_count,
+                    "contact_count": contact_count,
+                    "clearance_violation_count": clearance_count,
+                    "missing_objects": missing,
+                    "pairs": pairs,
+                }
+            except Exception as e:
+                return f"check_interferences error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
+    def validate_document(
+        self,
+        doc_name: str,
+        deep_geometry: bool = False,
+        run_bop_check: bool = False,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+
+                objects = list(doc.Objects)
+                health_reports = [_object_health(o) for o in objects]
+                unhealthy = [r for r in health_reports if not r.get("healthy", True)]
+
+                geometry_reports: list[dict[str, Any]] = []
+                geometry_invalid = 0
+                if deep_geometry:
+                    for o in objects:
+                        shape = getattr(o, "Shape", None)
+                        if shape is None:
+                            continue
+                        diagnostics = _geometry_diagnostics(shape, run_bop_check, 1e-7, 1e-9)
+                        if not diagnostics.get("valid", True):
+                            geometry_invalid += 1
+                            geometry_reports.append({
+                                "name": o.Name,
+                                "type_id": str(getattr(o, "TypeId", "")),
+                                "geometry": diagnostics,
+                            })
+
+                dangling = _dangling_links(objects)
+                cycles = _dependency_cycles(objects)
+
+                touched = [o.Name for o in objects if "Touched" in (getattr(o, "State", []) or [])]
+
+                problems: list[str] = []
+                if unhealthy:
+                    problems.append(f"{len(unhealthy)} unhealthy object(s)")
+                if geometry_invalid:
+                    problems.append(f"{geometry_invalid} object(s) with invalid geometry")
+                if dangling:
+                    problems.append(f"{len(dangling)} dangling link(s)")
+                if cycles:
+                    problems.append(f"{len(cycles)} dependency cycle(s)")
+                if touched:
+                    problems.append(f"{len(touched)} object(s) need recompute")
+
+                return {
+                    "document": doc.Name,
+                    "object_count": len(objects),
+                    "valid": len(problems) == 0,
+                    "problem_summary": problems,
+                    "unhealthy_count": len(unhealthy),
+                    "unhealthy_objects": unhealthy,
+                    "geometry_invalid_count": geometry_invalid,
+                    "geometry_problems": geometry_reports,
+                    "dangling_links": dangling,
+                    "dependency_cycles": cycles,
+                    "touched_objects": touched,
+                    "deep_geometry": bool(deep_geometry),
+                }
+            except Exception as e:
+                return f"validate_document error: {e}"
 
         rpc_request_queue.put(task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
