@@ -37,6 +37,8 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import type { Country } from "@/lib/countries";
 import type { Plan } from "@/lib/plans";
+import { HCAPTCHA_SITE_KEY } from "@/lib/hcaptcha";
+import { HcaptchaField } from "./hcaptcha-field";
 import {
   submitOnboardingProfile,
   sendPhoneCode,
@@ -254,6 +256,7 @@ export function OnboardingFlow({
   );
   const [dialCountry, setDialCountry] = useState<CountryItem | null>(null);
   const [code, setCode] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
 
   const step: Step = useMemo(() => {
     if (verifyState.status === "verified") return "plan";
@@ -351,6 +354,21 @@ export function OnboardingFlow({
                   </p>
                 )}
               </div>
+              <input
+                type="hidden"
+                name="hcaptchaToken"
+                value={captchaToken}
+              />
+              <HcaptchaField
+                siteKey={HCAPTCHA_SITE_KEY}
+                onVerify={setCaptchaToken}
+                invalid={!!profileState.errors.captcha}
+              />
+              {profileState.errors.captcha && (
+                <p className="text-xs text-destructive" aria-live="polite">
+                  {profileState.errors.captcha}
+                </p>
+              )}
               {profileState.errors.form && (
                 <div
                   className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
@@ -365,6 +383,7 @@ export function OnboardingFlow({
                 idleLabel="Continue"
                 pendingLabel="Saving…"
                 icon={<ArrowRight className="mr-1.5 size-4" />}
+                disabled={!captchaToken}
               />
             </CardFooter>
           </form>
