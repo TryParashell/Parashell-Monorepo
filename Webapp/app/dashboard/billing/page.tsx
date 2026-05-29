@@ -1,6 +1,7 @@
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { getUserByWorkosId } from "@/lib/user";
 import { getCreditBalance } from "@/lib/credits";
+import { getSubscriptionState } from "@/lib/subscription";
 import { PLANS } from "@/lib/plans";
 import { SubscriptionCards } from "@/components/subscription-cards";
 
@@ -8,9 +9,10 @@ export default async function BillingPage() {
   const { user } = await withAuth({ ensureSignedIn: true });
   const dbUser = await getUserByWorkosId(user.id);
 
-  const currentPlan = dbUser?.planName ?? "free";
-  const subscriptionStatus = dbUser?.subscriptionStatus ?? null;
   const stripeCustomerId = dbUser?.stripeCustomerId ?? null;
+  const subscription = await getSubscriptionState(stripeCustomerId);
+  const currentPlan = subscription.planSlug;
+  const subscriptionStatus = subscription.status;
   const creditBalance = stripeCustomerId
     ? await getCreditBalance(stripeCustomerId)
     : 0;
@@ -30,11 +32,15 @@ export default async function BillingPage() {
             ${creditBalance.toFixed(2)}
           </p>
         </div>
-        {dbUser?.currentPeriodEnd && (
+        {subscription.currentPeriodEnd && (
           <div className="ml-auto text-right">
-            <p className="text-sm text-muted-foreground">Current period ends</p>
+            <p className="text-sm text-muted-foreground">
+              {subscription.cancelAtPeriodEnd
+                ? "Plan ends"
+                : "Current period ends"}
+            </p>
             <p className="text-sm font-medium text-foreground">
-              {dbUser.currentPeriodEnd.toLocaleDateString("en-US", {
+              {subscription.currentPeriodEnd.toLocaleDateString("en-US", {
                 month: "long",
                 day: "numeric",
                 year: "numeric",
