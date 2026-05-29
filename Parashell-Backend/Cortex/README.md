@@ -1,0 +1,1 @@
+# Scans AI-generated code for trust & safety.
