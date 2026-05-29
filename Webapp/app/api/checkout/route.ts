@@ -1,0 +1,148 @@
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+import { withAuth } from "@workos-inc/authkit-nextjs";
+import { getStripe } from "@/lib/stripe";
+import { getSecret } from "@/lib/doppler";
+import { getUserByWorkosId, setUserStripeCustomerId } from "@/lib/user";
+import { PLANS, STRIPE_OVERAGE_PRICE_ID } from "@/lib/plans";
+import { voidActiveGrants } from "@/lib/credits";
+
+export async function GET(request: NextRequest) {
+  const { user } = await withAuth({ ensureSignedIn: true });
+  const dbUser = await getUserByWorkosId(user.id);
+
+  if (!dbUser) {
+    return NextResponse.json({ error: "User not found" }, { status: 404 });
+  }
+
+  const appUrl = await getSecret("APP_URL");
+  if (!appUrl) {
+    return NextResponse.json(
+      { error: "APP_URL is not configured" },
+      { status: 500 }
+    );
+  }
+
+  const priceId = request.nextUrl.searchParams.get("priceId");
+  if (!priceId || typeof priceId !== "string" || priceId.length > 255) {
+    return NextResponse.json(
+      { error: "priceId query parameter is required" },
+      { status: 400 }
+    );
+  }
+
+  const plan = PLANS.find((p) => p.stripePriceId === priceId);
+  if (!plan || plan.slug === "free") {
+    return NextResponse.json(
+      { error: "Invalid price ID" },
+      { status: 400 }
+    );
+  }
+
+  const isActive =
+    dbUser.subscriptionStatus === "active" ||
+    dbUser.subscriptionStatus === "trialing";
+
+  if (isActive && dbUser.planName !== "free") {
+    return NextResponse.redirect(
+      `${appUrl}/dashboard/billing?error=already_subscribed`
+    );
+  }
+
+  const stripe = await getStripe();
+  let stripeCustomerId = dbUser.stripeCustomerId;
+
+  if (
+    isActive &&
+    dbUser.planName === "free" &&
+    dbUser.subscriptionId &&
+    stripeCustomerId
+  ) {
+    try {
+      await stripe.subscriptions.cancel(dbUser.subscriptionId);
+      await voidActiveGrants(stripeCustomerId);
+    } catch (err) {
+      console.error(
+        `[checkout] Failed to cancel free subscription for user ${dbUser.id}:`,
+        err instanceof Error ? err.message : err
+      );
+      return NextResponse.json(
+        { error: "Failed to process subscription change" },
+        { status: 500 }
+      );
+    }
+  }
+
+  if (!stripeCustomerId) {
+    try {
+      const customer = await stripe.customers.create({
+        email: dbUser.email,
+        metadata: {
+          workos_id: dbUser.workosId,
+          user_id: dbUser.id,
+        },
+      });
+      stripeCustomerId = customer.id;
+      await setUserStripeCustomerId(dbUser.workosId, stripeCustomerId);
+    } catch (err) {
+      console.error(
+        `[checkout] Failed to create Stripe customer for user ${dbUser.id}:`,
+        err instanceof Error ? err.message : err
+      );
+      return NextResponse.json(
+        { error: "Failed to create billing account" },
+        { status: 500 }
+      );
+    }
+  }
+
+  const lineItems: Array<{ price: string; quantity?: number }> = [
+    { price: plan.stripePriceId, quantity: 1 },
+  ];
+
+  if (STRIPE_OVERAGE_PRICE_ID) {
+    lineItems.push({ price: STRIPE_OVERAGE_PRICE_ID });
+  }
+
+  const idempotencyKey = `checkout_${dbUser.id}_${plan.slug}`;
+
+  let session;
+  try {
+    session = await stripe.checkout.sessions.create(
+      {
+        customer: stripeCustomerId,
+        mode: "subscription",
+        line_items: lineItems,
+        success_url: `${appUrl}/dashboard/billing?success=true`,
+        cancel_url: `${appUrl}/dashboard/billing?canceled=true`,
+        subscription_data: {
+          metadata: {
+            workos_id: dbUser.workosId,
+            user_id: dbUser.id,
+          },
+        },
+      },
+      {
+        idempotencyKey,
+      }
+    );
+  } catch (err) {
+    console.error(
+      `[checkout] Failed to create checkout session for user ${dbUser.id}:`,
+      err instanceof Error ? err.message : err
+    );
+    return NextResponse.json(
+      { error: "Failed to create checkout session" },
+      { status: 500 }
+    );
+  }
+
+  if (!session.url) {
+    return NextResponse.json(
+      { error: "Failed to create checkout session" },
+      { status: 500 }
+    );
+  }
+
+  return NextResponse.redirect(session.url);
+}
