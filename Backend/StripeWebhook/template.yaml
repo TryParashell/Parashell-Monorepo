@@ -42,6 +42,22 @@ Resources:
     Properties:
       MessageRetentionPeriod: 1209600
 
+  IdempotencyTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: event_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: event_id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
   StripeWebhookFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -55,6 +71,7 @@ Resources:
           STRIPE_SECRET_KEY: !Sub "{{resolve:secretsmanager:${StripeSecretArn}}}"
           STRIPE_WEBHOOK_SECRET: !Sub "{{resolve:secretsmanager:${StripeWebhookSecretArn}}}"
           DATABASE_URL: !Sub "{{resolve:secretsmanager:${DatabaseUrlArn}}}"
+          IDEMPOTENCY_TABLE_NAME: !Ref IdempotencyTable
           STRIPE_FREE_PRICE_ID: !Ref StripeFreePriceId
           STRIPE_PRO_PRICE_ID: !Ref StripeProPriceId
           STRIPE_POWER_PRICE_ID: !Ref StripePowerPriceId
@@ -64,6 +81,8 @@ Resources:
       Policies:
         - SQSSendMessagePolicy:
             QueueName: !GetAtt WebhookDLQ.QueueName
+        - DynamoDBCrudPolicy:
+            TableName: !Ref IdempotencyTable
       FunctionUrlConfig:
         AuthType: NONE
         InvokeMode: BUFFERED
@@ -75,3 +94,6 @@ Outputs:
   DeadLetterQueueUrl:
     Description: SQS DLQ for failed asynchronous invocations.
     Value: !Ref WebhookDLQ
+  IdempotencyTableName:
+    Description: DynamoDB table used for webhook idempotency.
+    Value: !Ref IdempotencyTable
