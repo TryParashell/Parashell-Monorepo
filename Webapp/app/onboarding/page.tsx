@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { ensureUser } from "@/lib/user";
-import { countryCodeFromLocale } from "@/lib/countries";
+import { listCountries } from "@/lib/countries";
 import { PLANS } from "@/lib/plans";
 import { OnboardingFlow } from "./onboarding-flow";
 
@@ -14,15 +14,11 @@ export default async function OnboardingPage() {
     firstName: user.firstName,
     lastName: user.lastName,
     profilePictureUrl: user.profilePictureUrl,
-    locale: user.locale,
   });
 
   if (dbUser.onboardingCompletedAt) {
     redirect("/dashboard");
   }
-
-  const initialCountry =
-    dbUser.country ?? countryCodeFromLocale(user.locale) ?? "";
 
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
@@ -30,7 +26,7 @@ export default async function OnboardingPage() {
         email={dbUser.email}
         initialFirstName={dbUser.firstName ?? user.firstName ?? ""}
         initialLastName={dbUser.lastName ?? user.lastName ?? ""}
-        initialCountry={initialCountry}
+        countries={listCountries()}
         plans={PLANS}
       />
     </div>
