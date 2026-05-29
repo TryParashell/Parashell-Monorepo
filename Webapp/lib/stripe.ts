@@ -1,5 +1,4 @@
 import Stripe from "stripe";
-import { getSecret, isDopplerConfigured } from "@/lib/doppler";
 
 let stripeInstance: Stripe | null = null;
 
@@ -18,12 +17,10 @@ export async function getStripe(): Promise<Stripe> {
     return stripeInstance;
   }
 
-  const secretKey = isDopplerConfigured()
-    ? await getSecret("STRIPE_SECRET_KEY")
-    : process.env.STRIPE_SECRET_KEY;
+  const secretKey = process.env.STRIPE_SECRET_KEY;
 
   if (!secretKey) {
-    throw new Error("STRIPE_SECRET_KEY is not set in Doppler or environment");
+    throw new Error("STRIPE_SECRET_KEY is not set in the environment");
   }
 
   stripeInstance = createStripeClient(secretKey);
