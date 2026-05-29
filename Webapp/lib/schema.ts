@@ -19,10 +19,6 @@ export const users = pgTable("users", {
     withTimezone: true,
   }),
   stripeCustomerId: varchar("stripe_customer_id", { length: 255 }).unique(),
-  subscriptionId: varchar("subscription_id", { length: 255 }),
-  subscriptionStatus: varchar("subscription_status", { length: 50 }),
-  planName: varchar("plan_name", { length: 50 }).default("free").notNull(),
-  currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

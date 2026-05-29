@@ -18,21 +18,6 @@ export async function getUserByWorkosId(workosId: string) {
   return result[0] ?? null;
 }
 
-export async function getUserByStripeCustomerId(stripeCustomerId: string) {
-  if (!stripeCustomerId || typeof stripeCustomerId !== "string") {
-    return null;
-  }
-
-  const db = await getDb();
-  const result = await db
-    .select()
-    .from(users)
-    .where(eq(users.stripeCustomerId, stripeCustomerId))
-    .limit(1);
-
-  return result[0] ?? null;
-}
-
 export async function createUser(data: {
   workosId: string;
   email: string;
@@ -59,7 +44,6 @@ export async function createUser(data: {
       lastName: data.lastName,
       profilePictureUrl: data.profilePictureUrl,
       country: data.country,
-      planName: "free",
       createdAt: now,
       updatedAt: now,
     })
@@ -147,33 +131,6 @@ export async function completeOnboarding(workosId: string) {
       updatedAt: new Date(),
     })
     .where(eq(users.workosId, workosId))
-    .returning();
-
-  return result[0] ?? null;
-}
-
-export async function updateUserSubscription(data: {
-  stripeCustomerId: string;
-  subscriptionId: string | null;
-  subscriptionStatus: string | null;
-  planName: string;
-  currentPeriodEnd: Date | null;
-}) {
-  if (!data.stripeCustomerId) {
-    throw new Error("stripeCustomerId is required to update subscription");
-  }
-
-  const db = await getDb();
-  const result = await db
-    .update(users)
-    .set({
-      subscriptionId: data.subscriptionId,
-      subscriptionStatus: data.subscriptionStatus,
-      planName: data.planName,
-      currentPeriodEnd: data.currentPeriodEnd,
-      updatedAt: new Date(),
-    })
-    .where(eq(users.stripeCustomerId, data.stripeCustomerId))
     .returning();
 
   return result[0] ?? null;

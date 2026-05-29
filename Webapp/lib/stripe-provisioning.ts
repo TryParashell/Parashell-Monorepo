@@ -9,12 +9,7 @@ export async function ensureStripeCustomerAndSubscription(user: {
   workosId: string;
   email: string;
   stripeCustomerId: string | null;
-  subscriptionId: string | null;
-}): Promise<void> {
-  if (user.stripeCustomerId && user.subscriptionId) {
-    return;
-  }
-
+}): Promise<string | null> {
   const stripe = await getStripe();
   const db = await getDb();
 
@@ -49,7 +44,7 @@ export async function ensureStripeCustomerAndSubscription(user: {
         `[provisioning] Failed to create/find Stripe customer for user ${user.id}:`,
         err instanceof Error ? err.message : err
       );
-      return;
+      return null;
     }
 
     await db
@@ -58,81 +53,57 @@ export async function ensureStripeCustomerAndSubscription(user: {
       .where(eq(users.id, user.id));
   }
 
-  if (!user.subscriptionId) {
-    try {
-      const existingSubs = await stripe.subscriptions.list({
-        customer: stripeCustomerId,
-        status: "active",
-        limit: 1,
-      });
+  try {
+    const existingSubs = await stripe.subscriptions.list({
+      customer: stripeCustomerId,
+      status: "all",
+      limit: 100,
+    });
 
-      if (existingSubs.data.length > 0) {
-        const sub = existingSubs.data[0];
-        const periodEnd = sub.items.data[0]?.current_period_end;
+    const hasLiveSubscription = existingSubs.data.some(
+      (sub) =>
+        sub.status !== "canceled" && sub.status !== "incomplete_expired"
+    );
 
-        await db
-          .update(users)
-          .set({
-            subscriptionId: sub.id,
-            subscriptionStatus: sub.status,
-            currentPeriodEnd: periodEnd
-              ? new Date(periodEnd * 1000)
-              : null,
-            updatedAt: new Date(),
-          })
-          .where(eq(users.id, user.id));
-        return;
-      }
-    } catch (err) {
-      console.error(
-        `[provisioning] Failed to list subscriptions for customer ${stripeCustomerId}:`,
-        err instanceof Error ? err.message : err
-      );
-      return;
+    if (hasLiveSubscription) {
+      return stripeCustomerId;
     }
-
-    const freePlan = getPlanBySlug("free");
-    if (!freePlan?.stripePriceId) {
-      console.warn(
-        "[provisioning] Free plan has no stripePriceId configured, skipping subscription creation"
-      );
-      return;
-    }
-
-    try {
-      const subscription = await stripe.subscriptions.create(
-        {
-          customer: stripeCustomerId,
-          items: [{ price: freePlan.stripePriceId }],
-          metadata: {
-            workos_id: user.workosId,
-            user_id: user.id,
-          },
-        },
-        {
-          idempotencyKey: `create_free_sub_${user.id}`,
-        }
-      );
-
-      const periodEnd = subscription.items.data[0]?.current_period_end;
-
-      await db
-        .update(users)
-        .set({
-          subscriptionId: subscription.id,
-          subscriptionStatus: subscription.status,
-          planName: "free",
-          currentPeriodEnd: periodEnd
-            ? new Date(periodEnd * 1000)
-            : null,
-          updatedAt: new Date(),
-        })
-        .where(eq(users.id, user.id));
-    } catch (err) {
-      console.error(
-        `[provisioning] Failed to create free subscription for customer ${stripeCustomerId}:`,
-        err instanceof Error ? err.message : err
-      );
-    }
+  } catch (err) {
+    console.error(
+      `[provisioning] Failed to list subscriptions for customer ${stripeCustomerId}:`,
+      err instanceof Error ? err.message : err
+    );
+    return stripeCustomerId;
   }
+
+  const freePlan = getPlanBySlug("free");
+  if (!freePlan?.stripePriceId) {
+    console.warn(
+      "[provisioning] Free plan has no stripePriceId configured, skipping subscription creation"
+    );
+    return stripeCustomerId;
+  }
+
+  try {
+    await stripe.subscriptions.create(
+      {
+        customer: stripeCustomerId,
+        items: [{ price: freePlan.stripePriceId }],
+        metadata: {
+          workos_id: user.workosId,
+          user_id: user.id,
+        },
+      },
+      {
+        idempotencyKey: `create_free_sub_${user.id}`,
+      }
+    );
+  } catch (err) {
+    console.error(
+      `[provisioning] Failed to create free subscription for customer ${stripeCustomerId}:`,
+      err instanceof Error ? err.message : err
+    );
+  }
+
+  return stripeCustomerId;
 }

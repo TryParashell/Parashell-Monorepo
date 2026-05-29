@@ -39,53 +39,6 @@ export async function getCreditBalance(
   }
 }
 
-export async function createCreditGrant(
-  stripeCustomerId: string,
-  amountDollars: number,
-  planName: string,
-  expiresAt: Date,
-  idempotencyKey: string
-): Promise<string> {
-  validateStripeCustomerId(stripeCustomerId);
-
-  if (amountDollars <= 0) {
-    throw new Error(
-      `Invalid credit grant amount: ${amountDollars}. Must be positive.`
-    );
-  }
-
-  if (!idempotencyKey || idempotencyKey.length > 255) {
-    throw new Error("Invalid idempotency key");
-  }
-
-  const stripe = await getStripe();
-  const grant = await stripe.billing.creditGrants.create(
-    {
-      customer: stripeCustomerId,
-      name: `${planName} plan — ${amountDollars} credits`,
-      amount: {
-        type: "monetary",
-        monetary: {
-          value: Math.round(amountDollars * 100),
-          currency: "usd",
-        },
-      },
-      applicability_config: {
-        scope: {
-          price_type: "metered",
-        },
-      },
-      category: "paid",
-      expires_at: Math.floor(expiresAt.getTime() / 1000),
-    },
-    {
-      idempotencyKey,
-    }
-  );
-
-  return grant.id;
-}
-
 export async function voidActiveGrants(
   stripeCustomerId: string
 ): Promise<void> {
