@@ -1,0 +1,77 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Parashell Stripe webhook receiver (credit-grant processor).
+
+Parameters:
+  StripeSecretArn:
+    Type: String
+    Description: ARN of the Secrets Manager secret holding STRIPE_SECRET_KEY.
+  StripeWebhookSecretArn:
+    Type: String
+    Description: ARN of the Secrets Manager secret holding STRIPE_WEBHOOK_SECRET.
+  DatabaseUrlArn:
+    Type: String
+    Description: ARN of the Secrets Manager secret holding DATABASE_URL.
+  StripeFreePriceId:
+    Type: String
+    Default: ""
+  StripeProPriceId:
+    Type: String
+    Default: ""
+  StripePowerPriceId:
+    Type: String
+    Default: ""
+  StripeUltraPriceId:
+    Type: String
+    Default: ""
+  StripeOveragePriceId:
+    Type: String
+    Default: ""
+
+Globals:
+  Function:
+    Timeout: 25
+    MemorySize: 256
+    Runtime: nodejs20.x
+    Architectures:
+      - arm64
+
+Resources:
+  WebhookDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+
+  StripeWebhookFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handler.handler
+      CodeUri: build/function.zip
+      DeadLetterQueue:
+        Type: SQS
+        TargetArn: !GetAtt WebhookDLQ.Arn
+      Environment:
+        Variables:
+          STRIPE_SECRET_KEY: !Sub "{{resolve:secretsmanager:${StripeSecretArn}}}"
+          STRIPE_WEBHOOK_SECRET: !Sub "{{resolve:secretsmanager:${StripeWebhookSecretArn}}}"
+          DATABASE_URL: !Sub "{{resolve:secretsmanager:${DatabaseUrlArn}}}"
+          STRIPE_FREE_PRICE_ID: !Ref StripeFreePriceId
+          STRIPE_PRO_PRICE_ID: !Ref StripeProPriceId
+          STRIPE_POWER_PRICE_ID: !Ref StripePowerPriceId
+          STRIPE_ULTRA_PRICE_ID: !Ref StripeUltraPriceId
+          STRIPE_OVERAGE_PRICE_ID: !Ref StripeOveragePriceId
+          STRIPE_SIGNATURE_TOLERANCE_SECONDS: "300"
+      Policies:
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt WebhookDLQ.QueueName
+      FunctionUrlConfig:
+        AuthType: NONE
+        InvokeMode: BUFFERED
+
+Outputs:
+  WebhookUrl:
+    Description: Configure this URL as the Stripe webhook endpoint.
+    Value: !GetAtt StripeWebhookFunctionUrl.FunctionUrl
+  DeadLetterQueueUrl:
+    Description: SQS DLQ for failed asynchronous invocations.
+    Value: !Ref WebhookDLQ

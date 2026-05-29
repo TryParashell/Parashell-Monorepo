@@ -1,0 +1,29 @@
+{
+  "name": "parashell-stripe-webhook",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Stripe webhook receiver for Parashell billing.",
+  "license": "UNLICENSED",
+  "main": "dist/handler.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node esbuild.config.mjs",
+    "package": "node esbuild.config.mjs && node scripts/zip.mjs",
+    "test": "node --test --import tsx ./test/*.test.ts"
+  },
+  "dependencies": {
+    "postgres": "^3.4.9",
+    "stripe": "^18.5.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.152",
+    "@types/node": "^20.19.39",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.0"
+  }
+}
