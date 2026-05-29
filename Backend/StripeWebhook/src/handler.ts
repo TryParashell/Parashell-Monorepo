@@ -6,7 +6,7 @@ import type {
 import Stripe from "stripe";
 import { loadConfig } from "./config.js";
 import { getStripe } from "./stripe.js";
-import { claimEvent, releaseEvent } from "./db.js";
+import { claimEvent, releaseEvent } from "./idempotency.js";
 import { HANDLED_EVENT_TYPES, processEvent } from "./processor.js";
 import { logger } from "./logger.js";
 

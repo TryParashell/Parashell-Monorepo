@@ -13,10 +13,13 @@ export interface WebhookConfig {
   databaseUrl: string;
   overagePriceId: string | null;
   signatureToleranceSeconds: number;
+  idempotencyTableName: string;
+  idempotencyTtlSeconds: number;
   plans: PlanDefinition[];
 }
 
 const DEFAULT_SIGNATURE_TOLERANCE_SECONDS = 300;
+const DEFAULT_IDEMPOTENCY_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -44,6 +47,21 @@ function parseToleranceSeconds(): number {
   if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 3600) {
     throw new Error(
       "STRIPE_SIGNATURE_TOLERANCE_SECONDS must be a positive integer no greater than 3600"
+    );
+  }
+  return parsed;
+}
+
+function parseIdempotencyTtlSeconds(): number {
+  const raw = optionalEnv("IDEMPOTENCY_TTL_SECONDS");
+  if (raw === null) {
+    return DEFAULT_IDEMPOTENCY_TTL_SECONDS;
+  }
+
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 3600) {
+    throw new Error(
+      "IDEMPOTENCY_TTL_SECONDS must be an integer of at least 3600 (one hour)"
     );
   }
   return parsed;
@@ -98,6 +116,8 @@ export function loadConfig(): WebhookConfig {
     databaseUrl: requireEnv("DATABASE_URL"),
     overagePriceId: optionalEnv("STRIPE_OVERAGE_PRICE_ID"),
     signatureToleranceSeconds: parseToleranceSeconds(),
+    idempotencyTableName: requireEnv("IDEMPOTENCY_TABLE_NAME"),
+    idempotencyTtlSeconds: parseIdempotencyTtlSeconds(),
     plans: buildPlans(),
   };
 
