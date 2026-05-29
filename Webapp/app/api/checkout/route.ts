@@ -32,13 +32,14 @@ export async function GET(request: NextRequest) {
   }
 
   const plan = PLANS.find((p) => p.stripePriceId === priceId);
-  if (!plan || plan.slug === "free") {
+  if (!plan) {
     return NextResponse.json(
       { error: "Invalid price ID" },
       { status: 400 }
     );
   }
 
+  const isOnboarding = !dbUser.onboardingCompletedAt;
   const subscription = await getSubscriptionState(dbUser.stripeCustomerId);
 
   if (subscription.isActive && subscription.planSlug !== "free") {
@@ -98,9 +99,16 @@ export async function GET(request: NextRequest) {
     { price: plan.stripePriceId, quantity: 1 },
   ];
 
-  if (STRIPE_OVERAGE_PRICE_ID) {
+  if (STRIPE_OVERAGE_PRICE_ID && plan.slug !== "free") {
     lineItems.push({ price: STRIPE_OVERAGE_PRICE_ID });
   }
+
+  const successUrl = isOnboarding
+    ? `${appUrl}/onboarding/finalize`
+    : `${appUrl}/dashboard/billing?success=true`;
+  const cancelUrl = isOnboarding
+    ? `${appUrl}/onboarding?canceled=true`
+    : `${appUrl}/dashboard/billing?canceled=true`;
 
   const idempotencyKey = `checkout_${dbUser.id}_${plan.slug}`;
 
@@ -111,8 +119,9 @@ export async function GET(request: NextRequest) {
         customer: stripeCustomerId,
         mode: "subscription",
         line_items: lineItems,
-        success_url: `${appUrl}/dashboard/billing?success=true`,
-        cancel_url: `${appUrl}/dashboard/billing?canceled=true`,
+        payment_method_collection: "always",
+        success_url: successUrl,
+        cancel_url: cancelUrl,
         subscription_data: {
           metadata: {
             workos_id: dbUser.workosId,
