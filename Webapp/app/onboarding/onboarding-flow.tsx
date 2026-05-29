@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { ArrowRight, Check, Phone } from "lucide-react";
+import { ArrowRight, Check, Phone, LifeBuoy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -43,7 +43,7 @@ import {
   verifyPhoneCode,
   selectOnboardingPlan,
   type ProfileFormState,
-  type PhoneFormState,
+  type PhoneSendState,
   type VerifyFormState,
   type PlanFormState,
 } from "./actions";
@@ -55,31 +55,91 @@ type CountryItem = {
   flag: string;
 };
 
-type Step = "profile" | "phone" | "verify" | "plan";
+type Step = "profile" | "phone" | "verify" | "locked" | "plan";
 
 const PROFILE_INITIAL_STATE: ProfileFormState = { ok: false, errors: {} };
-const PHONE_INITIAL_STATE: PhoneFormState = {
+const PHONE_INITIAL_STATE: PhoneSendState = {
   status: "idle",
   maskedNumber: null,
+  sendsRemaining: 3,
+  cooldownUntil: null,
+  supportReference: null,
   error: null,
 };
-const VERIFY_INITIAL_STATE: VerifyFormState = { ok: false, error: null };
+const VERIFY_INITIAL_STATE: VerifyFormState = {
+  status: "code",
+  sendsRemaining: 3,
+  supportReference: null,
+  error: null,
+};
 const PLAN_INITIAL_STATE: PlanFormState = { error: null };
+
+function useCountdown(target: number | null): number {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!target) {
+      return;
+    }
+    const interval = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(interval);
+  }, [target]);
+
+  if (!target) {
+    return 0;
+  }
+  return Math.max(Math.ceil((target - now) / 1000), 0);
+}
 
 function StepSubmitButton({
   idleLabel,
   pendingLabel,
   icon,
+  disabled,
 }: {
   idleLabel: string;
   pendingLabel: string;
   icon?: React.ReactNode;
+  disabled?: boolean;
 }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" className="w-full" disabled={pending}>
+    <Button type="submit" className="w-full" disabled={pending || disabled}>
       {pending ? <Spinner className="mr-1.5" /> : icon}
       {pending ? pendingLabel : idleLabel}
+    </Button>
+  );
+}
+
+function ResendButton({
+  cooldownUntil,
+  sendsRemaining,
+}: {
+  cooldownUntil: number | null;
+  sendsRemaining: number;
+}) {
+  const { pending } = useFormStatus();
+  const remaining = useCountdown(cooldownUntil);
+  const blocked = remaining > 0 || sendsRemaining <= 0;
+
+  let label = "Resend code";
+  if (pending) {
+    label = "Sending…";
+  } else if (remaining > 0) {
+    label = `Resend code in ${remaining}s`;
+  } else if (sendsRemaining > 0) {
+    label = `Resend code (${sendsRemaining} left)`;
+  }
+
+  return (
+    <Button
+      type="submit"
+      variant="outline"
+      className="w-full"
+      disabled={pending || blocked}
+    >
+      {pending && <Spinner className="mr-1.5" />}
+      {label}
     </Button>
   );
 }
@@ -196,11 +256,18 @@ export function OnboardingFlow({
   const [code, setCode] = useState("");
 
   const step: Step = useMemo(() => {
-    if (verifyState.ok) return "plan";
+    if (verifyState.status === "verified") return "plan";
+    if (phoneState.status === "locked" || verifyState.status === "locked") {
+      return "locked";
+    }
     if (phoneState.status === "sent") return "verify";
     if (profileState.ok) return "phone";
     return "profile";
-  }, [profileState.ok, phoneState.status, verifyState.ok]);
+  }, [profileState.ok, phoneState.status, verifyState.status]);
+
+  const supportReference =
+    verifyState.supportReference ?? phoneState.supportReference;
+  const sendsRemaining = phoneState.sendsRemaining;
 
   const orderedPlans = useMemo(
     () => plans.filter((p) => p.stripePriceId || p.slug === "free"),
@@ -373,49 +440,99 @@ export function OnboardingFlow({
         )}
 
         {step === "verify" && (
-          <form action={verifyAction}>
-            <CardContent className="flex flex-col items-center gap-4 pb-4">
-              <p className="text-center text-sm text-muted-foreground">
-                Enter the 6-digit code we sent to{" "}
-                <span className="font-medium text-foreground">
-                  {phoneState.maskedNumber}
-                </span>
-                .
-              </p>
-              <input type="hidden" name="code" value={code} />
-              <InputOTP
-                maxLength={6}
-                value={code}
-                onChange={setCode}
-                name="code-display"
-                containerClassName="justify-center"
-              >
-                <InputOTPGroup aria-invalid={!!verifyState.error}>
-                  <InputOTPSlot index={0} />
-                  <InputOTPSlot index={1} />
-                  <InputOTPSlot index={2} />
-                  <InputOTPSlot index={3} />
-                  <InputOTPSlot index={4} />
-                  <InputOTPSlot index={5} />
-                </InputOTPGroup>
-              </InputOTP>
-              {verifyState.error && (
-                <div
-                  className="w-full rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-center text-sm text-destructive"
-                  aria-live="polite"
+          <>
+            <form action={verifyAction}>
+              <CardContent className="flex flex-col items-center gap-4 pb-2">
+                <p className="text-center text-sm text-muted-foreground">
+                  Enter the 6-digit code we sent to{" "}
+                  <span className="font-medium text-foreground">
+                    {phoneState.maskedNumber}
+                  </span>
+                  .
+                </p>
+                <input type="hidden" name="code" value={code} />
+                <InputOTP
+                  maxLength={6}
+                  value={code}
+                  onChange={setCode}
+                  name="code-display"
+                  containerClassName="justify-center"
                 >
-                  {verifyState.error}
-                </div>
-              )}
+                  <InputOTPGroup aria-invalid={!!verifyState.error}>
+                    <InputOTPSlot index={0} />
+                    <InputOTPSlot index={1} />
+                    <InputOTPSlot index={2} />
+                    <InputOTPSlot index={3} />
+                    <InputOTPSlot index={4} />
+                    <InputOTPSlot index={5} />
+                  </InputOTPGroup>
+                </InputOTP>
+                {verifyState.error && (
+                  <div
+                    className="w-full rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-center text-sm text-destructive"
+                    aria-live="polite"
+                  >
+                    {verifyState.error}
+                  </div>
+                )}
+              </CardContent>
+              <CardFooter className="pt-2">
+                <StepSubmitButton
+                  idleLabel="Verify"
+                  pendingLabel="Verifying…"
+                  icon={<Check className="mr-1.5 size-4" />}
+                />
+              </CardFooter>
+            </form>
+            <CardContent className="pt-0 pb-4">
+              <form action={phoneAction}>
+                <ResendButton
+                  cooldownUntil={phoneState.cooldownUntil}
+                  sendsRemaining={sendsRemaining}
+                />
+              </form>
+              <p className="mt-2 text-center text-xs text-muted-foreground">
+                {sendsRemaining > 0
+                  ? `${sendsRemaining} of 3 codes remaining.`
+                  : "No codes remaining."}
+              </p>
             </CardContent>
-            <CardFooter className="flex-col gap-2 pt-2">
-              <StepSubmitButton
-                idleLabel="Verify"
-                pendingLabel="Verifying…"
-                icon={<Check className="mr-1.5 size-4" />}
-              />
-            </CardFooter>
-          </form>
+          </>
+        )}
+
+        {step === "locked" && (
+          <CardContent className="flex flex-col items-center gap-4 pb-6">
+            <div className="flex size-12 items-center justify-center rounded-full bg-destructive/10">
+              <LifeBuoy className="size-6 text-destructive" />
+            </div>
+            <div className="space-y-1 text-center">
+              <p className="text-base font-medium text-foreground">
+                Phone verification failed
+              </p>
+              <p className="text-sm text-muted-foreground">
+                You&apos;ve used all 3 verification codes. For your security we
+                can&apos;t finish setting up the account automatically.
+              </p>
+            </div>
+            <div className="w-full rounded-lg border border-border bg-muted/50 p-4 text-center">
+              <p className="text-xs text-muted-foreground">
+                Support ticket reference
+              </p>
+              <p className="font-mono text-sm font-medium text-foreground">
+                {supportReference}
+              </p>
+            </div>
+            <p className="text-center text-xs text-muted-foreground">
+              We&apos;ve logged a ticket. Contact{" "}
+              <a
+                href={`mailto:support@parashell.app?subject=Phone%20verification%20${supportReference ?? ""}`}
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                support@parashell.app
+              </a>{" "}
+              with this reference to continue.
+            </p>
+          </CardContent>
         )}
       </Card>
 
