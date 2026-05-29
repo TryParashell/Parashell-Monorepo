@@ -14,7 +14,18 @@ function getClient(): SNSClient {
     );
   }
 
-  client = new SNSClient({ region });
+  const accessKeyId =
+    process.env.AWS_SNS_ACCESS_KEY_ID ?? process.env.AWS_ACCESS_KEY_ID;
+  const secretAccessKey =
+    process.env.AWS_SNS_SECRET_ACCESS_KEY ??
+    process.env.AWS_SECRET_ACCESS_KEY;
+
+  client = new SNSClient({
+    region,
+    ...(accessKeyId && secretAccessKey
+      ? { credentials: { accessKeyId, secretAccessKey } }
+      : {}),
+  });
   return client;
 }
 
