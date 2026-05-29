@@ -9,6 +9,7 @@ const ENV_KEYS = [
   "STRIPE_SECRET_KEY",
   "STRIPE_WEBHOOK_SECRET",
   "DATABASE_URL",
+  "IDEMPOTENCY_TABLE_NAME",
   "STRIPE_PRO_PRICE_ID",
 ] as const;
 
@@ -22,6 +23,7 @@ beforeEach(() => {
   process.env.STRIPE_SECRET_KEY = "sk_test_123";
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_123";
   process.env.DATABASE_URL = "postgres://localhost/test";
+  process.env.IDEMPOTENCY_TABLE_NAME = "test-idempotency";
   process.env.STRIPE_PRO_PRICE_ID = "price_pro";
   resetConfigCache();
   resetStripeCache();
