@@ -2276,6 +2276,62 @@ class FreeCADRPC:
             return {"success": True, "message": "Python code execution scheduled. \nOutput: " + output_buffer.getvalue()}
         return {"success": False, "error": res}
 
+    def autosave(self, doc_name: str | None = None, fallback_dir: str | None = None) -> dict[str, Any]:
+        def task():
+            try:
+                if doc_name is not None:
+                    target = FreeCAD.getDocument(doc_name)
+                    if target is None:
+                        return {"__error__": f"Document '{doc_name}' not found."}
+                    docs = [target]
+                else:
+                    docs = list(FreeCAD.listDocuments().values())
+
+                results = []
+                for d in docs:
+                    entry = {
+                        "name": d.Name,
+                        "saved": False,
+                        "path": None,
+                        "reason": None,
+                    }
+                    current_path = getattr(d, "FileName", "") or ""
+                    if not current_path:
+                        if fallback_dir:
+                            try:
+                                os.makedirs(fallback_dir, exist_ok=True)
+                                target_path = os.path.join(fallback_dir, f"{d.Name}.FCStd")
+                                d.saveAs(target_path)
+                                entry["saved"] = True
+                                entry["path"] = target_path
+                            except Exception as e:
+                                entry["reason"] = f"saveAs failed: {e}"
+                        else:
+                            entry["reason"] = "Document has no file path; provide fallback_dir to save."
+                    else:
+                        try:
+                            d.save()
+                            entry["saved"] = True
+                            entry["path"] = current_path
+                        except Exception as e:
+                            entry["reason"] = f"save failed: {e}"
+                    results.append(entry)
+                FreeCAD.Console.PrintMessage(
+                    f"Autosave processed {len(results)} document(s).\n"
+                )
+                return {"__results__": results}
+            except Exception as e:
+                FreeCAD.Console.PrintError(f"Error during autosave: {e}\n")
+                return {"__error__": f"Error during autosave: {e}"}
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict) and "__results__" in res:
+            return {"success": True, "results": res["__results__"]}
+        if isinstance(res, dict) and "__error__" in res:
+            return {"success": False, "error": res["__error__"]}
+        return {"success": False, "error": str(res)}
+
     def get_objects(self, doc_name):
         doc = FreeCAD.getDocument(doc_name)
         if doc:

@@ -82,6 +82,22 @@ def add_screenshot_if_available(response: ToolResponse, screenshot: str | None, 
     return [*response, ImageContent(type="image", data=screenshot, mimeType="image/png")]
 
 
+def _format_autosave_summary(autosave_res: dict[str, Any]) -> str:
+    if not autosave_res.get("success"):
+        return f"Autosave error: {autosave_res.get('error', 'unknown error')}"
+    results = autosave_res.get("results") or []
+    if not results:
+        return "Autosave: no open documents."
+    saved = [r for r in results if r.get("saved")]
+    skipped = [r for r in results if not r.get("saved")]
+    parts = [f"Autosave: {len(saved)} saved, {len(skipped)} skipped."]
+    for r in saved:
+        parts.append(f"  - {r['name']} -> {r['path']}")
+    for r in skipped:
+        parts.append(f"  - {r['name']} skipped: {r.get('reason', 'unknown')}")
+    return "\n".join(parts)
+
+
 def _compose_diff_image(
     before_b64: str,
     after_b64: str,
@@ -371,6 +387,9 @@ class FreeCADConnection:
 
     def execute_code(self, code: str) -> dict[str, Any]:
         return self.server.execute_code(code)
+
+    def autosave(self, doc_name: str | None = None, fallback_dir: str | None = None) -> dict[str, Any]:
+        return self.server.autosave(doc_name, fallback_dir)
 
     def get_active_screenshot(
         self,
@@ -771,16 +790,52 @@ def execute_code(ctx: Context, code: str) -> list[TextContent | ImageContent]:
     """
     try:
         freecad = get_freecad_connection()
+        autosave_res = freecad.autosave()
+        autosave_summary = _format_autosave_summary(autosave_res)
         res = freecad.execute_code(code)
         screenshot = freecad.get_active_screenshot()
         if res["success"]:
-            response = text_response(f"Code executed successfully: {res['message']}")
+            response = text_response(
+                f"{autosave_summary}\nCode executed successfully: {res['message']}"
+            )
         else:
-            response = text_response(f"Failed to execute code: {res['error']}")
+            response = text_response(
+                f"{autosave_summary}\nFailed to execute code: {res['error']}"
+            )
         return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
     except Exception as e:
         logger.error(f"Failed to execute code: {str(e)}")
         return text_response(f"Failed to execute code: {str(e)}")
+
+
+@mcp.tool()
+def autosave(
+    ctx: Context,
+    doc_name: str | None = None,
+    fallback_dir: str | None = None,
+) -> list[TextContent]:
+    """Save FreeCAD documents to disk.
+
+    Saves the active document, a named document, or all open documents to their
+    existing file paths. Documents without a stored file path are skipped unless
+    a fallback_dir is provided, in which case they are written there as
+    <Name>.FCStd. Runs automatically before every execute_code call.
+
+    Args:
+        doc_name: Name of a specific document to save. If omitted, all open
+            documents are saved.
+        fallback_dir: Directory used to save documents that have no FileName
+            yet. If omitted, such documents are skipped with a reason.
+    """
+    try:
+        freecad = get_freecad_connection()
+        res = freecad.autosave(doc_name, fallback_dir)
+        if res.get("success"):
+            return text_response(_format_autosave_summary(res))
+        return text_response(f"Autosave failed: {res.get('error', 'unknown error')}")
+    except Exception as e:
+        logger.error(f"Autosave failed: {str(e)}")
+        return text_response(f"Autosave failed: {str(e)}")
 
 
 @mcp.tool()
