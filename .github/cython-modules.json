@@ -1,3 +1,5 @@
 {
-  "Bridge": {}
+  "Bridge": {
+    "skip_compile": ["bridge.py"]
+  }
 }
