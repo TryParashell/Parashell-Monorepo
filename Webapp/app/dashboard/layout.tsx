@@ -19,7 +19,6 @@ export default async function DashboardLayout({
     firstName: user.firstName,
     lastName: user.lastName,
     profilePictureUrl: user.profilePictureUrl,
-    locale: user.locale,
   });
 
   if (!dbUser.onboardingCompletedAt) {
