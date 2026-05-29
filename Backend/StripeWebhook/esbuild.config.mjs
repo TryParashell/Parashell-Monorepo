@@ -10,5 +10,6 @@ await build({
   sourcemap: true,
   minify: true,
   legalComments: "none",
+  external: ["@aws-sdk/*"],
   logLevel: "info",
 });
