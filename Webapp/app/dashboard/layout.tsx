@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ensureUser } from "@/lib/user";
-import { ensureStripeCustomerAndSubscription } from "@/lib/stripe-provisioning";
+import { ensureStripeCustomer } from "@/lib/stripe-provisioning";
 
 export default async function DashboardLayout({
   children,
@@ -25,7 +25,7 @@ export default async function DashboardLayout({
     redirect("/onboarding");
   }
 
-  await ensureStripeCustomerAndSubscription({
+  await ensureStripeCustomer({
     id: dbUser.id,
     workosId: dbUser.workosId,
     email: dbUser.email,
