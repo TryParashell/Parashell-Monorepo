@@ -2,7 +2,7 @@
 
 import { useActionState, useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -29,36 +29,57 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSlot,
+} from "@/components/ui/input-otp";
 import { Spinner } from "@/components/ui/spinner";
-import { COUNTRIES } from "@/lib/countries";
+import type { Country } from "@/lib/countries";
 import type { Plan } from "@/lib/plans";
 import {
   submitOnboardingProfile,
+  sendPhoneCode,
+  verifyPhoneCode,
   selectOnboardingPlan,
   type ProfileFormState,
+  type PhoneFormState,
+  type VerifyFormState,
   type PlanFormState,
 } from "./actions";
 
-type CountryItem = { value: string; label: string };
+type CountryItem = {
+  value: string;
+  label: string;
+  callingCode: string;
+  flag: string;
+};
 
-const COUNTRY_ITEMS: CountryItem[] = COUNTRIES.map((c) => ({
-  value: c.code,
-  label: c.name,
-}));
+type Step = "profile" | "phone" | "verify" | "plan";
 
 const PROFILE_INITIAL_STATE: ProfileFormState = { ok: false, errors: {} };
+const PHONE_INITIAL_STATE: PhoneFormState = {
+  status: "idle",
+  maskedNumber: null,
+  error: null,
+};
+const VERIFY_INITIAL_STATE: VerifyFormState = { ok: false, error: null };
 const PLAN_INITIAL_STATE: PlanFormState = { error: null };
 
-function ProfileSubmitButton() {
+function StepSubmitButton({
+  idleLabel,
+  pendingLabel,
+  icon,
+}: {
+  idleLabel: string;
+  pendingLabel: string;
+  icon?: React.ReactNode;
+}) {
   const { pending } = useFormStatus();
   return (
     <Button type="submit" className="w-full" disabled={pending}>
-      {pending ? (
-        <Spinner className="mr-1.5" />
-      ) : (
-        <ArrowRight className="mr-1.5 size-4" />
-      )}
-      {pending ? "Saving…" : "Continue"}
+      {pending ? <Spinner className="mr-1.5" /> : icon}
+      {pending ? pendingLabel : idleLabel}
     </Button>
   );
 }
@@ -86,22 +107,82 @@ function PlanSubmitButton({
   );
 }
 
+function CountryCombobox({
+  items,
+  value,
+  onValueChange,
+  id,
+  placeholder,
+  renderItemLabel,
+  invalid,
+}: {
+  items: CountryItem[];
+  value: CountryItem | null;
+  onValueChange: (value: CountryItem | null) => void;
+  id: string;
+  placeholder: string;
+  renderItemLabel: (item: CountryItem) => React.ReactNode;
+  invalid?: boolean;
+}) {
+  return (
+    <Combobox
+      items={items}
+      value={value}
+      onValueChange={(next) => onValueChange(next as CountryItem | null)}
+      isItemEqualToValue={(a, b) =>
+        (a as CountryItem).value === (b as CountryItem).value
+      }
+    >
+      <ComboboxInput id={id} placeholder={placeholder} aria-invalid={invalid} />
+      <ComboboxContent>
+        <ComboboxEmpty>No country found.</ComboboxEmpty>
+        <ComboboxList>
+          {(item: CountryItem) => (
+            <ComboboxItem key={item.value} value={item}>
+              {renderItemLabel(item)}
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
+  );
+}
+
 export function OnboardingFlow({
   email,
   initialFirstName,
   initialLastName,
-  initialCountry,
+  countries,
   plans,
 }: {
   email: string;
   initialFirstName: string;
   initialLastName: string;
-  initialCountry: string;
+  countries: Country[];
   plans: Plan[];
 }) {
+  const countryItems = useMemo<CountryItem[]>(
+    () =>
+      countries.map((c) => ({
+        value: c.code,
+        label: c.name,
+        callingCode: c.callingCode,
+        flag: c.flag,
+      })),
+    [countries]
+  );
+
   const [profileState, profileAction] = useActionState(
     submitOnboardingProfile,
     PROFILE_INITIAL_STATE
+  );
+  const [phoneState, phoneAction] = useActionState(
+    sendPhoneCode,
+    PHONE_INITIAL_STATE
+  );
+  const [verifyState, verifyAction] = useActionState(
+    verifyPhoneCode,
+    VERIFY_INITIAL_STATE
   );
   const [planState, planAction, planPending] = useActionState(
     selectOnboardingPlan,
@@ -109,10 +190,17 @@ export function OnboardingFlow({
   );
 
   const [selectedCountry, setSelectedCountry] = useState<CountryItem | null>(
-    () => COUNTRY_ITEMS.find((c) => c.value === initialCountry) ?? null
+    null
   );
+  const [dialCountry, setDialCountry] = useState<CountryItem | null>(null);
+  const [code, setCode] = useState("");
 
-  const planDialogOpen = profileState.ok;
+  const step: Step = useMemo(() => {
+    if (verifyState.ok) return "plan";
+    if (phoneState.status === "sent") return "verify";
+    if (profileState.ok) return "phone";
+    return "profile";
+  }, [profileState.ok, phoneState.status, verifyState.ok]);
 
   const orderedPlans = useMemo(
     () => plans.filter((p) => p.stripePriceId || p.slug === "free"),
@@ -129,100 +217,210 @@ export function OnboardingFlow({
             <span className="font-medium text-foreground">{email}</span>.
           </p>
         </CardHeader>
-        <form action={profileAction}>
-          <CardContent className="flex flex-col gap-4 pb-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="firstName">First name</Label>
-                <Input
-                  id="firstName"
-                  name="firstName"
-                  autoComplete="given-name"
-                  defaultValue={initialFirstName}
-                  required
-                  maxLength={255}
-                  aria-invalid={!!profileState.errors.firstName}
-                />
-                {profileState.errors.firstName && (
-                  <p className="text-xs text-destructive" aria-live="polite">
-                    {profileState.errors.firstName}
-                  </p>
-                )}
+
+        {step === "profile" && (
+          <form action={profileAction}>
+            <CardContent className="flex flex-col gap-4 pb-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="firstName">First name</Label>
+                  <Input
+                    id="firstName"
+                    name="firstName"
+                    autoComplete="given-name"
+                    defaultValue={initialFirstName}
+                    required
+                    maxLength={255}
+                    aria-invalid={!!profileState.errors.firstName}
+                  />
+                  {profileState.errors.firstName && (
+                    <p className="text-xs text-destructive" aria-live="polite">
+                      {profileState.errors.firstName}
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="lastName">Last name</Label>
+                  <Input
+                    id="lastName"
+                    name="lastName"
+                    autoComplete="family-name"
+                    defaultValue={initialLastName}
+                    required
+                    maxLength={255}
+                    aria-invalid={!!profileState.errors.lastName}
+                  />
+                  {profileState.errors.lastName && (
+                    <p className="text-xs text-destructive" aria-live="polite">
+                      {profileState.errors.lastName}
+                    </p>
+                  )}
+                </div>
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="lastName">Last name</Label>
-                <Input
-                  id="lastName"
-                  name="lastName"
-                  autoComplete="family-name"
-                  defaultValue={initialLastName}
-                  required
-                  maxLength={255}
-                  aria-invalid={!!profileState.errors.lastName}
+                <Label htmlFor="country-input">Country</Label>
+                <input
+                  type="hidden"
+                  name="country"
+                  value={selectedCountry?.value ?? ""}
                 />
-                {profileState.errors.lastName && (
-                  <p className="text-xs text-destructive" aria-live="polite">
-                    {profileState.errors.lastName}
-                  </p>
-                )}
-              </div>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="country-input">Country</Label>
-              <input
-                type="hidden"
-                name="country"
-                value={selectedCountry?.value ?? ""}
-              />
-              <Combobox
-                items={COUNTRY_ITEMS}
-                value={selectedCountry}
-                onValueChange={(value) =>
-                  setSelectedCountry(value as CountryItem | null)
-                }
-                isItemEqualToValue={(a, b) =>
-                  (a as CountryItem).value === (b as CountryItem).value
-                }
-              >
-                <ComboboxInput
+                <CountryCombobox
+                  items={countryItems}
+                  value={selectedCountry}
+                  onValueChange={setSelectedCountry}
                   id="country-input"
                   placeholder="Select your country"
-                  aria-invalid={!!profileState.errors.country}
+                  invalid={!!profileState.errors.country}
+                  renderItemLabel={(item) => (
+                    <span className="flex items-center gap-2">
+                      <span aria-hidden="true">{item.flag}</span>
+                      <span>{item.label}</span>
+                    </span>
+                  )}
                 />
-                <ComboboxContent>
-                  <ComboboxEmpty>No country found.</ComboboxEmpty>
-                  <ComboboxList>
-                    {(item: CountryItem) => (
-                      <ComboboxItem key={item.value} value={item}>
-                        {item.label}
-                      </ComboboxItem>
-                    )}
-                  </ComboboxList>
-                </ComboboxContent>
-              </Combobox>
-              {profileState.errors.country && (
-                <p className="text-xs text-destructive" aria-live="polite">
-                  {profileState.errors.country}
-                </p>
-              )}
-            </div>
-            {profileState.errors.form && (
-              <div
-                className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
-                aria-live="polite"
-              >
-                {profileState.errors.form}
+                {profileState.errors.country && (
+                  <p className="text-xs text-destructive" aria-live="polite">
+                    {profileState.errors.country}
+                  </p>
+                )}
               </div>
-            )}
-          </CardContent>
-          <CardFooter className="pt-2">
-            <ProfileSubmitButton />
-          </CardFooter>
-        </form>
+              {profileState.errors.form && (
+                <div
+                  className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+                  aria-live="polite"
+                >
+                  {profileState.errors.form}
+                </div>
+              )}
+            </CardContent>
+            <CardFooter className="pt-2">
+              <StepSubmitButton
+                idleLabel="Continue"
+                pendingLabel="Saving…"
+                icon={<ArrowRight className="mr-1.5 size-4" />}
+              />
+            </CardFooter>
+          </form>
+        )}
+
+        {step === "phone" && (
+          <form action={phoneAction}>
+            <CardContent className="flex flex-col gap-4 pb-4">
+              <p className="text-sm text-muted-foreground">
+                Verify your phone number. We&apos;ll text you a 6-digit code.
+              </p>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="dial-country">Country code</Label>
+                <input
+                  type="hidden"
+                  name="region"
+                  value={dialCountry?.value ?? ""}
+                />
+                <CountryCombobox
+                  items={countryItems}
+                  value={dialCountry}
+                  onValueChange={setDialCountry}
+                  id="dial-country"
+                  placeholder="Select country code"
+                  invalid={!!phoneState.error}
+                  renderItemLabel={(item) => (
+                    <span className="flex items-center gap-2">
+                      <span aria-hidden="true">{item.flag}</span>
+                      <span>{item.label}</span>
+                      <span className="ml-auto text-muted-foreground">
+                        +{item.callingCode}
+                      </span>
+                    </span>
+                  )}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="phone">Phone number</Label>
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 min-w-12 items-center justify-center rounded-lg border border-input px-2.5 text-sm text-muted-foreground">
+                    {dialCountry ? `+${dialCountry.callingCode}` : "+—"}
+                  </span>
+                  <Input
+                    id="phone"
+                    name="phone"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel-national"
+                    placeholder="Your phone number"
+                    required
+                    maxLength={40}
+                    aria-invalid={!!phoneState.error}
+                  />
+                </div>
+              </div>
+              {phoneState.error && (
+                <div
+                  className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+                  aria-live="polite"
+                >
+                  {phoneState.error}
+                </div>
+              )}
+            </CardContent>
+            <CardFooter className="pt-2">
+              <StepSubmitButton
+                idleLabel="Send code"
+                pendingLabel="Sending…"
+                icon={<Phone className="mr-1.5 size-4" />}
+              />
+            </CardFooter>
+          </form>
+        )}
+
+        {step === "verify" && (
+          <form action={verifyAction}>
+            <CardContent className="flex flex-col items-center gap-4 pb-4">
+              <p className="text-center text-sm text-muted-foreground">
+                Enter the 6-digit code we sent to{" "}
+                <span className="font-medium text-foreground">
+                  {phoneState.maskedNumber}
+                </span>
+                .
+              </p>
+              <input type="hidden" name="code" value={code} />
+              <InputOTP
+                maxLength={6}
+                value={code}
+                onChange={setCode}
+                name="code-display"
+                containerClassName="justify-center"
+              >
+                <InputOTPGroup aria-invalid={!!verifyState.error}>
+                  <InputOTPSlot index={0} />
+                  <InputOTPSlot index={1} />
+                  <InputOTPSlot index={2} />
+                  <InputOTPSlot index={3} />
+                  <InputOTPSlot index={4} />
+                  <InputOTPSlot index={5} />
+                </InputOTPGroup>
+              </InputOTP>
+              {verifyState.error && (
+                <div
+                  className="w-full rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-center text-sm text-destructive"
+                  aria-live="polite"
+                >
+                  {verifyState.error}
+                </div>
+              )}
+            </CardContent>
+            <CardFooter className="flex-col gap-2 pt-2">
+              <StepSubmitButton
+                idleLabel="Verify"
+                pendingLabel="Verifying…"
+                icon={<Check className="mr-1.5 size-4" />}
+              />
+            </CardFooter>
+          </form>
+        )}
       </Card>
 
       <Dialog
-        open={planDialogOpen}
+        open={step === "plan"}
         onOpenChange={() => {}}
         disablePointerDismissal
       >
