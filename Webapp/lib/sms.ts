@@ -39,7 +39,7 @@ export async function sendVerificationSms(
 ): Promise<void> {
   const senderId = process.env.AWS_SNS_SENDER_ID;
 
-  await getClient().send(
+  const result = await getClient().send(
     new PublishCommand({
       PhoneNumber: toE164,
       Message: buildVerificationMessage(code),
@@ -58,5 +58,9 @@ export async function sendVerificationSms(
           : {}),
       },
     })
+  );
+
+  console.info(
+    `[sms] SNS publish accepted (messageId=${result.MessageId ?? "unknown"})`
   );
 }
