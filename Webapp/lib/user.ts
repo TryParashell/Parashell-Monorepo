@@ -1,6 +1,7 @@
 import { getDb } from "@/lib/db";
 import { users } from "@/lib/schema";
 import { eq } from "drizzle-orm";
+import { countryCodeFromLocale } from "@/lib/countries";
 
 export async function getUserByWorkosId(workosId: string) {
   if (!workosId || typeof workosId !== "string") {
@@ -38,6 +39,7 @@ export async function createUser(data: {
   firstName: string | null;
   lastName: string | null;
   profilePictureUrl: string | null;
+  country: string | null;
 }) {
   if (!data.workosId || !data.email) {
     throw new Error("workosId and email are required to create a user");
@@ -56,6 +58,7 @@ export async function createUser(data: {
       firstName: data.firstName,
       lastName: data.lastName,
       profilePictureUrl: data.profilePictureUrl,
+      country: data.country,
       planName: "free",
       createdAt: now,
       updatedAt: now,
@@ -71,6 +74,7 @@ export async function ensureUser(workosUser: {
   firstName: string | null;
   lastName: string | null;
   profilePictureUrl: string | null;
+  locale?: string | null;
 }) {
   if (!workosUser.id || !workosUser.email) {
     throw new Error("WorkOS user id and email are required");
@@ -101,7 +105,51 @@ export async function ensureUser(workosUser: {
     firstName: workosUser.firstName,
     lastName: workosUser.lastName,
     profilePictureUrl: workosUser.profilePictureUrl,
+    country: countryCodeFromLocale(workosUser.locale ?? null),
   });
+}
+
+export async function saveOnboardingProfile(data: {
+  workosId: string;
+  firstName: string;
+  lastName: string;
+  country: string;
+}) {
+  if (!data.workosId) {
+    throw new Error("workosId is required to save onboarding profile");
+  }
+
+  const db = await getDb();
+  const result = await db
+    .update(users)
+    .set({
+      firstName: data.firstName,
+      lastName: data.lastName,
+      country: data.country,
+      updatedAt: new Date(),
+    })
+    .where(eq(users.workosId, data.workosId))
+    .returning();
+
+  return result[0] ?? null;
+}
+
+export async function completeOnboarding(workosId: string) {
+  if (!workosId) {
+    throw new Error("workosId is required to complete onboarding");
+  }
+
+  const db = await getDb();
+  const result = await db
+    .update(users)
+    .set({
+      onboardingCompletedAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .where(eq(users.workosId, workosId))
+    .returning();
+
+  return result[0] ?? null;
 }
 
 export async function updateUserSubscription(data: {

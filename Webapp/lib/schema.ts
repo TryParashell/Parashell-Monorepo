@@ -14,6 +14,10 @@ export const users = pgTable("users", {
   firstName: varchar("first_name", { length: 255 }),
   lastName: varchar("last_name", { length: 255 }),
   profilePictureUrl: text("profile_picture_url"),
+  country: varchar("country", { length: 2 }),
+  onboardingCompletedAt: timestamp("onboarding_completed_at", {
+    withTimezone: true,
+  }),
   stripeCustomerId: varchar("stripe_customer_id", { length: 255 }).unique(),
   subscriptionId: varchar("subscription_id", { length: 255 }),
   subscriptionStatus: varchar("subscription_status", { length: 50 }),

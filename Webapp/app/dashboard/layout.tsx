@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ensureUser } from "@/lib/user";
@@ -18,7 +19,12 @@ export default async function DashboardLayout({
     firstName: user.firstName,
     lastName: user.lastName,
     profilePictureUrl: user.profilePictureUrl,
+    locale: user.locale,
   });
+
+  if (!dbUser.onboardingCompletedAt) {
+    redirect("/onboarding");
+  }
 
   await ensureStripeCustomerAndSubscription({
     id: dbUser.id,
@@ -44,10 +50,12 @@ export default async function DashboardLayout({
       <div className="flex-1 w-full max-w-7xl mx-auto px-5 pt-4 pb-12">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-[240px_minmax(0,1fr)]">
           <AppSidebar
-            firstName={user.firstName ?? ""}
-            lastName={user.lastName ?? ""}
-            email={user.email}
-            profilePictureUrl={user.profilePictureUrl ?? undefined}
+            firstName={dbUser.firstName ?? user.firstName ?? ""}
+            lastName={dbUser.lastName ?? user.lastName ?? ""}
+            email={dbUser.email}
+            profilePictureUrl={
+              dbUser.profilePictureUrl ?? user.profilePictureUrl ?? undefined
+            }
           />
           <div className="min-w-0">
             {children}

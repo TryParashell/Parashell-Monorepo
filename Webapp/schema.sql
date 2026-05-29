@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS "users" (
   "first_name" varchar(255),
   "last_name" varchar(255),
   "profile_picture_url" text,
+  "country" varchar(2),
+  "onboarding_completed_at" timestamp with time zone,
   "stripe_customer_id" varchar(255) UNIQUE,
   "subscription_id" varchar(255),
   "subscription_status" varchar(50),
