@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { getStripe } from "@/lib/stripe";
-import { getSecret } from "@/lib/doppler";
 import { getUserByWorkosId, setUserStripeCustomerId } from "@/lib/user";
 import { PLANS, STRIPE_OVERAGE_PRICE_ID } from "@/lib/plans";
 import { voidActiveGrants } from "@/lib/credits";

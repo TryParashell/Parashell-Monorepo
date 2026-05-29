@@ -29,7 +29,7 @@ export async function GET() {
   }
 
   const stripe = await getStripe();
-  const appUrl = await getSecret("APP_URL");
+  const appUrl = process.env.APP_URL;
   if (!appUrl) {
     return NextResponse.json(
       { error: "APP_URL is not configured" },
