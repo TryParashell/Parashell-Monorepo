@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
-import { getSecret } from "@/lib/doppler";
 import { getDb } from "@/lib/db";
 import { processedWebhookEvents } from "@/lib/schema";
 import { eq } from "drizzle-orm";
@@ -280,7 +279,7 @@ async function handleSubscriptionUpdated(
 }
 
 export async function POST(request: NextRequest) {
-  const webhookSecret = await getSecret("STRIPE_WEBHOOK_SECRET");
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
   if (!webhookSecret) {
     console.error("[webhook] STRIPE_WEBHOOK_SECRET is not configured");
     return NextResponse.json(
