@@ -15,26 +15,12 @@ def compiled_initgui_basename(module: str) -> str:
 
 def wrapper_init_source(module: str) -> str:
     target = compiled_init_basename(module)
-    return (
-        "import os\n"
-        "import sys\n"
-        "_addon_dir = os.path.dirname(os.path.abspath(__file__))\n"
-        "if _addon_dir not in sys.path:\n"
-        "    sys.path.insert(0, _addon_dir)\n"
-        f"import {target}\n"
-    )
+    return f"import {target}\n"
 
 
 def wrapper_initgui_source(module: str) -> str:
     target = compiled_initgui_basename(module)
-    return (
-        "import os\n"
-        "import sys\n"
-        "_addon_dir = os.path.dirname(os.path.abspath(__file__))\n"
-        "if _addon_dir not in sys.path:\n"
-        "    sys.path.insert(0, _addon_dir)\n"
-        f"import {target}\n"
-    )
+    return f"import {target}\n"
 
 
 def copy_compiled_binaries(binaries_dirs: list[Path], output_dir: Path) -> int:
