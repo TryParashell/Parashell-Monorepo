@@ -52,25 +52,3 @@ export async function findUserByStripeCustomerId(
   `;
   return rows[0] ?? null;
 }
-
-export async function claimEvent(
-  eventId: string,
-  eventType: string
-): Promise<boolean> {
-  const sql = getSql();
-  const rows = await sql`
-    INSERT INTO processed_webhook_events (event_id, event_type, processed_at)
-    VALUES (${eventId}, ${eventType}, now())
-    ON CONFLICT (event_id) DO NOTHING
-    RETURNING event_id
-  `;
-  return rows.length > 0;
-}
-
-export async function releaseEvent(eventId: string): Promise<void> {
-  const sql = getSql();
-  await sql`
-    DELETE FROM processed_webhook_events
-    WHERE event_id = ${eventId}
-  `;
-}
