@@ -557,6 +557,20 @@ class FreeCADConnection:
     ) -> dict[str, Any]:
         return self.server.analyze_mass_properties(doc_name, target, density)
 
+    def verify_solid(
+        self,
+        doc_name: str,
+        target: str,
+        samples: int,
+        tolerance: float,
+        expected_solids: int,
+        min_fill_ratio: float,
+        max_volume_discrepancy: float,
+    ) -> dict[str, Any]:
+        return self.server.verify_solid(
+            doc_name, target, samples, tolerance, expected_solids, min_fill_ratio, max_volume_discrepancy
+        )
+
     def check_interferences(
         self,
         doc_name: str,
@@ -619,8 +633,11 @@ class FreeCADConnection:
         result_name: str | None,
         delete_operands: bool,
         recompute: bool,
+        verify_growth: bool = True,
     ) -> dict[str, Any]:
-        return self.server.boolean_op(doc_name, operation, operands, result_name, delete_operands, recompute)
+        return self.server.boolean_op(
+            doc_name, operation, operands, result_name, delete_operands, recompute, verify_growth
+        )
 
     def make_hollow_box(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
         return self.server.make_hollow_box(doc_name, name, params, recompute)
@@ -1782,6 +1799,89 @@ def analyze_mass_properties(
 
 
 @mcp.tool()
+def verify_solid(
+    ctx: Context,
+    doc_name: str,
+    target: str,
+    samples: int = 8,
+    tolerance: float = 1e-7,
+    expected_solids: int = 1,
+    min_fill_ratio: float = 0.0,
+    max_volume_discrepancy: float = 0.25,
+) -> list[TextContent]:
+    """Introspectively verify that a shape is a real, filled solid.
+
+    Detects the silent "valid but hollow" failure mode where the kernel reports
+    isValid=True and one solid, yet the body is an empty shell (for example
+    after a boolean that dropped an operand). Instead of trusting the kernel's
+    self-report, this samples the interior directly: it builds a 3D grid inside
+    the bounding box, tests each point with Solid.isInside, walks the three
+    axis centerlines, checks whether the center of mass lies inside the body,
+    and compares the kernel's reported volume against the volume implied by the
+    interior sampling.
+
+    Returns passed (bool), a list of hard failures, a list of warnings, and a
+    full metrics block (solid_count, shells_per_solid, volume, area, bbox,
+    fill_ratio, grid sampling counts, grid_volume_estimate, volume_discrepancy,
+    per-axis interior fractions, and center_of_mass_inside).
+
+    Hard failures (passed=False): no solids, zero/negative volume, the volume
+    could not be computed, or not a single interior sample point fell inside the
+    shape (hollow). Warnings flag suspicious-but-not-fatal conditions: unexpected
+    solid count, fill ratio below min_fill_ratio, volume discrepancy above
+    max_volume_discrepancy, extra shells (internal voids), a center of mass
+    outside the body, or an axis centerline with no interior hits.
+
+    Args:
+        doc_name: Document containing the object.
+        target: Object name, 'Object#Solid1' subelement reference, or a
+                snapshot uid.
+        samples: Grid resolution per axis for interior sampling (clamped to
+                 2..40). Higher values are more thorough but slower. Default 8.
+        tolerance: isInside tolerance in mm. Default 1e-7.
+        expected_solids: Solid count to expect; a mismatch is reported as a
+                         warning. Default 1.
+        min_fill_ratio: Minimum acceptable volume/bbox_volume ratio. 0 disables
+                        the check (default).
+        max_volume_discrepancy: Maximum allowed relative gap between the reported
+                                volume and the interior-sampled volume before a
+                                warning is raised. Default 0.25 (25%).
+    """
+    try:
+        res = get_freecad_connection().verify_solid(
+            doc_name, target, samples, tolerance, expected_solids, min_fill_ratio, max_volume_discrepancy
+        )
+        if not res.get("success"):
+            return text_response(f"Failed to verify solid: {res.get('error')}")
+
+        metrics = res.get("metrics") or {}
+        passed = res.get("passed")
+        failures = res.get("failures") or []
+        warnings = res.get("warnings") or []
+        volume = metrics.get("volume")
+        vol_text = f"{volume:.6g}" if isinstance(volume, (int, float)) else "n/a"
+        fill = metrics.get("fill_ratio")
+        fill_text = f"{fill * 100:.1f}%" if isinstance(fill, (int, float)) else "n/a"
+        inside = metrics.get("inside_points")
+        grid = metrics.get("grid_points")
+        status = "PASS" if passed else "FAIL"
+        header = (
+            f"verify_solid {status} for '{res.get('object')}': "
+            f"solids={metrics.get('solid_count')}, volume={vol_text} mm^3, "
+            f"fill={fill_text}, interior samples {inside}/{grid}, "
+            f"{len(failures)} failure(s), {len(warnings)} warning(s)."
+        )
+        payload = {k: v for k, v in res.items() if k != "success"}
+        return [
+            TextContent(type="text", text=header),
+            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+        ]
+    except Exception as e:
+        logger.error(f"Failed to verify solid: {e}")
+        return text_response(f"Failed to verify solid: {e}")
+
+
+@mcp.tool()
 def check_interferences(
     ctx: Context,
     doc_name: str,
@@ -2340,6 +2440,7 @@ def boolean_op(
     result_name: str | None = None,
     delete_operands: bool = False,
     recompute: bool = True,
+    verify_growth: bool = True,
 ) -> list[TextContent | ImageContent]:
     """Run a single boolean operation on N operands in one call.
 
@@ -2354,6 +2455,17 @@ def boolean_op(
 
     Operands accept names or take_snapshot uids.
 
+    Growth verification (verify_growth=True, default) measures the operand and
+    result volumes itself instead of trusting the kernel's success flag. It
+    rejects results that are physically impossible for the requested operation:
+    a union whose volume is smaller than its largest operand (the classic
+    silently-dropped-operand / hollow-result failure), a union larger than the
+    sum of its operands, an intersection or cut larger than its inputs, or any
+    result that collapses to zero volume. When a violation is detected the
+    boolean is aborted, no result object is created, and the response reports
+    the measured volumes so the failure is caught programmatically rather than
+    only on a section cut. Set verify_growth=False to bypass the guard.
+
     Args:
         doc_name: Document containing the operands.
         operation: "union", "cut", or "intersect".
@@ -2363,15 +2475,16 @@ def boolean_op(
         delete_operands: When True, remove the source operands after the boolean.
                          Default False.
         recompute: Whether to recompute after creation. Default True.
+        verify_growth: When True (default), assert the result volume is
+                       consistent with the operation and abort on violation.
     """
     try:
         freecad = get_freecad_connection()
-        res = freecad.boolean_op(doc_name, operation, operands, result_name, delete_operands, recompute)
+        res = freecad.boolean_op(
+            doc_name, operation, operands, result_name, delete_operands, recompute, verify_growth
+        )
         screenshot = freecad.get_active_screenshot()
-        if not res.get("success"):
-            response = text_response(f"boolean_op failed: {res.get('error')}")
-        else:
-            response = json_response({k: v for k, v in res.items() if k != "success"})
+        response = json_response({k: v for k, v in res.items() if k != "success"})
         return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
     except Exception as e:
         logger.error(f"boolean_op failed: {e}")
