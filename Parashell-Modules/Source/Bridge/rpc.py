@@ -1077,6 +1077,149 @@ def _points_inside_shape(shape, points: list, tolerance: float) -> list:
     return inside
 
 
+def _solid_interior_metrics(shape, samples: int, tolerance: float) -> dict[str, Any]:
+    metrics: dict[str, Any] = {
+        "solid_count": 0,
+        "shells_per_solid": [],
+        "extra_shells": 0,
+        "volume": None,
+        "area": None,
+        "bbox": None,
+        "bbox_volume": None,
+        "fill_ratio": None,
+        "grid_points": 0,
+        "inside_points": 0,
+        "inside_fraction": None,
+        "grid_volume_estimate": None,
+        "volume_discrepancy": None,
+        "axis_samples": [],
+        "center_of_mass": None,
+        "center_of_mass_inside": None,
+        "error": None,
+    }
+
+    try:
+        solids = list(shape.Solids)
+    except Exception:
+        solids = []
+    metrics["solid_count"] = len(solids)
+
+    extra_shells = 0
+    for index, solid in enumerate(solids):
+        try:
+            shell_count = len(solid.Shells)
+        except Exception:
+            shell_count = None
+        metrics["shells_per_solid"].append({"solid": index + 1, "shells": shell_count})
+        if isinstance(shell_count, int) and shell_count > 1:
+            extra_shells += shell_count - 1
+    metrics["extra_shells"] = extra_shells
+
+    try:
+        metrics["volume"] = float(shape.Volume)
+    except Exception:
+        metrics["volume"] = None
+    try:
+        metrics["area"] = float(shape.Area)
+    except Exception:
+        metrics["area"] = None
+
+    if not solids:
+        metrics["error"] = "shape has no solids"
+        return metrics
+
+    try:
+        bbox = shape.BoundBox
+        x_min, y_min, z_min = float(bbox.XMin), float(bbox.YMin), float(bbox.ZMin)
+        x_max, y_max, z_max = float(bbox.XMax), float(bbox.YMax), float(bbox.ZMax)
+        x_len, y_len, z_len = float(bbox.XLength), float(bbox.YLength), float(bbox.ZLength)
+    except Exception as exc:
+        metrics["error"] = f"bounding box unavailable: {exc}"
+        return metrics
+
+    metrics["bbox"] = _bbox_to_dict(bbox)
+    bbox_volume = x_len * y_len * z_len
+    metrics["bbox_volume"] = bbox_volume
+    if bbox_volume > 0 and metrics["volume"] is not None:
+        metrics["fill_ratio"] = metrics["volume"] / bbox_volume
+
+    def _inside(vec) -> bool:
+        for solid in solids:
+            try:
+                if solid.isInside(vec, tolerance, False):
+                    return True
+            except Exception:
+                continue
+        return False
+
+    steps = max(2, min(int(samples), 40))
+    dx = x_len / steps
+    dy = y_len / steps
+    dz = z_len / steps
+
+    inside_count = 0
+    total = 0
+    for i in range(steps):
+        cx = x_min + (i + 0.5) * dx
+        for j in range(steps):
+            cy = y_min + (j + 0.5) * dy
+            for k in range(steps):
+                cz = z_min + (k + 0.5) * dz
+                total += 1
+                if _inside(FreeCAD.Vector(cx, cy, cz)):
+                    inside_count += 1
+
+    metrics["grid_points"] = total
+    metrics["inside_points"] = inside_count
+    if total:
+        fraction = inside_count / total
+        metrics["inside_fraction"] = fraction
+        grid_volume = fraction * bbox_volume
+        metrics["grid_volume_estimate"] = grid_volume
+        occ_volume = metrics["volume"]
+        if occ_volume is not None:
+            denom = max(abs(occ_volume), abs(grid_volume), 1e-9)
+            metrics["volume_discrepancy"] = abs(occ_volume - grid_volume) / denom
+
+    axis_centers = {
+        "x": (None, y_min + y_len / 2.0, z_min + z_len / 2.0),
+        "y": (x_min + x_len / 2.0, None, z_min + z_len / 2.0),
+        "z": (x_min + x_len / 2.0, y_min + y_len / 2.0, None),
+    }
+    axis_ranges = {"x": (x_min, x_max), "y": (y_min, y_max), "z": (z_min, z_max)}
+    axis_steps = max(3, min(steps, 25))
+    for axis, center in axis_centers.items():
+        lo, hi = axis_ranges[axis]
+        span = hi - lo
+        axis_inside = 0
+        for i in range(axis_steps):
+            t = lo + (i + 0.5) * (span / axis_steps)
+            if axis == "x":
+                point = FreeCAD.Vector(t, center[1], center[2])
+            elif axis == "y":
+                point = FreeCAD.Vector(center[0], t, center[2])
+            else:
+                point = FreeCAD.Vector(center[0], center[1], t)
+            if _inside(point):
+                axis_inside += 1
+        metrics["axis_samples"].append({
+            "axis": axis,
+            "samples": axis_steps,
+            "inside": axis_inside,
+            "inside_fraction": axis_inside / axis_steps if axis_steps else None,
+        })
+
+    try:
+        com = shape.CenterOfMass
+        metrics["center_of_mass"] = _vec_to_dict(com)
+        metrics["center_of_mass_inside"] = _inside(FreeCAD.Vector(com.x, com.y, com.z))
+    except Exception:
+        metrics["center_of_mass"] = None
+        metrics["center_of_mass_inside"] = None
+
+    return metrics
+
+
 def _link_targets(value) -> list:
     targets = []
     if isinstance(value, FreeCAD.DocumentObject):
@@ -3228,6 +3371,103 @@ class FreeCADRPC:
             return {"success": True, **res}
         return {"success": False, "error": str(res)}
 
+    def verify_solid(
+        self,
+        doc_name: str,
+        target: str,
+        samples: int = 8,
+        tolerance: float = 1e-7,
+        expected_solids: int = 1,
+        min_fill_ratio: float = 0.0,
+        max_volume_discrepancy: float = 0.25,
+    ) -> dict[str, Any]:
+        def task():
+            try:
+                doc = FreeCAD.getDocument(doc_name)
+                if not doc:
+                    return f"Document '{doc_name}' not found"
+                ref, sub = _resolve_target(doc, target)
+                if ref is None:
+                    return f"Object '{target}' not found in '{doc_name}'"
+                shape = _resolve_subshape(ref, sub)
+                if shape is None:
+                    return f"Object '{ref.Name}' has no Shape"
+
+                metrics = _solid_interior_metrics(shape, samples, tolerance)
+
+                failures: list[str] = []
+                warnings: list[str] = []
+
+                solid_count = metrics["solid_count"]
+                if solid_count == 0:
+                    failures.append("shape contains no solids; it is a surface, wire, or empty shape")
+                elif expected_solids and solid_count != int(expected_solids):
+                    warnings.append(
+                        f"expected {int(expected_solids)} solid(s) but found {solid_count}"
+                    )
+
+                volume = metrics["volume"]
+                if volume is None:
+                    failures.append("volume could not be computed")
+                elif volume <= tolerance:
+                    failures.append(f"volume {volume:.6f} is zero or negative")
+
+                inside_fraction = metrics["inside_fraction"]
+                if metrics["grid_points"] and inside_fraction is not None and inside_fraction <= 0.0:
+                    failures.append(
+                        "no interior sample point fell inside the shape; geometry is hollow or degenerate"
+                    )
+
+                fill_ratio = metrics["fill_ratio"]
+                if fill_ratio is not None and min_fill_ratio > 0.0 and fill_ratio < min_fill_ratio:
+                    warnings.append(
+                        f"fill ratio {fill_ratio:.4f} is below the requested minimum {min_fill_ratio:.4f}"
+                    )
+
+                discrepancy = metrics["volume_discrepancy"]
+                if discrepancy is not None and discrepancy > max_volume_discrepancy:
+                    warnings.append(
+                        f"reported volume and interior-sampled volume disagree by {discrepancy * 100:.1f}% "
+                        f"(threshold {max_volume_discrepancy * 100:.1f}%); the shell may not match the "
+                        f"reported solid"
+                    )
+
+                if metrics["extra_shells"] > 0:
+                    warnings.append(
+                        f"{metrics['extra_shells']} extra shell(s) detected across solids; the result may "
+                        f"contain internal voids"
+                    )
+
+                com_inside = metrics["center_of_mass_inside"]
+                if solid_count == 1 and com_inside is False:
+                    warnings.append(
+                        "center of mass lies outside the solid; the body may be hollow, non-convex, or split"
+                    )
+
+                for axis_sample in metrics["axis_samples"]:
+                    if axis_sample["samples"] and axis_sample["inside"] == 0:
+                        warnings.append(
+                            f"no interior point found along the {axis_sample['axis']}-axis centerline"
+                        )
+
+                passed = len(failures) == 0
+                return {
+                    "object": ref.Name,
+                    "subelement": sub or "",
+                    "passed": passed,
+                    "failures": failures,
+                    "warnings": warnings,
+                    "metrics": metrics,
+                }
+            except Exception as e:
+                return f"verify_solid error: {e}"
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return {"success": True, **res}
+        return {"success": False, "error": str(res)}
+
     def check_interferences(
         self,
         doc_name: str,
@@ -3841,6 +4081,7 @@ class FreeCADRPC:
         result_name: str | None = None,
         delete_operands: bool = False,
         recompute: bool = True,
+        verify_growth: bool = True,
     ) -> dict[str, Any]:
         if not isinstance(operands, list) or len(operands) < 2:
             return {"success": False, "error": "'operands' must be a list of at least 2 object names"}
@@ -3867,6 +4108,21 @@ class FreeCADRPC:
                 base_shape = refs[0].Shape.copy()
                 others = [r.Shape.copy() for r in refs[1:]]
 
+                def _volume_of(shape) -> float | None:
+                    try:
+                        return float(shape.Volume)
+                    except Exception:
+                        return None
+
+                operand_volumes = []
+                for r, shape in zip(refs, [base_shape, *others]):
+                    operand_volumes.append({"operand": r.Name, "volume": _volume_of(shape)})
+                known_volumes = [
+                    entry["volume"] for entry in operand_volumes if entry["volume"] is not None
+                ]
+                max_operand_volume = max(known_volumes) if known_volumes else None
+                sum_operand_volume = sum(known_volumes) if known_volumes else None
+
                 if op_norm in ("union", "fuse"):
                     out = base_shape.fuse(others)
                 elif op_norm in ("cut", "difference"):
@@ -3878,6 +4134,61 @@ class FreeCADRPC:
                     for s in others:
                         out = out.common(s)
                 out = out.removeSplitter()
+
+                result_volume = _volume_of(out)
+                tolerance = 1e-6
+                verification: dict[str, Any] = {
+                    "operation": op_norm,
+                    "checked": bool(verify_growth),
+                    "result_volume": result_volume,
+                    "operand_volumes": operand_volumes,
+                    "max_operand_volume": max_operand_volume,
+                    "sum_operand_volume": sum_operand_volume,
+                    "passed": None,
+                    "violations": [],
+                }
+
+                if verify_growth and result_volume is not None:
+                    violations: list[str] = []
+                    if op_norm in ("union", "fuse"):
+                        if max_operand_volume is not None and result_volume < max_operand_volume - tolerance:
+                            violations.append(
+                                f"union result volume {result_volume:.6f} is smaller than largest "
+                                f"operand volume {max_operand_volume:.6f}; an operand was dropped or the "
+                                f"result is hollow"
+                            )
+                        if sum_operand_volume is not None and result_volume > sum_operand_volume + tolerance:
+                            violations.append(
+                                f"union result volume {result_volume:.6f} exceeds the sum of operand "
+                                f"volumes {sum_operand_volume:.6f}; geometry was added unexpectedly"
+                            )
+                    elif op_norm in ("intersect", "common"):
+                        if max_operand_volume is not None and result_volume > max_operand_volume + tolerance:
+                            violations.append(
+                                f"intersection result volume {result_volume:.6f} exceeds the largest "
+                                f"operand volume {max_operand_volume:.6f}"
+                            )
+                    else:
+                        base_volume = operand_volumes[0]["volume"] if operand_volumes else None
+                        if base_volume is not None and result_volume > base_volume + tolerance:
+                            violations.append(
+                                f"cut result volume {result_volume:.6f} exceeds the base operand "
+                                f"volume {base_volume:.6f}"
+                            )
+                    if result_volume <= tolerance:
+                        violations.append(
+                            f"result volume {result_volume:.6f} collapsed to zero; the boolean produced "
+                            f"empty or degenerate geometry"
+                        )
+                    verification["violations"] = violations
+                    verification["passed"] = len(violations) == 0
+                    if violations:
+                        return {
+                            "verification_failed": True,
+                            "operation": op_norm,
+                            "verification": verification,
+                            "error": "; ".join(violations),
+                        }
 
                 final_name = result_name or f"{op_norm.title()}_{refs[0].Name}"
                 feature = doc.addObject("Part::Feature", final_name)
@@ -3900,6 +4211,7 @@ class FreeCADRPC:
                     "result": feature.Name,
                     "operand_count": len(refs),
                     "deleted_operands": deleted,
+                    "verification": verification,
                 }
             except Exception as e:
                 return f"boolean_op error: {e}"
@@ -3907,6 +4219,8 @@ class FreeCADRPC:
         rpc_request_queue.put(task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
         if isinstance(res, dict):
+            if res.get("verification_failed"):
+                return {"success": False, **res}
             return {"success": True, **res}
         return {"success": False, "error": str(res)}
 
