@@ -31,7 +31,6 @@ export default async function DashboardLayout({
     workosId: dbUser.workosId,
     email: dbUser.email,
     stripeCustomerId: dbUser.stripeCustomerId,
-    subscriptionId: dbUser.subscriptionId,
   });
 
   return (
