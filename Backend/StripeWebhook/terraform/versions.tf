@@ -5,7 +5,7 @@ terraform {
     organization = "parashell"
 
     workspaces {
-      name = "stripe-webhook-prod"
+      name = "StripeWebhook"
     }
   }
 
