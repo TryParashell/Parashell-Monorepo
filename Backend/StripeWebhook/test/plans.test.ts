@@ -16,6 +16,10 @@ const config: WebhookConfig = {
   databaseUrl: "postgres://localhost/test",
   overagePriceId: "price_overage",
   signatureToleranceSeconds: 300,
+  gcpProjectId: "test-project",
+  firestoreDatabaseId: "(default)",
+  idempotencyCollection: "stripe_webhook_events",
+  idempotencyTtlSeconds: 30 * 24 * 60 * 60,
   plans: [
     { slug: "free", name: "Hobby", includedCredits: 5, stripePriceId: "price_free" },
     { slug: "pro", name: "Pro", includedCredits: 20, stripePriceId: "price_pro" },
