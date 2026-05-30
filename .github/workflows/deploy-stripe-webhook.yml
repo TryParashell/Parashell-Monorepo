@@ -62,18 +62,18 @@ jobs:
           set -euo pipefail
           if ! gcloud artifacts repositories describe "$REPOSITORY" \
             --location="$GCP_REGION" \
-            --project="${{ vars.GCP_PROJECT_ID }}" >/dev/null 2>&1; then
+            --project="$GOOGLE_CLOUD_PROJECT" >/dev/null 2>&1; then
             gcloud artifacts repositories create "$REPOSITORY" \
               --repository-format=docker \
               --location="$GCP_REGION" \
-              --project="${{ vars.GCP_PROJECT_ID }}" \
+              --project="$GOOGLE_CLOUD_PROJECT" \
               --description="Container images for the Parashell Stripe webhook."
           fi
 
       - name: Build and push image
         run: |
           set -euo pipefail
-          image="${GCP_REGION}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${REPOSITORY}/${IMAGE_NAME}"
+          image="${GCP_REGION}-docker.pkg.dev/${GOOGLE_CLOUD_PROJECT}/${REPOSITORY}/${IMAGE_NAME}"
           docker build -t "${image}:${IMAGE_TAG}" -t "${image}:${GITHUB_SHA}" "$APP_DIR"
           docker push "${image}:${IMAGE_TAG}"
           docker push "${image}:${GITHUB_SHA}"
@@ -84,8 +84,8 @@ jobs:
         with:
           hostname: app.terraform.io
           token: ${{ secrets.STRIPEWEBHOOK_TF_API_TOKEN }}
-          organization: ${{ vars.TF_CLOUD_ORGANIZATION }}
-          workspace: ${{ vars.TF_WORKSPACE }}
+          organization: ${{ vars.STRIPEWEBHOOK_TF_CLOUD_ORGANIZATION }}
+          workspace: ${{ vars.STRIPEWEBHOOK_TF_WORKSPACE }}
           directory: ${{ env.TF_DIR }}
 
       - name: Create run
@@ -94,8 +94,8 @@ jobs:
         with:
           hostname: app.terraform.io
           token: ${{ secrets.STRIPEWEBHOOK_TF_API_TOKEN }}
-          organization: ${{ vars.TF_CLOUD_ORGANIZATION }}
-          workspace: ${{ vars.TF_WORKSPACE }}
+          organization: ${{ vars.STRIPEWEBHOOK_TF_CLOUD_ORGANIZATION }}
+          workspace: ${{ vars.STRIPEWEBHOOK_TF_WORKSPACE }}
           configuration_version: ${{ steps.upload.outputs.configuration_version_id }}
           message: ${{ env.RUN_MESSAGE }}
           plan_only: false
