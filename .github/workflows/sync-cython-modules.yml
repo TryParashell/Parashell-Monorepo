@@ -43,7 +43,7 @@ jobs:
         with:
           repository: ${{ env.TARGET_REPO }}
           ref: ${{ env.TARGET_BRANCH }}
-          token: ${{ secrets.PARASHELL_SYNC_TOKEN }}
+          token: ${{ secrets.CYTHON_SYNC_TOKEN }}
           path: target
           fetch-depth: 0
 
