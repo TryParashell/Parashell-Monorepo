@@ -137,19 +137,31 @@ jobs:
       - name: Strip non-distributable files from Cython output
         shell: bash
         run: |
-          strip_filter=(-type f
-            ! -name '*.so'
-            ! -name '*.pyd'
-            ! -name 'Init.py'
-            ! -name 'InitGui.py')
-          disallowed=$(find Parashell-Modules/Cython "${strip_filter[@]}")
-          if [ -n "$disallowed" ]; then
-            echo "Stripping files that are not compiled (.so/.pyd) or Init.py/InitGui.py:"
-            echo "$disallowed"
-            find Parashell-Modules/Cython "${strip_filter[@]}" -delete
-          else
-            echo "No disallowed files found in Cython distribution."
-          fi
+          set -euo pipefail
+          modules=$(jq -r 'keys[]' .github/cython-modules.json)
+          for module in $modules; do
+            module_dir="Parashell-Modules/Cython/${module}"
+            if [ ! -d "$module_dir" ]; then
+              continue
+            fi
+            find_args=(-type f
+              ! -name '*.so'
+              ! -name '*.pyd'
+              ! -name 'Init.py'
+              ! -name 'InitGui.py')
+            while IFS= read -r allowed; do
+              [ -n "$allowed" ] || continue
+              find_args+=(! -name "$allowed")
+            done < <(jq -r --arg m "$module" '.[$m].skip_compile // [] | .[]' .github/cython-modules.json)
+            disallowed=$(find "$module_dir" "${find_args[@]}")
+            if [ -n "$disallowed" ]; then
+              echo "Stripping non-distributable files from ${module}:"
+              echo "$disallowed"
+              find "$module_dir" "${find_args[@]}" -delete
+            else
+              echo "No disallowed files found in ${module}."
+            fi
+          done
           find Parashell-Modules/Cython -mindepth 2 -type d -empty -delete
 
       - name: Commit and push compiled output
