@@ -10,7 +10,11 @@ const ENV_KEYS = [
   "STRIPE_WEBHOOK_SECRET",
   "DATABASE_URL",
   "GCP_PROJECT_ID",
+  "STRIPE_FREE_PRICE_ID",
   "STRIPE_PRO_PRICE_ID",
+  "STRIPE_POWER_PRICE_ID",
+  "STRIPE_ULTRA_PRICE_ID",
+  "STRIPE_OVERAGE_PRICE_ID",
 ] as const;
 
 let snapshot: Record<string, string | undefined> = {};
@@ -24,7 +28,11 @@ beforeEach(() => {
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_123";
   process.env.DATABASE_URL = "postgres://localhost/test";
   process.env.GCP_PROJECT_ID = "test-project";
+  process.env.STRIPE_FREE_PRICE_ID = "price_free";
   process.env.STRIPE_PRO_PRICE_ID = "price_pro";
+  process.env.STRIPE_POWER_PRICE_ID = "price_power";
+  process.env.STRIPE_ULTRA_PRICE_ID = "price_ultra";
+  process.env.STRIPE_OVERAGE_PRICE_ID = "price_overage";
   resetConfigCache();
   resetStripeCache();
 });
