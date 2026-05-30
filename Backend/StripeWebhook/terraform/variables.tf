@@ -12,7 +12,7 @@ variable "gcp_region" {
 variable "service_name" {
   type        = string
   description = "Name of the Cloud Run service."
-  default     = "stripe-webhook"
+  default     = "stripewebhook"
 }
 
 variable "container_image" {
@@ -58,12 +58,6 @@ variable "signature_tolerance_seconds" {
     condition     = var.signature_tolerance_seconds > 0 && var.signature_tolerance_seconds <= 3600
     error_message = "signature_tolerance_seconds must be between 1 and 3600."
   }
-}
-
-variable "database_url" {
-  type        = string
-  description = "Postgres connection string for the users lookup. Loaded from Terraform (not Doppler) and stored in Secret Manager."
-  sensitive   = true
 }
 
 variable "min_instances" {
