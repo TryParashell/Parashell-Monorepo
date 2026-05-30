@@ -1,19 +1,10 @@
-data "doppler_secrets" "stripe" {
-  project = var.doppler_project
-  config  = var.doppler_config
-}
-
 locals {
-  stripe_secret_key     = data.doppler_secrets.stripe.map["STRIPE_SECRET_KEY"]
-  stripe_webhook_secret = data.doppler_secrets.stripe.map["STRIPE_WEBHOOK_SECRET"]
-  database_url          = data.doppler_secrets.stripe.map["DATABASE_URL"]
-
   stripe_price_env = {
-    STRIPE_FREE_PRICE_ID    = lookup(data.doppler_secrets.stripe.map, "STRIPE_FREE_PRICE_ID", "")
-    STRIPE_PRO_PRICE_ID     = lookup(data.doppler_secrets.stripe.map, "STRIPE_PRO_PRICE_ID", "")
-    STRIPE_POWER_PRICE_ID   = lookup(data.doppler_secrets.stripe.map, "STRIPE_POWER_PRICE_ID", "")
-    STRIPE_ULTRA_PRICE_ID   = lookup(data.doppler_secrets.stripe.map, "STRIPE_ULTRA_PRICE_ID", "")
-    STRIPE_OVERAGE_PRICE_ID = lookup(data.doppler_secrets.stripe.map, "STRIPE_OVERAGE_PRICE_ID", "")
+    STRIPE_FREE_PRICE_ID    = var.stripe_free_price_id
+    STRIPE_PRO_PRICE_ID     = var.stripe_pro_price_id
+    STRIPE_POWER_PRICE_ID   = var.stripe_power_price_id
+    STRIPE_ULTRA_PRICE_ID   = var.stripe_ultra_price_id
+    STRIPE_OVERAGE_PRICE_ID = var.stripe_overage_price_id
   }
 
   plain_env = merge(local.stripe_price_env, {
@@ -90,7 +81,7 @@ resource "google_secret_manager_secret" "stripe_secret_key" {
 
 resource "google_secret_manager_secret_version" "stripe_secret_key" {
   secret      = google_secret_manager_secret.stripe_secret_key.id
-  secret_data = local.stripe_secret_key
+  secret_data = var.stripe_secret_key
 }
 
 resource "google_secret_manager_secret" "stripe_webhook_secret" {
@@ -106,7 +97,7 @@ resource "google_secret_manager_secret" "stripe_webhook_secret" {
 
 resource "google_secret_manager_secret_version" "stripe_webhook_secret" {
   secret      = google_secret_manager_secret.stripe_webhook_secret.id
-  secret_data = local.stripe_webhook_secret
+  secret_data = var.stripe_webhook_secret
 }
 
 resource "google_secret_manager_secret" "database_url" {
@@ -122,7 +113,7 @@ resource "google_secret_manager_secret" "database_url" {
 
 resource "google_secret_manager_secret_version" "database_url" {
   secret      = google_secret_manager_secret.database_url.id
-  secret_data = local.database_url
+  secret_data = var.database_url
 }
 
 resource "google_service_account" "webhook" {

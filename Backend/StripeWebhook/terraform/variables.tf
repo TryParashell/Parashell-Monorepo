@@ -72,22 +72,47 @@ variable "max_instances" {
   default     = 10
 }
 
-variable "doppler_project" {
+variable "stripe_secret_key" {
   type        = string
-  description = "Doppler project that holds the Stripe application secrets."
-  default     = "stripe-webhook"
-}
-
-variable "doppler_config" {
-  type        = string
-  description = "Doppler config (environment) to read secrets from, e.g. prd."
-  default     = "prd"
-}
-
-variable "doppler_token" {
-  type        = string
-  description = "Doppler service token used to read secrets. Provide via TF_VAR_doppler_token or an HCP Terraform sensitive variable."
+  description = "Stripe secret API key. Synced from Doppler as TF_VAR_stripe_secret_key."
   sensitive   = true
+}
+
+variable "stripe_webhook_secret" {
+  type        = string
+  description = "Stripe webhook signing secret. Synced from Doppler as TF_VAR_stripe_webhook_secret."
+  sensitive   = true
+}
+
+variable "database_url" {
+  type        = string
+  description = "Postgres connection string for the users lookup. Synced from Doppler as TF_VAR_database_url."
+  sensitive   = true
+}
+
+variable "stripe_free_price_id" {
+  type        = string
+  description = "Stripe price ID for the Hobby/free plan. Synced from Doppler as TF_VAR_stripe_free_price_id."
+}
+
+variable "stripe_pro_price_id" {
+  type        = string
+  description = "Stripe price ID for the Pro plan. Synced from Doppler as TF_VAR_stripe_pro_price_id."
+}
+
+variable "stripe_power_price_id" {
+  type        = string
+  description = "Stripe price ID for the Power plan. Synced from Doppler as TF_VAR_stripe_power_price_id."
+}
+
+variable "stripe_ultra_price_id" {
+  type        = string
+  description = "Stripe price ID for the Ultra plan. Synced from Doppler as TF_VAR_stripe_ultra_price_id."
+}
+
+variable "stripe_overage_price_id" {
+  type        = string
+  description = "Stripe price ID for metered overage. Synced from Doppler as TF_VAR_stripe_overage_price_id."
 }
 
 variable "webhook_hostname" {
