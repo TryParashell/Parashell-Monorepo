@@ -156,3 +156,9 @@ variable "doppler_config" {
   description = "Doppler config name injected by the Doppler HCP Terraform integration as workspace metadata."
   default     = ""
 }
+
+variable "doppler_environment" {
+  type        = string
+  description = "Doppler environment identifier injected by the Doppler HCP Terraform integration as workspace metadata."
+  default     = ""
+}
