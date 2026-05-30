@@ -2,7 +2,7 @@ terraform {
   required_version = ">= 1.7.0"
 
   cloud {
-    organization = "parashell"
+    organization = "org-BVPf2kNoZ6p8xJ7g"
 
     workspaces {
       name = "StripeWebhook"
