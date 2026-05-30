@@ -1,0 +1,8 @@
+gcp_project_id  = "parashell-prod"
+gcp_region      = "us-central1"
+container_image = "us-central1-docker.pkg.dev/parashell-prod/stripe-webhook/stripe-webhook:latest"
+
+firestore_location_id = "nam5"
+
+doppler_project = "stripe-webhook"
+doppler_config  = "prd"
