@@ -89,3 +89,20 @@ variable "doppler_token" {
   description = "Doppler service token used to read secrets. Provide via TF_VAR_doppler_token or an HCP Terraform sensitive variable."
   sensitive   = true
 }
+
+variable "webhook_hostname" {
+  type        = string
+  description = "Public hostname for the webhook, mapped to Cloud Run and proxied by Cloudflare."
+  default     = "webhook-one.parashell.cloud"
+}
+
+variable "cloudflare_zone_id" {
+  type        = string
+  description = "Cloudflare zone ID for the parashell.cloud domain."
+}
+
+variable "cloudflare_api_token" {
+  type        = string
+  description = "Cloudflare API token with DNS edit permission on the zone. Provide via TF_VAR_cloudflare_api_token or an HCP Terraform sensitive variable."
+  sensitive   = true
+}

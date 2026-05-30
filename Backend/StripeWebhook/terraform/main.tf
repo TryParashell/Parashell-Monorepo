@@ -159,11 +159,15 @@ resource "google_secret_manager_secret_iam_member" "database_url" {
 }
 
 resource "google_cloud_run_v2_service" "webhook" {
+  provider = google-beta
+
   project  = var.gcp_project_id
   name     = var.service_name
   location = var.gcp_region
 
-  ingress = "INGRESS_TRAFFIC_ALL"
+  launch_stage         = "BETA"
+  ingress              = "INGRESS_TRAFFIC_ALL"
+  default_uri_disabled = true
 
   template {
     service_account = google_service_account.webhook.email
@@ -264,3 +268,29 @@ resource "google_cloud_run_v2_service_iam_member" "public_invoker" {
   role     = "roles/run.invoker"
   member   = "allUsers"
 }
+
+resource "google_cloud_run_domain_mapping" "webhook" {
+  project  = var.gcp_project_id
+  location = var.gcp_region
+  name     = var.webhook_hostname
+
+  metadata {
+    namespace = var.gcp_project_id
+  }
+
+  spec {
+    route_name = google_cloud_run_v2_service.webhook.name
+  }
+}
+
+resource "cloudflare_dns_record" "webhook" {
+  zone_id = var.cloudflare_zone_id
+  name    = var.webhook_hostname
+  type    = "CNAME"
+  content = "ghs.googlehosted.com"
+  proxied = true
+  ttl     = 1
+
+  depends_on = [google_cloud_run_domain_mapping.webhook]
+}
+

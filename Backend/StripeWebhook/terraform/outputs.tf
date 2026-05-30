@@ -1,6 +1,6 @@
 output "webhook_url" {
   description = "Configure this URL as the Stripe webhook endpoint."
-  value       = google_cloud_run_v2_service.webhook.uri
+  value       = "https://${var.webhook_hostname}/"
 }
 
 output "service_account_email" {
