@@ -68,6 +68,13 @@ resource "google_artifact_registry_repository" "webhook" {
   depends_on = [google_project_service.required]
 }
 
+data "google_artifact_registry_docker_image" "webhook" {
+  project       = var.gcp_project_id
+  location      = google_artifact_registry_repository.webhook.location
+  repository_id = google_artifact_registry_repository.webhook.repository_id
+  image_name    = "${var.image_name}:${var.image_tag}"
+}
+
 resource "google_secret_manager_secret" "stripe_secret_key" {
   project   = var.gcp_project_id
   secret_id = "${var.service_name}-stripe-secret-key"
@@ -169,7 +176,7 @@ resource "google_cloud_run_v2_service" "webhook" {
     }
 
     containers {
-      image = var.container_image
+      image = data.google_artifact_registry_docker_image.webhook.self_link
 
       ports {
         container_port = 8080

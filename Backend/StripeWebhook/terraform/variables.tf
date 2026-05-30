@@ -15,9 +15,16 @@ variable "service_name" {
   default     = "stripewebhook"
 }
 
-variable "container_image" {
+variable "image_name" {
   type        = string
-  description = "Fully qualified container image, e.g. us-central1-docker.pkg.dev/PROJECT/REPO/stripe-webhook:TAG."
+  description = "Container image name (without registry/repo prefix or tag)."
+  default     = "stripewebhook"
+}
+
+variable "image_tag" {
+  type        = string
+  description = "Container image tag to deploy. Terraform resolves this tag to its current digest so re-pushing the same tag still rolls out a new revision."
+  default     = "latest"
 }
 
 variable "firestore_database_id" {
@@ -129,5 +136,11 @@ variable "cloudflare_zone_id" {
 variable "cloudflare_api_token" {
   type        = string
   description = "Cloudflare API token with DNS edit permission on the zone. Provide via TF_VAR_cloudflare_api_token or an HCP Terraform sensitive variable."
+  sensitive   = true
+}
+
+variable "google_credentials" {
+  type        = string
+  description = "GCP service account key JSON used by the Google providers during remote HCP runs. Synced from Doppler as TF_VAR_google_credentials."
   sensitive   = true
 }
