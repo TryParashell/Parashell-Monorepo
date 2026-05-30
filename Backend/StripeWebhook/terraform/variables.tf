@@ -174,3 +174,9 @@ variable "doppler_enclave_config" {
   description = "Legacy Doppler config alias injected by the Doppler HCP Terraform integration as workspace metadata."
   default     = ""
 }
+
+variable "container_image" {
+  type        = string
+  description = "Externally supplied container image reference. Unused by this configuration, which resolves the image digest from Artifact Registry; declared to accept the value injected into the workspace without warnings."
+  default     = ""
+}
