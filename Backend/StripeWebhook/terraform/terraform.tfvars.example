@@ -1,11 +1,17 @@
 gcp_project_id  = "parashell-prod"
 gcp_region      = "us-central1"
-container_image = "us-central1-docker.pkg.dev/parashell-prod/stripe-webhook/stripe-webhook:latest"
+container_image = "us-central1-docker.pkg.dev/parashell-prod/stripewebhook/stripewebhook:latest"
 
 firestore_location_id = "nam5"
 
-doppler_project = "stripe-webhook"
-doppler_config  = "prd"
-
 webhook_hostname   = "webhook-one.parashell.cloud"
 cloudflare_zone_id = "your-cloudflare-zone-id"
+
+stripe_secret_key       = "sk_live_xxx"
+stripe_webhook_secret   = "whsec_xxx"
+database_url            = "postgres://user:pass@host:5432/db"
+stripe_free_price_id    = "price_free"
+stripe_pro_price_id     = "price_pro"
+stripe_power_price_id   = "price_power"
+stripe_ultra_price_id   = "price_ultra"
+stripe_overage_price_id = "price_overage"
