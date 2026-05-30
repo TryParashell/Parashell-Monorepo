@@ -3402,7 +3402,6 @@ def list_documents(ctx: Context) -> list[TextContent]:
     return json_response(get_freecad_connection().list_documents())
 
 
-@mcp.prompt()
 def asset_creation_strategy() -> str:
     return ASSET_CREATION_STRATEGY
 
@@ -3427,6 +3426,8 @@ def main():
     state.rpc_host = args.host
     logger.info(f"Only text feedback: {state.only_text_feedback}")
     logger.info(f"Connecting to FreeCAD RPC server at: {state.rpc_host}")
+    import bridge_prompts
+    bridge_prompts.register()
     mcp.run()
 
 
