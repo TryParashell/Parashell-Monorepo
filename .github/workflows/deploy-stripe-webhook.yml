@@ -40,7 +40,7 @@ jobs:
         id: run
         with:
           hostname: app.terraform.io
-          token: ${{ secrets.TF_API_TOKEN }}
+          token: ${{ secrets.STRIPEWEBHOOK_TF_API_TOKEN }}
           organization: parashell
           workspace: stripe-webhook-prod
           message: ${{ env.RUN_MESSAGE }}
@@ -51,6 +51,6 @@ jobs:
         uses: hashicorp/tfc-workflows-github/actions/apply-run@v1.3.2
         with:
           hostname: app.terraform.io
-          token: ${{ secrets.TF_API_TOKEN }}
+          token: ${{ secrets.STRIPEWEBHOOK_TF_API_TOKEN }}
           run: ${{ steps.run.outputs.run_id }}
           comment: ${{ env.RUN_MESSAGE }}
