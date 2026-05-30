@@ -1,0 +1,122 @@
+name: Deploy Stripe Webhook
+
+on:
+  workflow_dispatch:
+    inputs:
+      gcp_region:
+        description: "Cloud Run / Artifact Registry region"
+        type: string
+        required: true
+        default: "us-central1"
+      service_name:
+        description: "Cloud Run service name (also the Artifact Registry repo id)"
+        type: string
+        required: true
+        default: "stripe-webhook"
+      image_tag:
+        description: "Container image tag (defaults to the commit SHA when blank)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-stripe-webhook
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build image and apply Terraform
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      TF_WORKING_DIR: Backend/StripeWebhook/terraform
+      APP_DIR: Backend/StripeWebhook
+      TF_VAR_gcp_project_id: ${{ vars.GCP_PROJECT_ID }}
+      TF_VAR_gcp_region: ${{ inputs.gcp_region }}
+      TF_VAR_service_name: ${{ inputs.service_name }}
+      TF_VAR_doppler_token: ${{ secrets.DOPPLER_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve image reference
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.image_tag }}"
+          if [ -z "$tag" ]; then
+            tag="${GITHUB_SHA::12}"
+          fi
+          image="${{ inputs.gcp_region }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ inputs.service_name }}/${{ inputs.service_name }}:${tag}"
+          echo "IMAGE_URI=${image}" >> "$GITHUB_ENV"
+          echo "TF_VAR_container_image=${image}" >> "$GITHUB_ENV"
+          echo "Resolved image: ${image}"
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${{ inputs.gcp_region }}-docker.pkg.dev" --quiet
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          cli_config_credentials_token: ${{ secrets.TF_API_TOKEN }}
+          terraform_wrapper: false
+
+      - name: Terraform Init
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform init -input=false
+
+      - name: Terraform Format Check
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Validate
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform validate
+
+      - name: Bootstrap registry and APIs
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          terraform apply -input=false -auto-approve \
+            -target=google_project_service.required \
+            -target=google_artifact_registry_repository.webhook
+
+      - name: Build container image
+        run: docker build -t "$IMAGE_URI" "$APP_DIR"
+
+      - name: Push container image
+        run: docker push "$IMAGE_URI"
+
+      - name: Terraform Apply
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform apply -input=false -auto-approve
+
+      - name: Publish webhook URL
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          set -euo pipefail
+          url="$(terraform output -raw webhook_url)"
+          echo "Cloud Run webhook URL: ${url}"
+          {
+            echo "### Stripe webhook deployed"
+            echo ""
+            echo "- Image: \`${IMAGE_URI}\`"
+            echo "- Webhook URL: ${url}"
+            echo ""
+            echo "Point the Stripe webhook endpoint at the URL above."
+          } >> "$GITHUB_STEP_SUMMARY"
