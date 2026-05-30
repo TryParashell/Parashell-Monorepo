@@ -1,0 +1,47 @@
+name: Deploy Stripe Webhook
+
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: "Run message shown in HCP Terraform"
+        type: string
+        required: false
+        default: "Triggered from GitHub Actions"
+      auto_apply:
+        description: "Auto-apply the run after a successful plan"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-stripe-webhook
+  cancel-in-progress: false
+
+jobs:
+  trigger:
+    name: Queue HCP Terraform run
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create run
+        uses: hashicorp/tfc-workflows-github/actions/create-run@v1.3.2
+        id: run
+        with:
+          hostname: app.terraform.io
+          token: ${{ secrets.TF_API_TOKEN }}
+          organization: parashell
+          workspace: stripe-webhook-prod
+          message: ${{ inputs.message }}
+          plan_only: false
+
+      - name: Apply run
+        if: ${{ inputs.auto_apply }}
+        uses: hashicorp/tfc-workflows-github/actions/apply-run@v1.3.2
+        with:
+          hostname: app.terraform.io
+          token: ${{ secrets.TF_API_TOKEN }}
+          run: ${{ steps.run.outputs.run_id }}
+          comment: ${{ inputs.message }}
