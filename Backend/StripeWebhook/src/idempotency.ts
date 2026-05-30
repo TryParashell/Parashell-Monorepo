@@ -1,30 +1,21 @@
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import {
-  DynamoDBDocumentClient,
-  PutCommand,
-  DeleteCommand,
-} from "@aws-sdk/lib-dynamodb";
-import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
+import { Firestore, Timestamp } from "@google-cloud/firestore";
 import { loadConfig } from "./config.js";
 
-let docClient: DynamoDBDocumentClient | null = null;
+let firestoreInstance: Firestore | null = null;
 
-function getDocClient(): DynamoDBDocumentClient {
-  if (docClient !== null) {
-    return docClient;
+function getFirestore(): Firestore {
+  if (firestoreInstance !== null) {
+    return firestoreInstance;
   }
 
-  const base = new DynamoDBClient({
-    maxAttempts: 3,
+  const config = loadConfig();
+  firestoreInstance = new Firestore({
+    projectId: config.gcpProjectId,
+    databaseId: config.firestoreDatabaseId,
+    ignoreUndefinedProperties: true,
   });
 
-  docClient = DynamoDBDocumentClient.from(base, {
-    marshallOptions: {
-      removeUndefinedValues: true,
-    },
-  });
-
-  return docClient;
+  return firestoreInstance;
 }
 
 export async function claimEvent(
@@ -32,43 +23,34 @@ export async function claimEvent(
   eventType: string
 ): Promise<boolean> {
   const config = loadConfig();
-  const client = getDocClient();
-  const nowSeconds = Math.floor(Date.now() / 1000);
+  const db = getFirestore();
+  const docRef = db.collection(config.idempotencyCollection).doc(eventId);
+  const nowMs = Date.now();
+  const expiresAt = Timestamp.fromMillis(
+    nowMs + config.idempotencyTtlSeconds * 1000
+  );
 
-  try {
-    await client.send(
-      new PutCommand({
-        TableName: config.idempotencyTableName,
-        Item: {
-          event_id: eventId,
-          event_type: eventType,
-          processed_at: nowSeconds,
-          expires_at: nowSeconds + config.idempotencyTtlSeconds,
-        },
-        ConditionExpression: "attribute_not_exists(event_id)",
-      })
-    );
-    return true;
-  } catch (err) {
-    if (err instanceof ConditionalCheckFailedException) {
+  return db.runTransaction(async (tx) => {
+    const existing = await tx.get(docRef);
+    if (existing.exists) {
       return false;
     }
-    throw err;
-  }
+    tx.create(docRef, {
+      event_id: eventId,
+      event_type: eventType,
+      processed_at: Timestamp.fromMillis(nowMs),
+      expires_at: expiresAt,
+    });
+    return true;
+  });
 }
 
 export async function releaseEvent(eventId: string): Promise<void> {
   const config = loadConfig();
-  const client = getDocClient();
-
-  await client.send(
-    new DeleteCommand({
-      TableName: config.idempotencyTableName,
-      Key: { event_id: eventId },
-    })
-  );
+  const db = getFirestore();
+  await db.collection(config.idempotencyCollection).doc(eventId).delete();
 }
 
 export function resetIdempotencyClient(): void {
-  docClient = null;
+  firestoreInstance = null;
 }
