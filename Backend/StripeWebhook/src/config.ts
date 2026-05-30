@@ -13,13 +13,17 @@ export interface WebhookConfig {
   databaseUrl: string;
   overagePriceId: string | null;
   signatureToleranceSeconds: number;
-  idempotencyTableName: string;
+  gcpProjectId: string;
+  firestoreDatabaseId: string;
+  idempotencyCollection: string;
   idempotencyTtlSeconds: number;
   plans: PlanDefinition[];
 }
 
 const DEFAULT_SIGNATURE_TOLERANCE_SECONDS = 300;
 const DEFAULT_IDEMPOTENCY_TTL_SECONDS = 30 * 24 * 60 * 60;
+const DEFAULT_FIRESTORE_DATABASE_ID = "(default)";
+const DEFAULT_IDEMPOTENCY_COLLECTION = "stripe_webhook_events";
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -65,6 +69,19 @@ function parseIdempotencyTtlSeconds(): number {
     );
   }
   return parsed;
+}
+
+function resolveGcpProjectId(): string {
+  const explicit =
+    optionalEnv("GCP_PROJECT_ID") ??
+    optionalEnv("GOOGLE_CLOUD_PROJECT") ??
+    optionalEnv("GCLOUD_PROJECT");
+  if (explicit === null) {
+    throw new Error(
+      "Missing required environment variable: GCP_PROJECT_ID (or GOOGLE_CLOUD_PROJECT)"
+    );
+  }
+  return explicit;
 }
 
 function buildPlans(): PlanDefinition[] {
@@ -116,7 +133,11 @@ export function loadConfig(): WebhookConfig {
     databaseUrl: requireEnv("DATABASE_URL"),
     overagePriceId: optionalEnv("STRIPE_OVERAGE_PRICE_ID"),
     signatureToleranceSeconds: parseToleranceSeconds(),
-    idempotencyTableName: requireEnv("IDEMPOTENCY_TABLE_NAME"),
+    gcpProjectId: resolveGcpProjectId(),
+    firestoreDatabaseId:
+      optionalEnv("FIRESTORE_DATABASE_ID") ?? DEFAULT_FIRESTORE_DATABASE_ID,
+    idempotencyCollection:
+      optionalEnv("IDEMPOTENCY_COLLECTION") ?? DEFAULT_IDEMPOTENCY_COLLECTION,
     idempotencyTtlSeconds: parseIdempotencyTtlSeconds(),
     plans: buildPlans(),
   };
