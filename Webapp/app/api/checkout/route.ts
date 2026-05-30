@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { getStripe } from "@/lib/stripe";
-import { getUserByWorkosId, setUserStripeCustomerId } from "@/lib/user";
+import { getUserByWorkosId } from "@/lib/user";
+import { ensureStripeCustomer } from "@/lib/stripe-provisioning";
 import { getSubscriptionState } from "@/lib/subscription";
 import { PLANS, STRIPE_OVERAGE_PRICE_ID } from "@/lib/plans";
 import { voidActiveGrants } from "@/lib/credits";
@@ -73,21 +74,14 @@ export async function GET(request: NextRequest) {
   }
 
   if (!stripeCustomerId) {
-    try {
-      const customer = await stripe.customers.create({
-        email: dbUser.email,
-        metadata: {
-          workos_id: dbUser.workosId,
-          user_id: dbUser.id,
-        },
-      });
-      stripeCustomerId = customer.id;
-      await setUserStripeCustomerId(dbUser.workosId, stripeCustomerId);
-    } catch (err) {
-      console.error(
-        `[checkout] Failed to create Stripe customer for user ${dbUser.id}:`,
-        err instanceof Error ? err.message : err
-      );
+    stripeCustomerId = await ensureStripeCustomer({
+      id: dbUser.id,
+      workosId: dbUser.workosId,
+      email: dbUser.email,
+      stripeCustomerId: null,
+    });
+
+    if (!stripeCustomerId) {
       return NextResponse.json(
         { error: "Failed to create billing account" },
         { status: 500 }

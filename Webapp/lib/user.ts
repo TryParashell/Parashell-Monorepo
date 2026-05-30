@@ -17,38 +17,6 @@ export async function getUserByWorkosId(workosId: string) {
   return result[0] ?? null;
 }
 
-export async function createUser(data: {
-  workosId: string;
-  email: string;
-  firstName: string | null;
-  lastName: string | null;
-  profilePictureUrl: string | null;
-}) {
-  if (!data.workosId || !data.email) {
-    throw new Error("workosId and email are required to create a user");
-  }
-
-  const db = await getDb();
-  const id = crypto.randomUUID();
-  const now = new Date();
-
-  const result = await db
-    .insert(users)
-    .values({
-      id,
-      workosId: data.workosId,
-      email: data.email,
-      firstName: data.firstName,
-      lastName: data.lastName,
-      profilePictureUrl: data.profilePictureUrl,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning();
-
-  return result[0];
-}
-
 export async function ensureUser(workosUser: {
   id: string;
   email: string;
@@ -61,31 +29,33 @@ export async function ensureUser(workosUser: {
   }
 
   const db = await getDb();
-  const existing = await getUserByWorkosId(workosUser.id);
+  const now = new Date();
 
-  if (existing) {
-    const updated = await db
-      .update(users)
-      .set({
+  const result = await db
+    .insert(users)
+    .values({
+      id: crypto.randomUUID(),
+      workosId: workosUser.id,
+      email: workosUser.email,
+      firstName: workosUser.firstName,
+      lastName: workosUser.lastName,
+      profilePictureUrl: workosUser.profilePictureUrl,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: users.workosId,
+      set: {
         email: workosUser.email,
         firstName: workosUser.firstName,
         lastName: workosUser.lastName,
         profilePictureUrl: workosUser.profilePictureUrl,
-        updatedAt: new Date(),
-      })
-      .where(eq(users.workosId, workosUser.id))
-      .returning();
+        updatedAt: now,
+      },
+    })
+    .returning();
 
-    return updated[0];
-  }
-
-  return createUser({
-    workosId: workosUser.id,
-    email: workosUser.email,
-    firstName: workosUser.firstName,
-    lastName: workosUser.lastName,
-    profilePictureUrl: workosUser.profilePictureUrl,
-  });
+  return result[0];
 }
 
 export async function saveOnboardingProfile(data: {
