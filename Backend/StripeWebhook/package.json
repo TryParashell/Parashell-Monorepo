@@ -2,29 +2,26 @@
   "name": "parashell-stripe-webhook",
   "version": "1.0.0",
   "private": true,
-  "description": "Stripe webhook receiver for Parashell billing.",
+  "description": "Stripe webhook receiver for Parashell billing (Cloud Run).",
   "license": "UNLICENSED",
-  "main": "dist/handler.js",
+  "main": "dist/server.js",
   "type": "commonjs",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "node esbuild.config.mjs",
-    "package": "node esbuild.config.mjs && node scripts/zip.mjs",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
     "test": "node --test --import tsx ./test/*.test.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.726.0",
-    "@aws-sdk/lib-dynamodb": "^3.726.0",
+    "@google-cloud/firestore": "^7.11.0",
     "postgres": "^3.4.9",
     "stripe": "^18.5.0"
   },
   "devDependencies": {
-    "@types/aws-lambda": "^8.10.152",
     "@types/node": "^20.19.39",
-    "esbuild": "^0.25.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.0"
   }
