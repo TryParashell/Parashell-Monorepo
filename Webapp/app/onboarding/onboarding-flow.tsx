@@ -37,6 +37,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import type { Country } from "@/lib/countries";
 import type { Plan } from "@/lib/plans";
+import type { ResumeState } from "@/lib/onboarding";
 import { HCAPTCHA_SITE_KEY } from "@/lib/hcaptcha";
 import { HcaptchaField } from "./hcaptcha-field";
 import {
@@ -58,6 +59,8 @@ type CountryItem = {
 };
 
 type Step = "profile" | "phone" | "verify" | "locked" | "plan";
+
+const STEP_ORDER: Step[] = ["profile", "phone", "verify", "locked", "plan"];
 
 const PROFILE_INITIAL_STATE: ProfileFormState = { ok: false, errors: {} };
 const PHONE_INITIAL_STATE: PhoneSendState = {
@@ -214,14 +217,18 @@ export function OnboardingFlow({
   email,
   initialFirstName,
   initialLastName,
+  initialCountry,
   countries,
   plans,
+  resume,
 }: {
   email: string;
   initialFirstName: string;
   initialLastName: string;
+  initialCountry: string;
   countries: Country[];
   plans: Plan[];
+  resume: ResumeState;
 }) {
   const countryItems = useMemo<CountryItem[]>(
     () =>
@@ -251,14 +258,21 @@ export function OnboardingFlow({
     PLAN_INITIAL_STATE
   );
 
-  const [selectedCountry, setSelectedCountry] = useState<CountryItem | null>(
-    null
+  const initialCountryItem = useMemo(
+    () => countryItems.find((c) => c.value === initialCountry) ?? null,
+    [countryItems, initialCountry]
   );
-  const [dialCountry, setDialCountry] = useState<CountryItem | null>(null);
+
+  const [selectedCountry, setSelectedCountry] = useState<CountryItem | null>(
+    initialCountryItem
+  );
+  const [dialCountry, setDialCountry] = useState<CountryItem | null>(
+    initialCountryItem
+  );
   const [code, setCode] = useState("");
   const [captchaToken, setCaptchaToken] = useState("");
 
-  const step: Step = useMemo(() => {
+  const clientStep: Step = useMemo(() => {
     if (verifyState.status === "verified") return "plan";
     if (phoneState.status === "locked" || verifyState.status === "locked") {
       return "locked";
@@ -268,9 +282,34 @@ export function OnboardingFlow({
     return "profile";
   }, [profileState.ok, phoneState.status, verifyState.status]);
 
+  const step: Step = useMemo(() => {
+    const clientIdx = STEP_ORDER.indexOf(clientStep);
+    const resumeIdx = STEP_ORDER.indexOf(resume.step);
+    const lockedReached =
+      clientStep === "locked" || resume.step === "locked";
+    if (lockedReached && clientStep !== "plan" && resume.step !== "plan") {
+      return "locked";
+    }
+    return STEP_ORDER[Math.max(clientIdx, resumeIdx)];
+  }, [clientStep, resume.step]);
+
+  const maskedNumber =
+    phoneState.maskedNumber ??
+    (resume.step === "verify" ? resume.maskedNumber : null);
+
+  const cooldownUntil =
+    phoneState.cooldownUntil ??
+    (resume.step === "verify" ? resume.cooldownUntil : null);
+
   const supportReference =
-    verifyState.supportReference ?? phoneState.supportReference;
-  const sendsRemaining = phoneState.sendsRemaining;
+    verifyState.supportReference ??
+    phoneState.supportReference ??
+    (resume.step === "locked" ? resume.supportReference : null);
+
+  const sendsRemaining =
+    phoneState.status === "idle" && resume.step === "verify"
+      ? resume.sendsRemaining
+      : phoneState.sendsRemaining;
 
   const orderedPlans = useMemo(
     () => plans.filter((p) => p.stripePriceId || p.slug === "free"),
@@ -465,7 +504,7 @@ export function OnboardingFlow({
                 <p className="text-center text-sm text-muted-foreground">
                   Enter the 6-digit code we sent to{" "}
                   <span className="font-medium text-foreground">
-                    {phoneState.maskedNumber}
+                    {maskedNumber}
                   </span>
                   .
                 </p>
@@ -506,7 +545,7 @@ export function OnboardingFlow({
             <CardContent className="pt-0 pb-4">
               <form action={phoneAction}>
                 <ResendButton
-                  cooldownUntil={phoneState.cooldownUntil}
+                  cooldownUntil={cooldownUntil}
                   sendsRemaining={sendsRemaining}
                 />
               </form>

@@ -17,16 +17,17 @@ import {
   logSupportTicket,
 } from "@/lib/user";
 import { isValidCountryCode } from "@/lib/countries";
-import { parsePhone } from "@/lib/phone";
+import { parsePhone, maskE164 } from "@/lib/phone";
 import { sendVerificationSms } from "@/lib/sms";
 import { verifyHcaptchaToken } from "@/lib/hcaptcha";
 import { getPlanBySlug } from "@/lib/plans";
-
-const CODE_TTL_MS = 10 * 60 * 1000;
-const MAX_VERIFY_ATTEMPTS = 5;
-const MAX_SENDS = 3;
-const RESEND_COOLDOWN_MS = 60 * 1000;
-const SUPPORT_CATEGORY = "phone_verification";
+import {
+  MAX_PHONE_SENDS as MAX_SENDS,
+  PHONE_RESEND_COOLDOWN_MS as RESEND_COOLDOWN_MS,
+  PHONE_CODE_TTL_MS as CODE_TTL_MS,
+  PHONE_MAX_VERIFY_ATTEMPTS as MAX_VERIFY_ATTEMPTS,
+  PHONE_SUPPORT_CATEGORY as SUPPORT_CATEGORY,
+} from "@/lib/onboarding";
 
 function hashCode(code: string): string {
   return createHash("sha256").update(code).digest("hex");
@@ -44,15 +45,6 @@ function codesMatch(input: string, storedHash: string): boolean {
     return false;
   }
   return timingSafeEqual(a, b);
-}
-
-function maskE164(e164: string): string {
-  if (e164.length <= 4) {
-    return e164;
-  }
-  const visible = e164.slice(-2);
-  const prefix = e164.slice(0, 3);
-  return `${prefix}${"\u2022".repeat(Math.max(e164.length - 5, 3))}${visible}`;
 }
 
 async function lockAndOpenTicket(

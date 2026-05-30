@@ -333,6 +333,29 @@ export async function logSupportTicket(data: {
   return afterConflict[0] ?? null;
 }
 
+export async function getOpenSupportTicket(
+  workosId: string,
+  category: string
+) {
+  if (!workosId || !category) {
+    return null;
+  }
+
+  const db = await getDb();
+  const result = await db
+    .select()
+    .from(supportTickets)
+    .where(
+      and(
+        eq(supportTickets.workosId, workosId),
+        eq(supportTickets.category, category)
+      )
+    )
+    .limit(1);
+
+  return result[0] ?? null;
+}
+
 export async function completeOnboarding(workosId: string) {
   if (!workosId) {
     throw new Error("workosId is required to complete onboarding");

@@ -55,3 +55,12 @@ export function parsePhone(
     hash: hashPhoneNumber(phone),
   };
 }
+
+export function maskE164(e164: string): string {
+  if (e164.length <= 4) {
+    return e164;
+  }
+  const visible = e164.slice(-2);
+  const prefix = e164.slice(0, 3);
+  return `${prefix}${"\u2022".repeat(Math.max(e164.length - 5, 3))}${visible}`;
+}
