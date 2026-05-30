@@ -12,6 +12,7 @@ export default authkitProxy({
     enabled: true,
     unauthenticatedPaths: [
       "/api/authenticator/token",
+      "/api/account",
     ],
   },
 });
