@@ -1,8 +1,4 @@
-import { Buffer } from "node:buffer";
-import type {
-  APIGatewayProxyEventV2,
-  APIGatewayProxyResultV2,
-} from "aws-lambda";
+import type { Buffer } from "node:buffer";
 import Stripe from "stripe";
 import { loadConfig } from "./config.js";
 import { getStripe } from "./stripe.js";
@@ -10,66 +6,34 @@ import { claimEvent, releaseEvent } from "./idempotency.js";
 import { HANDLED_EVENT_TYPES, processEvent } from "./processor.js";
 import { logger } from "./logger.js";
 
-const STRIPE_SIGNATURE_HEADER = "stripe-signature";
-
-function jsonResponse(
-  statusCode: number,
-  body: Record<string, unknown>
-): APIGatewayProxyResultV2 {
-  return {
-    statusCode,
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  };
+export interface WebhookResult {
+  statusCode: number;
+  body: Record<string, unknown>;
 }
 
-function getHeader(
-  headers: APIGatewayProxyEventV2["headers"],
-  name: string
-): string | null {
-  if (!headers) {
-    return null;
-  }
-  const target = name.toLowerCase();
-  for (const [key, value] of Object.entries(headers)) {
-    if (key.toLowerCase() === target && typeof value === "string") {
-      return value;
-    }
-  }
-  return null;
-}
-
-function getRawBody(event: APIGatewayProxyEventV2): Buffer | null {
-  if (typeof event.body !== "string") {
-    return null;
-  }
-  if (event.isBase64Encoded) {
-    return Buffer.from(event.body, "base64");
-  }
-  return Buffer.from(event.body, "utf8");
-}
-
-export async function handler(
-  event: APIGatewayProxyEventV2
-): Promise<APIGatewayProxyResultV2> {
+export async function handleWebhook(
+  rawBody: Buffer | null,
+  signature: string | null
+): Promise<WebhookResult> {
   let config;
   try {
     config = loadConfig();
   } catch (err) {
     logger.error("config_load_failed", { error: err as Error });
-    return jsonResponse(500, { error: "Server misconfigured" });
+    return { statusCode: 500, body: { error: "Server misconfigured" } };
   }
 
-  const signature = getHeader(event.headers, STRIPE_SIGNATURE_HEADER);
   if (signature === null) {
     logger.warn("missing_signature_header");
-    return jsonResponse(400, { error: "Missing stripe-signature header" });
+    return {
+      statusCode: 400,
+      body: { error: "Missing stripe-signature header" },
+    };
   }
 
-  const rawBody = getRawBody(event);
-  if (rawBody === null) {
+  if (rawBody === null || rawBody.length === 0) {
     logger.warn("missing_request_body");
-    return jsonResponse(400, { error: "Missing request body" });
+    return { statusCode: 400, body: { error: "Missing request body" } };
   }
 
   const stripe = getStripe();
@@ -83,11 +47,11 @@ export async function handler(
     );
   } catch (err) {
     logger.warn("signature_verification_failed", { error: err as Error });
-    return jsonResponse(400, { error: "Signature verification failed" });
+    return { statusCode: 400, body: { error: "Signature verification failed" } };
   }
 
   if (!HANDLED_EVENT_TYPES.has(stripeEvent.type)) {
-    return jsonResponse(200, { received: true, ignored: true });
+    return { statusCode: 200, body: { received: true, ignored: true } };
   }
 
   let claimed: boolean;
@@ -98,12 +62,12 @@ export async function handler(
       error: err as Error,
       eventId: stripeEvent.id,
     });
-    return jsonResponse(500, { error: "Failed to record event" });
+    return { statusCode: 500, body: { error: "Failed to record event" } };
   }
 
   if (!claimed) {
     logger.info("event_deduplicated", { eventId: stripeEvent.id });
-    return jsonResponse(200, { received: true, deduplicated: true });
+    return { statusCode: 200, body: { received: true, deduplicated: true } };
   }
 
   try {
@@ -122,12 +86,12 @@ export async function handler(
         eventId: stripeEvent.id,
       });
     }
-    return jsonResponse(500, { error: "Event processing failed" });
+    return { statusCode: 500, body: { error: "Event processing failed" } };
   }
 
   logger.info("event_processed", {
     eventId: stripeEvent.id,
     eventType: stripeEvent.type,
   });
-  return jsonResponse(200, { received: true });
+  return { statusCode: 200, body: { received: true } };
 }
