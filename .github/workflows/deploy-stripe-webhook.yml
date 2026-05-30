@@ -1,6 +1,12 @@
 name: Deploy Stripe Webhook
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "Backend/StripeWebhook/**"
+      - ".github/workflows/deploy-stripe-webhook.yml"
   workflow_dispatch:
     inputs:
       message:
@@ -25,6 +31,9 @@ jobs:
   trigger:
     name: Queue HCP Terraform run
     runs-on: ubuntu-latest
+    env:
+      RUN_MESSAGE: ${{ inputs.message || format('Push {0} by {1}', github.sha, github.actor) }}
+      AUTO_APPLY: ${{ github.event_name == 'workflow_dispatch' && inputs.auto_apply || true }}
     steps:
       - name: Create run
         uses: hashicorp/tfc-workflows-github/actions/create-run@v1.3.2
@@ -34,14 +43,14 @@ jobs:
           token: ${{ secrets.TF_API_TOKEN }}
           organization: parashell
           workspace: stripe-webhook-prod
-          message: ${{ inputs.message }}
+          message: ${{ env.RUN_MESSAGE }}
           plan_only: false
 
       - name: Apply run
-        if: ${{ inputs.auto_apply }}
+        if: ${{ env.AUTO_APPLY == 'true' }}
         uses: hashicorp/tfc-workflows-github/actions/apply-run@v1.3.2
         with:
           hostname: app.terraform.io
           token: ${{ secrets.TF_API_TOKEN }}
           run: ${{ steps.run.outputs.run_id }}
-          comment: ${{ inputs.message }}
+          comment: ${{ env.RUN_MESSAGE }}
