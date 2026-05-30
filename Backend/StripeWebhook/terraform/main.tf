@@ -6,6 +6,7 @@ data "doppler_secrets" "stripe" {
 locals {
   stripe_secret_key     = data.doppler_secrets.stripe.map["STRIPE_SECRET_KEY"]
   stripe_webhook_secret = data.doppler_secrets.stripe.map["STRIPE_WEBHOOK_SECRET"]
+  database_url          = data.doppler_secrets.stripe.map["DATABASE_URL"]
 
   stripe_price_env = {
     STRIPE_FREE_PRICE_ID    = lookup(data.doppler_secrets.stripe.map, "STRIPE_FREE_PRICE_ID", "")
@@ -121,7 +122,7 @@ resource "google_secret_manager_secret" "database_url" {
 
 resource "google_secret_manager_secret_version" "database_url" {
   secret      = google_secret_manager_secret.database_url.id
-  secret_data = var.database_url
+  secret_data = local.database_url
 }
 
 resource "google_service_account" "webhook" {
