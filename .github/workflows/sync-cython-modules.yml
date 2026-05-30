@@ -1,0 +1,105 @@
+name: Sync Cython Modules to Parashell
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: "Branch in TryParashell/Parashell to push to"
+        type: string
+        required: false
+        default: "main"
+      commit_message:
+        description: "Override commit message for the synced modules"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-cython-modules-to-parashell
+  cancel-in-progress: false
+
+env:
+  SOURCE_DIR: Parashell-Modules/Cython
+  TARGET_REPO: TryParashell/Parashell
+  TARGET_PATH: src/Mod
+
+jobs:
+  sync:
+    name: Sync Cython modules to TryParashell/Parashell
+    runs-on: ubuntu-latest
+    env:
+      TARGET_BRANCH: ${{ inputs.target_branch || 'main' }}
+    steps:
+      - name: Checkout source repository
+        uses: actions/checkout@v4
+        with:
+          path: source
+
+      - name: Checkout target repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TARGET_REPO }}
+          ref: ${{ env.TARGET_BRANCH }}
+          token: ${{ secrets.PARASHELL_SYNC_TOKEN }}
+          path: target
+          fetch-depth: 0
+
+      - name: Sync module folders into target
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_root="source/${SOURCE_DIR}"
+          target_root="target/${TARGET_PATH}"
+          if [ ! -d "$source_root" ]; then
+            echo "Source directory '$source_root' not found" >&2
+            exit 1
+          fi
+          mapfile -t modules < <(find "$source_root" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
+          if [ ${#modules[@]} -eq 0 ]; then
+            echo "No module folders found in '$source_root'" >&2
+            exit 1
+          fi
+          mkdir -p "$target_root"
+          for module in "${modules[@]}"; do
+            echo "Syncing module '$module' -> ${TARGET_PATH}/${module}"
+            rm -rf "${target_root:?}/${module}"
+            mkdir -p "${target_root}/${module}"
+            cp -a "${source_root}/${module}/." "${target_root}/${module}/"
+          done
+
+      - name: Commit and push to target repository
+        shell: bash
+        working-directory: target
+        env:
+          SOURCE_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+          INPUT_COMMIT_MESSAGE: ${{ inputs.commit_message }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${TARGET_PATH}"
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          short_sha=$(echo "$SOURCE_SHA" | cut -c1-7)
+          if [ -n "$INPUT_COMMIT_MESSAGE" ]; then
+            commit_message="$INPUT_COMMIT_MESSAGE"
+          else
+            commit_message="chore: sync Cython modules from ${SOURCE_REPO}@${short_sha}"
+          fi
+          git commit -m "$commit_message"
+          for attempt in 1 2 3; do
+            if git push origin "HEAD:${TARGET_BRANCH}"; then
+              exit 0
+            fi
+            echo "Push attempt $attempt failed, rebasing and retrying..."
+            git fetch origin "${TARGET_BRANCH}"
+            git rebase "origin/${TARGET_BRANCH}"
+          done
+          echo "Failed to push to ${TARGET_REPO} after 3 attempts" >&2
+          exit 1
