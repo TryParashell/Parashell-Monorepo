@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import { test, beforeEach, afterEach, mock } from "node:test";
-import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
-import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
-import { claimEvent, releaseEvent, resetIdempotencyClient } from "../src/idempotency.js";
+import { Firestore } from "@google-cloud/firestore";
+import {
+  claimEvent,
+  releaseEvent,
+  resetIdempotencyClient,
+} from "../src/idempotency.js";
 import { resetConfigCache } from "../src/config.js";
 
 const ENV_KEYS = [
   "STRIPE_SECRET_KEY",
   "STRIPE_WEBHOOK_SECRET",
   "DATABASE_URL",
-  "IDEMPOTENCY_TABLE_NAME",
+  "GCP_PROJECT_ID",
   "STRIPE_PRO_PRICE_ID",
 ] as const;
 
@@ -23,7 +26,7 @@ beforeEach(() => {
   process.env.STRIPE_SECRET_KEY = "sk_test_123";
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_123";
   process.env.DATABASE_URL = "postgres://localhost/test";
-  process.env.IDEMPOTENCY_TABLE_NAME = "test-idempotency";
+  process.env.GCP_PROJECT_ID = "test-project";
   process.env.STRIPE_PRO_PRICE_ID = "price_pro";
   resetConfigCache();
   resetIdempotencyClient();
@@ -43,60 +46,78 @@ afterEach(() => {
   resetIdempotencyClient();
 });
 
-test("claimEvent returns true on a fresh put", async () => {
-  const sendMock = mock.method(
-    DynamoDBDocumentClient.prototype,
-    "send",
-    async () => ({})
+interface CapturedCreate {
+  data: Record<string, unknown>;
+}
+
+function stubFirestore(options: {
+  existing: boolean;
+  captured?: CapturedCreate;
+}): void {
+  const docRef = { id: "doc" };
+
+  mock.method(Firestore.prototype, "collection", () => ({
+    doc: () => docRef,
+  }));
+
+  mock.method(
+    Firestore.prototype,
+    "runTransaction",
+    async (updateFn: (tx: unknown) => Promise<boolean>) => {
+      const tx = {
+        get: async () => ({ exists: options.existing }),
+        create: (_ref: unknown, data: Record<string, unknown>) => {
+          if (options.captured) {
+            options.captured.data = data;
+          }
+        },
+      };
+      return updateFn(tx);
+    }
   );
+}
+
+test("claimEvent returns true and writes ttl when event is fresh", async () => {
+  const captured: CapturedCreate = { data: {} };
+  stubFirestore({ existing: false, captured });
 
   const claimed = await claimEvent("evt_new", "invoice.paid");
   assert.equal(claimed, true);
-  assert.equal(sendMock.mock.callCount(), 1);
-
-  const command = sendMock.mock.calls[0]?.arguments[0] as {
-    input: { ConditionExpression?: string; Item?: Record<string, unknown> };
-  };
-  assert.equal(
-    command.input.ConditionExpression,
-    "attribute_not_exists(event_id)"
-  );
-  assert.equal(command.input.Item?.event_id, "evt_new");
-  assert.ok(typeof command.input.Item?.expires_at === "number");
+  assert.equal(captured.data.event_id, "evt_new");
+  assert.equal(captured.data.event_type, "invoice.paid");
+  assert.ok(captured.data.expires_at);
+  assert.ok(captured.data.processed_at);
 });
 
 test("claimEvent returns false when the event already exists", async () => {
-  mock.method(DynamoDBDocumentClient.prototype, "send", async () => {
-    throw new ConditionalCheckFailedException({
-      message: "exists",
-      $metadata: {},
-    });
-  });
+  stubFirestore({ existing: true });
 
   const claimed = await claimEvent("evt_dup", "invoice.paid");
   assert.equal(claimed, false);
 });
 
-test("claimEvent rethrows unexpected errors", async () => {
-  mock.method(DynamoDBDocumentClient.prototype, "send", async () => {
-    throw new Error("throttled");
+test("claimEvent rethrows unexpected transaction errors", async () => {
+  mock.method(Firestore.prototype, "collection", () => ({
+    doc: () => ({ id: "doc" }),
+  }));
+  mock.method(Firestore.prototype, "runTransaction", async () => {
+    throw new Error("unavailable");
   });
 
-  await assert.rejects(() => claimEvent("evt_err", "invoice.paid"), /throttled/);
+  await assert.rejects(
+    () => claimEvent("evt_err", "invoice.paid"),
+    /unavailable/
+  );
 });
 
-test("releaseEvent issues a delete for the event id", async () => {
-  const sendMock = mock.method(
-    DynamoDBDocumentClient.prototype,
-    "send",
-    async () => ({})
-  );
+test("releaseEvent deletes the document for the event id", async () => {
+  const deleteMock = mock.fn(async () => ({}));
+  const docMock = mock.fn(() => ({ delete: deleteMock }));
+  mock.method(Firestore.prototype, "collection", () => ({
+    doc: docMock,
+  }));
 
   await releaseEvent("evt_release");
-  assert.equal(sendMock.mock.callCount(), 1);
-
-  const command = sendMock.mock.calls[0]?.arguments[0] as {
-    input: { Key?: Record<string, unknown> };
-  };
-  assert.equal(command.input.Key?.event_id, "evt_release");
+  assert.equal(deleteMock.mock.callCount(), 1);
+  assert.equal(docMock.mock.calls[0]?.arguments[0], "evt_release");
 });
