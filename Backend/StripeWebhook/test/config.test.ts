@@ -6,7 +6,11 @@ const ENV_KEYS = [
   "STRIPE_SECRET_KEY",
   "STRIPE_WEBHOOK_SECRET",
   "DATABASE_URL",
-  "IDEMPOTENCY_TABLE_NAME",
+  "GCP_PROJECT_ID",
+  "GOOGLE_CLOUD_PROJECT",
+  "GCLOUD_PROJECT",
+  "FIRESTORE_DATABASE_ID",
+  "IDEMPOTENCY_COLLECTION",
   "IDEMPOTENCY_TTL_SECONDS",
   "STRIPE_OVERAGE_PRICE_ID",
   "STRIPE_FREE_PRICE_ID",
@@ -43,14 +47,14 @@ function setBaseEnv(): void {
   process.env.STRIPE_SECRET_KEY = "sk_test_123";
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_123";
   process.env.DATABASE_URL = "postgres://localhost/test";
-  process.env.IDEMPOTENCY_TABLE_NAME = "test-idempotency";
+  process.env.GCP_PROJECT_ID = "test-project";
   process.env.STRIPE_PRO_PRICE_ID = "price_pro";
 }
 
 test("loadConfig throws when STRIPE_SECRET_KEY missing", () => {
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_123";
   process.env.DATABASE_URL = "postgres://localhost/test";
-  process.env.IDEMPOTENCY_TABLE_NAME = "test-idempotency";
+  process.env.GCP_PROJECT_ID = "test-project";
   process.env.STRIPE_PRO_PRICE_ID = "price_pro";
   assert.throws(() => loadConfig(), /STRIPE_SECRET_KEY/);
 });
@@ -59,16 +63,26 @@ test("loadConfig throws when no plan price configured", () => {
   process.env.STRIPE_SECRET_KEY = "sk_test_123";
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_123";
   process.env.DATABASE_URL = "postgres://localhost/test";
-  process.env.IDEMPOTENCY_TABLE_NAME = "test-idempotency";
+  process.env.GCP_PROJECT_ID = "test-project";
   assert.throws(() => loadConfig(), /No plan price IDs configured/);
 });
 
-test("loadConfig throws when IDEMPOTENCY_TABLE_NAME missing", () => {
+test("loadConfig throws when GCP project id missing", () => {
   process.env.STRIPE_SECRET_KEY = "sk_test_123";
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_123";
   process.env.DATABASE_URL = "postgres://localhost/test";
   process.env.STRIPE_PRO_PRICE_ID = "price_pro";
-  assert.throws(() => loadConfig(), /IDEMPOTENCY_TABLE_NAME/);
+  assert.throws(() => loadConfig(), /GCP_PROJECT_ID/);
+});
+
+test("loadConfig accepts GOOGLE_CLOUD_PROJECT as project id fallback", () => {
+  process.env.STRIPE_SECRET_KEY = "sk_test_123";
+  process.env.STRIPE_WEBHOOK_SECRET = "whsec_123";
+  process.env.DATABASE_URL = "postgres://localhost/test";
+  process.env.GOOGLE_CLOUD_PROJECT = "fallback-project";
+  process.env.STRIPE_PRO_PRICE_ID = "price_pro";
+  const config = loadConfig();
+  assert.equal(config.gcpProjectId, "fallback-project");
 });
 
 test("loadConfig builds plans from configured price ids", () => {
@@ -92,11 +106,21 @@ test("loadConfig rejects too-short idempotency ttl", () => {
   assert.throws(() => loadConfig(), /IDEMPOTENCY_TTL_SECONDS/);
 });
 
-test("loadConfig defaults idempotency ttl to 30 days", () => {
+test("loadConfig defaults idempotency settings", () => {
   setBaseEnv();
   const config = loadConfig();
   assert.equal(config.idempotencyTtlSeconds, 30 * 24 * 60 * 60);
-  assert.equal(config.idempotencyTableName, "test-idempotency");
+  assert.equal(config.idempotencyCollection, "stripe_webhook_events");
+  assert.equal(config.firestoreDatabaseId, "(default)");
+});
+
+test("loadConfig honors custom firestore settings", () => {
+  setBaseEnv();
+  process.env.FIRESTORE_DATABASE_ID = "billing";
+  process.env.IDEMPOTENCY_COLLECTION = "events";
+  const config = loadConfig();
+  assert.equal(config.firestoreDatabaseId, "billing");
+  assert.equal(config.idempotencyCollection, "events");
 });
 
 test("loadConfig caches result", () => {
