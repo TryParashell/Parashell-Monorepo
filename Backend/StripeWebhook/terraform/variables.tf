@@ -162,3 +162,15 @@ variable "doppler_environment" {
   description = "Doppler environment identifier injected by the Doppler HCP Terraform integration as workspace metadata."
   default     = ""
 }
+
+variable "doppler_enclave_project" {
+  type        = string
+  description = "Legacy Doppler project alias injected by the Doppler HCP Terraform integration as workspace metadata."
+  default     = ""
+}
+
+variable "doppler_enclave_config" {
+  type        = string
+  description = "Legacy Doppler config alias injected by the Doppler HCP Terraform integration as workspace metadata."
+  default     = ""
+}
