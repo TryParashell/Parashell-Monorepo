@@ -144,3 +144,15 @@ variable "google_credentials" {
   description = "GCP service account key JSON used by the Google providers during remote HCP runs. Synced from Doppler as TF_VAR_google_credentials."
   sensitive   = true
 }
+
+variable "doppler_project" {
+  type        = string
+  description = "Doppler project name injected by the Doppler HCP Terraform integration as workspace metadata."
+  default     = ""
+}
+
+variable "doppler_config" {
+  type        = string
+  description = "Doppler config name injected by the Doppler HCP Terraform integration as workspace metadata."
+  default     = ""
+}
