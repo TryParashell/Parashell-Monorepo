@@ -58,6 +58,11 @@ resource "google_firestore_field" "idempotency_ttl" {
   ttl_config {}
 }
 
+import {
+  to = google_artifact_registry_repository.webhook
+  id = "projects/${var.gcp_project_id}/locations/${var.gcp_region}/repositories/${var.service_name}"
+}
+
 resource "google_artifact_registry_repository" "webhook" {
   project       = var.gcp_project_id
   location      = var.gcp_region
