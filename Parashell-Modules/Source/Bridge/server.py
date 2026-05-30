@@ -170,8 +170,8 @@ def start():
 
         cmd = [
             python,
-            "-m",
-            "bridge",
+            "-c",
+            "import bridge; bridge.main()",
             "--host",
             _rpc_host(),
         ]
