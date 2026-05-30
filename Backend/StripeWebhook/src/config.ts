@@ -11,7 +11,7 @@ export interface WebhookConfig {
   stripeSecretKey: string;
   stripeWebhookSecret: string;
   databaseUrl: string;
-  overagePriceId: string | null;
+  overagePriceId: string;
   signatureToleranceSeconds: number;
   gcpProjectId: string;
   firestoreDatabaseId: string;
@@ -99,22 +99,13 @@ function buildPlans(): PlanDefinition[] {
 
   const plans: PlanDefinition[] = [];
   for (const def of definitions) {
-    const stripePriceId = optionalEnv(def.priceEnv);
-    if (stripePriceId === null) {
-      continue;
-    }
+    const stripePriceId = requireEnv(def.priceEnv);
     plans.push({
       slug: def.slug,
       name: def.name,
       includedCredits: def.includedCredits,
       stripePriceId,
     });
-  }
-
-  if (plans.length === 0) {
-    throw new Error(
-      "No plan price IDs configured. Set at least one of STRIPE_FREE_PRICE_ID, STRIPE_PRO_PRICE_ID, STRIPE_POWER_PRICE_ID, STRIPE_ULTRA_PRICE_ID"
-    );
   }
 
   return plans;
@@ -131,7 +122,7 @@ export function loadConfig(): WebhookConfig {
     stripeSecretKey: requireEnv("STRIPE_SECRET_KEY"),
     stripeWebhookSecret: requireEnv("STRIPE_WEBHOOK_SECRET"),
     databaseUrl: requireEnv("DATABASE_URL"),
-    overagePriceId: optionalEnv("STRIPE_OVERAGE_PRICE_ID"),
+    overagePriceId: requireEnv("STRIPE_OVERAGE_PRICE_ID"),
     signatureToleranceSeconds: parseToleranceSeconds(),
     gcpProjectId: resolveGcpProjectId(),
     firestoreDatabaseId:
