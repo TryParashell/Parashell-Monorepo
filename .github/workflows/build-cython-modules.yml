@@ -158,7 +158,8 @@ jobs:
               ! -name '*.so'
               ! -name '*.pyd'
               ! -name 'Init.py'
-              ! -name 'InitGui.py')
+              ! -name 'InitGui.py'
+              ! -name 'CMakeLists.txt')
             while IFS= read -r allowed; do
               [ -n "$allowed" ] || continue
               find_args+=(! -name "$allowed")
