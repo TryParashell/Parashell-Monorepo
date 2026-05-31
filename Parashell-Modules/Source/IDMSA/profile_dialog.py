@@ -117,7 +117,9 @@ class ProfileDialog(QtWidgets.QDialog):
         self._plan_value = QtWidgets.QLabel("\u2014")
         self._credits_value = QtWidgets.QLabel("\u2014")
         stats.addWidget(self._make_stat_card("Plan", self._plan_value), 1)
-        stats.addWidget(self._make_stat_card("Credits remaining", self._credits_value), 1)
+        stats.addWidget(
+            self._make_stat_card("Credits remaining", self._credits_value), 1
+        )
         outer.addLayout(stats)
 
         self._status_label = QtWidgets.QLabel("")

@@ -69,7 +69,10 @@ def _parse_value(token):
     if token == "false":
         return False
     try:
-        if any(c in token for c in (".", "e", "E")) and token.lower() not in ("nan", "inf"):
+        if any(c in token for c in (".", "e", "E")) and token.lower() not in (
+            "nan",
+            "inf",
+        ):
             return float(token)
         return int(token)
     except ValueError:
@@ -185,7 +188,9 @@ def dumps(data):
         block_lines = [f"[{table_name}]"]
         for key, value in table_value.items():
             if isinstance(value, dict):
-                raise ValueError("Nested tables deeper than one level are not supported")
+                raise ValueError(
+                    "Nested tables deeper than one level are not supported"
+                )
             block_lines.append(f"{key} = {_format_value(value)}")
         chunks.append("\n".join(block_lines))
 

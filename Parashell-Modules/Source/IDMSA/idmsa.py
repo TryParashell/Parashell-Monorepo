@@ -118,7 +118,10 @@ def _build_ssl_context():
 
 
 def _http_json(url, method="GET", headers=None, data=None, timeout=30):
-    request_headers = {"Accept": "application/json", "User-Agent": "Parashell-IDMSA/1.0"}
+    request_headers = {
+        "Accept": "application/json",
+        "User-Agent": "Parashell-IDMSA/1.0",
+    }
     if headers:
         request_headers.update(headers)
 
@@ -169,12 +172,18 @@ def exchange_code_for_token(code, code_verifier, redirect_uri):
     )
 
     if status != 200:
-        description = parsed.get("error_description") or parsed.get("error") or "Token exchange failed"
+        description = (
+            parsed.get("error_description")
+            or parsed.get("error")
+            or "Token exchange failed"
+        )
         raise AccountError(description, status=status)
 
     access_token = parsed.get("access_token")
     if not access_token or not isinstance(access_token, str):
-        raise AccountError("Token endpoint did not return an access token", status=status)
+        raise AccountError(
+            "Token endpoint did not return an access token", status=status
+        )
 
     return access_token
 
@@ -194,7 +203,11 @@ def fetch_account(token):
         raise AccountError(description, status=status, expired=True)
 
     if status != 200:
-        description = parsed.get("error_description") or parsed.get("error") or "Failed to load account"
+        description = (
+            parsed.get("error_description")
+            or parsed.get("error")
+            or "Failed to load account"
+        )
         raise AccountError(description, status=status)
 
     if not isinstance(parsed, dict) or "user" not in parsed:

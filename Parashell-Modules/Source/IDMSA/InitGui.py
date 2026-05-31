@@ -21,7 +21,9 @@ def _boot_identity():
     except Exception as exc:
         import traceback
 
-        FreeCAD.Console.PrintError(f"Parashell IDMSA: Failed to import modules: {exc}\n")
+        FreeCAD.Console.PrintError(
+            f"Parashell IDMSA: Failed to import modules: {exc}\n"
+        )
         FreeCAD.Console.PrintError(traceback.format_exc() + "\n")
         return
 
