@@ -73,7 +73,9 @@ def audit_no_unwrapped_python(output_dir: Path, allowed: set[str]) -> None:
 
 def write_wrappers(module: str, output_dir: Path) -> None:
     (output_dir / "Init.py").write_text(wrapper_init_source(module), encoding="utf-8")
-    (output_dir / "InitGui.py").write_text(wrapper_initgui_source(module), encoding="utf-8")
+    (output_dir / "InitGui.py").write_text(
+        wrapper_initgui_source(module), encoding="utf-8"
+    )
 
 
 def assemble_module(
@@ -105,7 +107,9 @@ def assemble_module(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Assemble compiled Cython artifacts into a FreeCAD addon folder")
+    parser = argparse.ArgumentParser(
+        description="Assemble compiled Cython artifacts into a FreeCAD addon folder"
+    )
     parser.add_argument("--module", required=True)
     parser.add_argument("--source-dir", required=True)
     parser.add_argument("--binaries-dirs", nargs="+", required=True)
@@ -126,6 +130,7 @@ def main() -> None:
     skip = list(args.skip_compile)
     if args.skip_compile_json:
         import json
+
         parsed = json.loads(args.skip_compile_json)
         if not isinstance(parsed, list) or not all(isinstance(x, str) for x in parsed):
             raise SystemExit("--skip-compile-json must be a JSON array of strings")
