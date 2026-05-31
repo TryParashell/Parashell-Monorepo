@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -117,15 +119,24 @@ def compile_module(
         setup_path = work_dir / "setup_cython.py"
         setup_path.write_text(render_setup_script(extensions), encoding="utf-8")
 
+        env = os.environ.copy()
+        for flag in ("CFLAGS", "CXXFLAGS"):
+            env[flag] = re.sub(r'\s-g\b', '', env.get(flag, "")) + " -g0"
+
         subprocess.run(
             [sys.executable, setup_path.name, "build_ext", "--inplace"],
             cwd=str(work_dir),
             check=True,
+            env=env,
         )
 
         produced: list[Path] = []
         for compiled in work_dir.iterdir():
             if compiled.is_file() and compiled.suffix in (".so", ".pyd"):
+                if compiled.suffix == ".so":
+                    subprocess.run(["strip", "--strip-all", str(compiled)], check=False)
+                elif compiled.suffix == ".pyd":
+                    subprocess.run(["strip", str(compiled)], check=False)
                 shutil.copy2(compiled, output_dir / compiled.name)
                 produced.append(compiled)
 

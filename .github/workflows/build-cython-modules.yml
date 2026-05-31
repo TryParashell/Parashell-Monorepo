@@ -134,6 +134,16 @@ jobs:
               --skip-compile-json "$skip_json"
           done
 
+      - name: Strip debug symbols from compiled binaries
+        shell: bash
+        run: |
+          find Parashell-Modules/Cython -name '*.so' | while read -r f; do
+            strip --strip-all "$f" 2>/dev/null || true
+          done
+          find Parashell-Modules/Cython -name '*.pyd' | while read -r f; do
+            strip "$f" 2>/dev/null || true
+          done
+
       - name: Strip non-distributable files from Cython output
         shell: bash
         run: |
