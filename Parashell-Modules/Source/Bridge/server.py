@@ -137,6 +137,7 @@ def _register_shutdown_hooks():
 
     try:
         from PySide6.QtWidgets import QApplication
+
         app = QApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(stop)
@@ -148,7 +149,9 @@ def start():
     global _process
     with _lock:
         if _process is not None and _process.poll() is None:
-            FreeCAD.Console.PrintMessage("Parashell RPC: Bridge server already running.\n")
+            FreeCAD.Console.PrintMessage(
+                "Parashell RPC: Bridge server already running.\n"
+            )
             return True
 
         python = _find_python()
@@ -191,7 +194,9 @@ def start():
         try:
             _process = subprocess.Popen(cmd, **popen_kwargs)
         except Exception as exc:
-            FreeCAD.Console.PrintError(f"Parashell MCP: Failed to start MCP server: {exc}\n")
+            FreeCAD.Console.PrintError(
+                f"Parashell MCP: Failed to start MCP server: {exc}\n"
+            )
             return False
 
         _assign_to_job(_process)
