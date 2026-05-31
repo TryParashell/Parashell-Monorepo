@@ -148,7 +148,7 @@ def start():
     global _process
     with _lock:
         if _process is not None and _process.poll() is None:
-            FreeCAD.Console.PrintMessage("MCP bridge server already running.\n")
+            FreeCAD.Console.PrintMessage("Parashell RPC: Bridge server already running.\n")
             return True
 
         python = _find_python()

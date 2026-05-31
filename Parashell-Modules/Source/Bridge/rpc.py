@@ -1341,7 +1341,7 @@ class LocalOnlyXMLRPCServer(SimpleXMLRPCServer):
                 return True
         except ValueError:
             pass
-        FreeCAD.Console.PrintWarning(f"MCP RPC: Rejected connection from {client_ip}\n")
+        FreeCAD.Console.PrintWarning(f"Parashell RPC: Rejected connection from {client_ip}\n")
         return False
 
 
@@ -5323,7 +5323,7 @@ def start_rpc_server(port=9875):
     rpc_server_instance.register_instance(FreeCADRPC())
 
     def server_loop():
-        FreeCAD.Console.PrintMessage(f"MCP RPC Server started at localhost:{port}\n")
+        FreeCAD.Console.PrintMessage(f"Parashell MCP RPC Server started at localhost:{port}\n")
         rpc_server_instance.serve_forever()
 
     rpc_server_thread = threading.Thread(target=server_loop, daemon=True)
@@ -5340,5 +5340,5 @@ def stop_rpc_server():
         rpc_server_thread.join()
         rpc_server_instance = None
         rpc_server_thread = None
-        FreeCAD.Console.PrintMessage("MCP RPC Server stopped.\n")
+        FreeCAD.Console.PrintMessage("Parashell MCP RPC Server stopped.\n")
 
