@@ -6,6 +6,7 @@ try:
 except Exception:
     try:
         from PySide import QtCore, QtGui
+
         QtWidgets = QtGui
     except Exception:
         FreeCAD.Console.PrintError("Parashell MCP: Cannot import PySide6 or PySide\n")
@@ -50,7 +51,11 @@ def _init_mcp_bridge():
                 painter.setPen(QtCore.Qt.PenStyle.NoPen)
                 painter.drawEllipse(2, 2, size - 4, size - 4)
             else:
-                color = QtGui.QColor(80, 200, 80) if self._state == self.STATE_STARTING else QtGui.QColor(220, 180, 40)
+                color = (
+                    QtGui.QColor(80, 200, 80)
+                    if self._state == self.STATE_STARTING
+                    else QtGui.QColor(220, 180, 40)
+                )
                 pen = QtGui.QPen(color, 2.5)
                 pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
                 painter.setPen(pen)
@@ -102,6 +107,7 @@ def _init_mcp_bridge():
             pass
         try:
             import rpc
+
             rpc.set_qtcore(QtCore)
             if rpc.rpc_server_instance is not None:
                 if indicator:
@@ -111,7 +117,9 @@ def _init_mcp_bridge():
             if result:
                 if indicator:
                     indicator.set_running()
-                FreeCAD.Console.PrintMessage("Parashell MCP: RPC server running on localhost:9875 (retry succeeded)\n")
+                FreeCAD.Console.PrintMessage(
+                    "Parashell MCP: RPC server running on localhost:9875 (retry succeeded)\n"
+                )
                 QtCore.QTimer.singleShot(1500, boot_mcp_bridge)
                 return
         except Exception as e:
@@ -123,10 +131,13 @@ def _init_mcp_bridge():
     def boot_mcp_bridge():
         try:
             import server
+
             if not server.is_running():
                 server.start()
         except Exception as e:
-            FreeCAD.Console.PrintWarning(f"Parashell MCP: MCP bridge start failed: {e}\n")
+            FreeCAD.Console.PrintWarning(
+                f"Parashell MCP: MCP bridge start failed: {e}\n"
+            )
 
     def boot_rpc_server():
         nonlocal indicator
@@ -138,16 +149,20 @@ def _init_mcp_bridge():
             pass
         try:
             import rpc
+
             rpc.set_qtcore(QtCore)
             result = rpc.start_rpc_server()
             if result:
                 if indicator:
                     indicator.set_running()
-                FreeCAD.Console.PrintMessage("Parashell MCP: RPC server running on localhost:9875\n")
+                FreeCAD.Console.PrintMessage(
+                    "Parashell MCP: RPC server running on localhost:9875\n"
+                )
                 QtCore.QTimer.singleShot(1500, boot_mcp_bridge)
                 return
         except Exception as e:
             import traceback
+
             FreeCAD.Console.PrintWarning(f"Parashell MCP: RPC start failed: {e}\n")
             FreeCAD.Console.PrintWarning(traceback.format_exc() + "\n")
         if indicator:
