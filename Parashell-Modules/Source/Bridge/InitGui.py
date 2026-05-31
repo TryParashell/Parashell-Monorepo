@@ -33,7 +33,7 @@ def _init_mcp_bridge():
             self._label = QtWidgets.QLabel()
             self._label.setFixedSize(20, 20)
             self._label.setToolTip("MCP Bridge: starting...")
-            status_bar.insertPermanentWidget(0, self._label)
+            status_bar.addPermanentWidget(self._label)
             self._timer = QtCore.QTimer()
             self._timer.timeout.connect(self._animate)
             self._timer.start(100)
