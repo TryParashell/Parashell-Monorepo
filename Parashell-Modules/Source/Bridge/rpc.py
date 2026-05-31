@@ -29,18 +29,21 @@ def _resolve_qtcore():
         return QtCore
     try:
         from PySide6 import QtCore as _qc
+
         QtCore = _qc
         return QtCore
     except Exception:
         pass
     try:
         from PySide2 import QtCore as _qc
+
         QtCore = _qc
         return QtCore
     except Exception:
         pass
     try:
         from PySide import QtCore as _qc
+
         QtCore = _qc
         return QtCore
     except Exception:
@@ -111,7 +114,16 @@ def _serialize_view_object(view):
     if view is None:
         return None
     out = {}
-    for attr in ("ShapeColor", "Transparency", "Visibility", "DisplayMode", "LineColor", "PointColor", "LineWidth", "PointSize"):
+    for attr in (
+        "ShapeColor",
+        "Transparency",
+        "Visibility",
+        "DisplayMode",
+        "LineColor",
+        "PointColor",
+        "LineWidth",
+        "PointSize",
+    ):
         try:
             if hasattr(view, attr):
                 out[attr] = _serialize_value(getattr(view, attr))
@@ -163,7 +175,9 @@ def serialize_object(obj):
                     ],
                     "Constraints": [
                         _serialize_sketch_constraint(c, i)
-                        for i, c in enumerate(list(getattr(obj, "Constraints", []) or []))
+                        for i, c in enumerate(
+                            list(getattr(obj, "Constraints", []) or [])
+                        )
                     ],
                     "OpenVertices": _serialize_open_vertices(obj),
                 }
@@ -260,6 +274,7 @@ def _vec_from(value):
 
 def _angle_to_rad(value, unit: str | None) -> float:
     import math
+
     f = float(value)
     if unit is None or unit.lower() in ("deg", "degree", "degrees"):
         return math.radians(f)
@@ -285,6 +300,7 @@ def _serialize_sketch_geometry(geom, index: int, is_construction: bool):
             base["normal"] = _vec_to_dict(getattr(geom, "Axis", None))
         elif cls_name in ("GeomArcOfCircle", "ArcOfCircle"):
             import math
+
             base["center"] = _vec_to_dict(geom.Center)
             base["radius"] = float(geom.Radius)
             base["normal"] = _vec_to_dict(getattr(geom, "Axis", None))
@@ -300,7 +316,11 @@ def _serialize_sketch_geometry(geom, index: int, is_construction: bool):
             except Exception:
                 pass
         elif cls_name in ("GeomPoint", "Point"):
-            base["position"] = {"x": float(geom.X), "y": float(geom.Y), "z": float(geom.Z)}
+            base["position"] = {
+                "x": float(geom.X),
+                "y": float(geom.Y),
+                "z": float(geom.Z),
+            }
         elif cls_name in ("GeomEllipse", "Ellipse"):
             base["center"] = _vec_to_dict(geom.Center)
             base["major_radius"] = float(geom.MajorRadius)
@@ -309,6 +329,7 @@ def _serialize_sketch_geometry(geom, index: int, is_construction: bool):
             base["major_axis_direction"] = _vec_to_dict(getattr(geom, "XAxis", None))
         elif cls_name in ("GeomArcOfEllipse", "ArcOfEllipse"):
             import math
+
             base["center"] = _vec_to_dict(geom.Center)
             base["major_radius"] = float(geom.MajorRadius)
             base["minor_radius"] = float(geom.MinorRadius)
@@ -351,7 +372,9 @@ def _serialize_sketch_constraint(constr, index: int):
                 v = getattr(constr, attr)
                 out[key] = int(v)
                 if key.endswith("pos_id"):
-                    out[key.replace("_id", "_name")] = _SKETCH_POS_NAME.get(int(v), "unknown")
+                    out[key.replace("_id", "_name")] = _SKETCH_POS_NAME.get(
+                        int(v), "unknown"
+                    )
             except Exception:
                 pass
     if hasattr(constr, "Value"):
@@ -408,7 +431,9 @@ def _serialize_sketch_attachment(sketch):
                     for s in sub:
                         entries.append({"object": obj_name, "subelement": str(s)})
                 else:
-                    entries.append({"object": obj_name, "subelement": str(sub) if sub else ""})
+                    entries.append(
+                        {"object": obj_name, "subelement": str(sub) if sub else ""}
+                    )
             else:
                 entries.append({"raw": str(entry)})
     except TypeError:
@@ -458,6 +483,7 @@ def _serialize_full_sketch(sketch):
 
 def _build_part_geometry(geom_dict: dict):
     import Part
+
     if not isinstance(geom_dict, dict):
         raise TypeError("geometry entry must be a dict")
     gtype = str(geom_dict.get("type", "")).strip()
@@ -467,14 +493,26 @@ def _build_part_geometry(geom_dict: dict):
     key = gtype.lower().replace("geom", "")
 
     if key in ("linesegment", "line"):
-        start = _vec_from(geom_dict.get("start") or geom_dict.get("start_point") or geom_dict.get("StartPoint"))
-        end = _vec_from(geom_dict.get("end") or geom_dict.get("end_point") or geom_dict.get("EndPoint"))
+        start = _vec_from(
+            geom_dict.get("start")
+            or geom_dict.get("start_point")
+            or geom_dict.get("StartPoint")
+        )
+        end = _vec_from(
+            geom_dict.get("end")
+            or geom_dict.get("end_point")
+            or geom_dict.get("EndPoint")
+        )
         if start is None or end is None:
             raise ValueError("LineSegment requires 'start' and 'end'")
         return Part.LineSegment(start, end)
 
     if key == "point":
-        pos = _vec_from(geom_dict.get("position") or geom_dict.get("point") or geom_dict.get("Position"))
+        pos = _vec_from(
+            geom_dict.get("position")
+            or geom_dict.get("point")
+            or geom_dict.get("Position")
+        )
         if pos is None:
             raise ValueError("Point requires 'position'")
         return Part.Point(pos)
@@ -484,7 +522,9 @@ def _build_part_geometry(geom_dict: dict):
         radius = geom_dict.get("radius") or geom_dict.get("Radius")
         if center is None or radius is None:
             raise ValueError("Circle requires 'center' and 'radius'")
-        normal = _vec_from(geom_dict.get("normal") or geom_dict.get("axis") or geom_dict.get("Axis")) or FreeCAD.Vector(0, 0, 1)
+        normal = _vec_from(
+            geom_dict.get("normal") or geom_dict.get("axis") or geom_dict.get("Axis")
+        ) or FreeCAD.Vector(0, 0, 1)
         c = Part.Circle()
         c.Center = center
         c.Axis = normal
@@ -496,12 +536,21 @@ def _build_part_geometry(geom_dict: dict):
         radius = geom_dict.get("radius") or geom_dict.get("Radius")
         if center is None or radius is None:
             raise ValueError("ArcOfCircle requires 'center' and 'radius'")
-        normal = _vec_from(geom_dict.get("normal") or geom_dict.get("axis") or geom_dict.get("Axis")) or FreeCAD.Vector(0, 0, 1)
+        normal = _vec_from(
+            geom_dict.get("normal") or geom_dict.get("axis") or geom_dict.get("Axis")
+        ) or FreeCAD.Vector(0, 0, 1)
         unit = geom_dict.get("angle_unit") or geom_dict.get("angle_units")
-        first_in = geom_dict.get("start_angle", geom_dict.get("first_parameter", geom_dict.get("FirstParameter")))
-        last_in = geom_dict.get("end_angle", geom_dict.get("last_parameter", geom_dict.get("LastParameter")))
+        first_in = geom_dict.get(
+            "start_angle",
+            geom_dict.get("first_parameter", geom_dict.get("FirstParameter")),
+        )
+        last_in = geom_dict.get(
+            "end_angle", geom_dict.get("last_parameter", geom_dict.get("LastParameter"))
+        )
         if first_in is None or last_in is None:
-            raise ValueError("ArcOfCircle requires 'start_angle' and 'end_angle' (or first/last_parameter)")
+            raise ValueError(
+                "ArcOfCircle requires 'start_angle' and 'end_angle' (or first/last_parameter)"
+            )
         first_rad = _angle_to_rad(first_in, unit)
         last_rad = _angle_to_rad(last_in, unit)
         c = Part.Circle()
@@ -515,21 +564,31 @@ def _build_part_geometry(geom_dict: dict):
         major_radius = geom_dict.get("major_radius") or geom_dict.get("MajorRadius")
         minor_radius = geom_dict.get("minor_radius") or geom_dict.get("MinorRadius")
         if center is None or major_radius is None or minor_radius is None:
-            raise ValueError("Ellipse requires 'center', 'major_radius', and 'minor_radius'")
-        major_dir = _vec_from(geom_dict.get("major_axis_direction") or geom_dict.get("major_axis")) or FreeCAD.Vector(1, 0, 0)
-        s1 = FreeCAD.Vector(center.x + major_dir.x * float(major_radius),
-                            center.y + major_dir.y * float(major_radius),
-                            center.z + major_dir.z * float(major_radius))
-        normal = _vec_from(geom_dict.get("normal") or geom_dict.get("axis")) or FreeCAD.Vector(0, 0, 1)
+            raise ValueError(
+                "Ellipse requires 'center', 'major_radius', and 'minor_radius'"
+            )
+        major_dir = _vec_from(
+            geom_dict.get("major_axis_direction") or geom_dict.get("major_axis")
+        ) or FreeCAD.Vector(1, 0, 0)
+        s1 = FreeCAD.Vector(
+            center.x + major_dir.x * float(major_radius),
+            center.y + major_dir.y * float(major_radius),
+            center.z + major_dir.z * float(major_radius),
+        )
+        normal = _vec_from(
+            geom_dict.get("normal") or geom_dict.get("axis")
+        ) or FreeCAD.Vector(0, 0, 1)
         ortho = normal.cross(major_dir)
         ortho_len = ortho.Length
         if ortho_len == 0:
             ortho = FreeCAD.Vector(0, 1, 0)
             ortho_len = 1.0
         ortho.normalize()
-        s2 = FreeCAD.Vector(center.x + ortho.x * float(minor_radius),
-                            center.y + ortho.y * float(minor_radius),
-                            center.z + ortho.z * float(minor_radius))
+        s2 = FreeCAD.Vector(
+            center.x + ortho.x * float(minor_radius),
+            center.y + ortho.y * float(minor_radius),
+            center.z + ortho.z * float(minor_radius),
+        )
         return Part.Ellipse(s1, s2, center)
 
     raise ValueError(f"Unsupported geometry type '{gtype}'")
@@ -537,6 +596,7 @@ def _build_part_geometry(geom_dict: dict):
 
 def _build_sketch_constraint(constr_dict: dict):
     import Sketcher
+
     if not isinstance(constr_dict, dict):
         raise TypeError("constraint entry must be a dict")
     ctype = str(constr_dict.get("type", "")).strip()
@@ -563,18 +623,33 @@ def _build_sketch_constraint(constr_dict: dict):
     norm = ctype.lower().replace(" ", "").replace("_", "")
 
     if norm == "coincident":
-        c = Sketcher.Constraint("Coincident", _need_int("first"), _opt_pos("first_pos", 1),
-                                _need_int("second"), _opt_pos("second_pos", 1))
+        c = Sketcher.Constraint(
+            "Coincident",
+            _need_int("first"),
+            _opt_pos("first_pos", 1),
+            _need_int("second"),
+            _opt_pos("second_pos", 1),
+        )
     elif norm == "horizontal":
         if "first_pos" in constr_dict or "second" in constr_dict:
-            c = Sketcher.Constraint("Horizontal", _need_int("first"), _opt_pos("first_pos", 1),
-                                    _need_int("second"), _opt_pos("second_pos", 1))
+            c = Sketcher.Constraint(
+                "Horizontal",
+                _need_int("first"),
+                _opt_pos("first_pos", 1),
+                _need_int("second"),
+                _opt_pos("second_pos", 1),
+            )
         else:
             c = Sketcher.Constraint("Horizontal", _need_int("first"))
     elif norm == "vertical":
         if "first_pos" in constr_dict or "second" in constr_dict:
-            c = Sketcher.Constraint("Vertical", _need_int("first"), _opt_pos("first_pos", 1),
-                                    _need_int("second"), _opt_pos("second_pos", 1))
+            c = Sketcher.Constraint(
+                "Vertical",
+                _need_int("first"),
+                _opt_pos("first_pos", 1),
+                _need_int("second"),
+                _opt_pos("second_pos", 1),
+            )
         else:
             c = Sketcher.Constraint("Vertical", _need_int("first"))
     elif norm == "equal":
@@ -582,41 +657,69 @@ def _build_sketch_constraint(constr_dict: dict):
     elif norm == "parallel":
         c = Sketcher.Constraint("Parallel", _need_int("first"), _need_int("second"))
     elif norm == "perpendicular":
-        c = Sketcher.Constraint("Perpendicular", _need_int("first"), _need_int("second"))
+        c = Sketcher.Constraint(
+            "Perpendicular", _need_int("first"), _need_int("second")
+        )
     elif norm == "tangent":
         if "first_pos" in constr_dict or "second_pos" in constr_dict:
-            c = Sketcher.Constraint("Tangent", _need_int("first"), _opt_pos("first_pos", 0),
-                                    _need_int("second"), _opt_pos("second_pos", 0))
+            c = Sketcher.Constraint(
+                "Tangent",
+                _need_int("first"),
+                _opt_pos("first_pos", 0),
+                _need_int("second"),
+                _opt_pos("second_pos", 0),
+            )
         else:
             c = Sketcher.Constraint("Tangent", _need_int("first"), _need_int("second"))
     elif norm == "distance":
         if "second" in constr_dict and constr_dict["second"] is not None:
-            c = Sketcher.Constraint("Distance",
-                                    _need_int("first"), _opt_pos("first_pos", 1),
-                                    int(constr_dict["second"]), _opt_pos("second_pos", 1),
-                                    _need_float("value"))
+            c = Sketcher.Constraint(
+                "Distance",
+                _need_int("first"),
+                _opt_pos("first_pos", 1),
+                int(constr_dict["second"]),
+                _opt_pos("second_pos", 1),
+                _need_float("value"),
+            )
         elif "first_pos" in constr_dict and constr_dict["first_pos"] is not None:
-            c = Sketcher.Constraint("Distance",
-                                    _need_int("first"), _to_pos_id(constr_dict["first_pos"]),
-                                    _need_float("value"))
+            c = Sketcher.Constraint(
+                "Distance",
+                _need_int("first"),
+                _to_pos_id(constr_dict["first_pos"]),
+                _need_float("value"),
+            )
         else:
-            c = Sketcher.Constraint("Distance", _need_int("first"), _need_float("value"))
+            c = Sketcher.Constraint(
+                "Distance", _need_int("first"), _need_float("value")
+            )
     elif norm == "distancex":
         if "second" in constr_dict and constr_dict["second"] is not None:
-            c = Sketcher.Constraint("DistanceX",
-                                    _need_int("first"), _opt_pos("first_pos", 1),
-                                    int(constr_dict["second"]), _opt_pos("second_pos", 1),
-                                    _need_float("value"))
+            c = Sketcher.Constraint(
+                "DistanceX",
+                _need_int("first"),
+                _opt_pos("first_pos", 1),
+                int(constr_dict["second"]),
+                _opt_pos("second_pos", 1),
+                _need_float("value"),
+            )
         else:
-            c = Sketcher.Constraint("DistanceX", _need_int("first"), _need_float("value"))
+            c = Sketcher.Constraint(
+                "DistanceX", _need_int("first"), _need_float("value")
+            )
     elif norm == "distancey":
         if "second" in constr_dict and constr_dict["second"] is not None:
-            c = Sketcher.Constraint("DistanceY",
-                                    _need_int("first"), _opt_pos("first_pos", 1),
-                                    int(constr_dict["second"]), _opt_pos("second_pos", 1),
-                                    _need_float("value"))
+            c = Sketcher.Constraint(
+                "DistanceY",
+                _need_int("first"),
+                _opt_pos("first_pos", 1),
+                int(constr_dict["second"]),
+                _opt_pos("second_pos", 1),
+                _need_float("value"),
+            )
         else:
-            c = Sketcher.Constraint("DistanceY", _need_int("first"), _need_float("value"))
+            c = Sketcher.Constraint(
+                "DistanceY", _need_int("first"), _need_float("value")
+            )
     elif norm == "radius":
         c = Sketcher.Constraint("Radius", _need_int("first"), _need_float("value"))
     elif norm == "diameter":
@@ -626,29 +729,47 @@ def _build_sketch_constraint(constr_dict: dict):
         value_rad = _angle_to_rad(_need_float("value"), unit)
         if "second" in constr_dict and constr_dict["second"] is not None:
             if "first_pos" in constr_dict or "second_pos" in constr_dict:
-                c = Sketcher.Constraint("Angle",
-                                        _need_int("first"), _opt_pos("first_pos", 0),
-                                        int(constr_dict["second"]), _opt_pos("second_pos", 0),
-                                        value_rad)
+                c = Sketcher.Constraint(
+                    "Angle",
+                    _need_int("first"),
+                    _opt_pos("first_pos", 0),
+                    int(constr_dict["second"]),
+                    _opt_pos("second_pos", 0),
+                    value_rad,
+                )
             else:
-                c = Sketcher.Constraint("Angle", _need_int("first"), int(constr_dict["second"]), value_rad)
+                c = Sketcher.Constraint(
+                    "Angle", _need_int("first"), int(constr_dict["second"]), value_rad
+                )
         else:
             c = Sketcher.Constraint("Angle", _need_int("first"), value_rad)
     elif norm == "pointonobject":
-        c = Sketcher.Constraint("PointOnObject",
-                                _need_int("first"), _opt_pos("first_pos", 1),
-                                _need_int("second"))
+        c = Sketcher.Constraint(
+            "PointOnObject",
+            _need_int("first"),
+            _opt_pos("first_pos", 1),
+            _need_int("second"),
+        )
     elif norm == "symmetric":
         if "third_pos" in constr_dict and constr_dict.get("third_pos") is not None:
-            c = Sketcher.Constraint("Symmetric",
-                                    _need_int("first"), _opt_pos("first_pos", 1),
-                                    _need_int("second"), _opt_pos("second_pos", 1),
-                                    _need_int("third"), _opt_pos("third_pos", 1))
+            c = Sketcher.Constraint(
+                "Symmetric",
+                _need_int("first"),
+                _opt_pos("first_pos", 1),
+                _need_int("second"),
+                _opt_pos("second_pos", 1),
+                _need_int("third"),
+                _opt_pos("third_pos", 1),
+            )
         else:
-            c = Sketcher.Constraint("Symmetric",
-                                    _need_int("first"), _opt_pos("first_pos", 1),
-                                    _need_int("second"), _opt_pos("second_pos", 1),
-                                    _need_int("third"))
+            c = Sketcher.Constraint(
+                "Symmetric",
+                _need_int("first"),
+                _opt_pos("first_pos", 1),
+                _need_int("second"),
+                _opt_pos("second_pos", 1),
+                _need_int("third"),
+            )
     elif norm == "block":
         c = Sketcher.Constraint("Block", _need_int("first"))
     else:
@@ -782,9 +903,18 @@ def _object_health(obj) -> dict[str, Any]:
             issues.append("shape:null")
         if is_valid_shape is False:
             issues.append("shape:invalid")
-        if vertex_count == 0 and edge_count == 0 and face_count == 0 and solid_count == 0:
+        if (
+            vertex_count == 0
+            and edge_count == 0
+            and face_count == 0
+            and solid_count == 0
+        ):
             issues.append("shape:empty")
-        if shape_type in ("Solid", "Compound") and (volume is not None) and volume <= 0.0:
+        if (
+            shape_type in ("Solid", "Compound")
+            and (volume is not None)
+            and volume <= 0.0
+        ):
             issues.append("shape:zero_volume")
     else:
         info["shape"] = None
@@ -793,11 +923,15 @@ def _object_health(obj) -> dict[str, Any]:
     if str(getattr(obj, "TypeId", "")).startswith("Sketcher::SketchObject"):
         sketch_info = {}
         try:
-            sketch_info["geometry_count"] = len(list(getattr(obj, "Geometry", []) or []))
+            sketch_info["geometry_count"] = len(
+                list(getattr(obj, "Geometry", []) or [])
+            )
         except Exception:
             pass
         try:
-            sketch_info["constraint_count"] = len(list(getattr(obj, "Constraints", []) or []))
+            sketch_info["constraint_count"] = len(
+                list(getattr(obj, "Constraints", []) or [])
+            )
         except Exception:
             pass
         for attr, key in (
@@ -870,7 +1004,9 @@ def _principal_properties(shape) -> dict[str, Any] | None:
     return result
 
 
-def _geometry_diagnostics(shape, run_bop_check: bool, min_edge_length: float, min_face_area: float) -> dict[str, Any]:
+def _geometry_diagnostics(
+    shape, run_bop_check: bool, min_edge_length: float, min_face_area: float
+) -> dict[str, Any]:
     diagnostics: dict[str, Any] = {"type": type(shape).__name__}
     issues: list[str] = []
 
@@ -1132,7 +1268,11 @@ def _solid_interior_metrics(shape, samples: int, tolerance: float) -> dict[str, 
         bbox = shape.BoundBox
         x_min, y_min, z_min = float(bbox.XMin), float(bbox.YMin), float(bbox.ZMin)
         x_max, y_max, z_max = float(bbox.XMax), float(bbox.YMax), float(bbox.ZMax)
-        x_len, y_len, z_len = float(bbox.XLength), float(bbox.YLength), float(bbox.ZLength)
+        x_len, y_len, z_len = (
+            float(bbox.XLength),
+            float(bbox.YLength),
+            float(bbox.ZLength),
+        )
     except Exception as exc:
         metrics["error"] = f"bounding box unavailable: {exc}"
         return metrics
@@ -1202,12 +1342,14 @@ def _solid_interior_metrics(shape, samples: int, tolerance: float) -> dict[str, 
                 point = FreeCAD.Vector(center[0], center[1], t)
             if _inside(point):
                 axis_inside += 1
-        metrics["axis_samples"].append({
-            "axis": axis,
-            "samples": axis_steps,
-            "inside": axis_inside,
-            "inside_fraction": axis_inside / axis_steps if axis_steps else None,
-        })
+        metrics["axis_samples"].append(
+            {
+                "axis": axis,
+                "samples": axis_steps,
+                "inside": axis_inside,
+                "inside_fraction": axis_inside / axis_steps if axis_steps else None,
+            }
+        )
 
     try:
         com = shape.CenterOfMass
@@ -1228,7 +1370,11 @@ def _link_targets(value) -> list:
         for item in value:
             if isinstance(item, FreeCAD.DocumentObject):
                 targets.append(item)
-            elif isinstance(item, (list, tuple)) and item and isinstance(item[0], FreeCAD.DocumentObject):
+            elif (
+                isinstance(item, (list, tuple))
+                and item
+                and isinstance(item[0], FreeCAD.DocumentObject)
+            ):
                 targets.append(item[0])
     return targets
 
@@ -1259,15 +1405,19 @@ def _dangling_links(objects) -> list[dict[str, Any]]:
                 try:
                     target_name = target.Name
                     owner = target.Document
-                    alive = owner is not None and owner.getObject(target_name) is not None
+                    alive = (
+                        owner is not None and owner.getObject(target_name) is not None
+                    )
                 except Exception:
                     alive = False
                 if not alive:
-                    dangling.append({
-                        "object": obj.Name,
-                        "property": prop,
-                        "target": target_name,
-                    })
+                    dangling.append(
+                        {
+                            "object": obj.Name,
+                            "property": prop,
+                            "target": target_name,
+                        }
+                    )
     return dangling
 
 
@@ -1275,7 +1425,7 @@ def _dependency_cycles(objects) -> list[list[str]]:
     graph: dict[str, list[str]] = {}
     for obj in objects:
         deps: list[str] = []
-        for dependency in (getattr(obj, "OutList", []) or []):
+        for dependency in getattr(obj, "OutList", []) or []:
             try:
                 deps.append(dependency.Name)
             except Exception:
@@ -1341,7 +1491,9 @@ class LocalOnlyXMLRPCServer(SimpleXMLRPCServer):
                 return True
         except ValueError:
             pass
-        FreeCAD.Console.PrintWarning(f"Parashell RPC: Rejected connection from {client_ip}\n")
+        FreeCAD.Console.PrintWarning(
+            f"Parashell RPC: Rejected connection from {client_ip}\n"
+        )
         return False
 
 
@@ -1379,7 +1531,9 @@ def _set_object_property(doc, obj, properties: dict[str, Any]):
                         pos = {}
                     rot = val.get("Rotation", {})
                     placement = FreeCAD.Placement(
-                        FreeCAD.Vector(pos.get("x", 0), pos.get("y", 0), pos.get("z", 0)),
+                        FreeCAD.Vector(
+                            pos.get("x", 0), pos.get("y", 0), pos.get("z", 0)
+                        ),
                         FreeCAD.Rotation(
                             FreeCAD.Vector(
                                 rot.get("Axis", {}).get("x", 0),
@@ -1390,9 +1544,19 @@ def _set_object_property(doc, obj, properties: dict[str, Any]):
                         ),
                     )
                     setattr(obj, prop, placement)
-                elif isinstance(getattr(obj, prop), FreeCAD.Vector) and isinstance(val, dict):
-                    setattr(obj, prop, FreeCAD.Vector(val.get("x", 0), val.get("y", 0), val.get("z", 0)))
-                elif prop in ["Base", "Tool", "Source", "Profile"] and isinstance(val, str):
+                elif isinstance(getattr(obj, prop), FreeCAD.Vector) and isinstance(
+                    val, dict
+                ):
+                    setattr(
+                        obj,
+                        prop,
+                        FreeCAD.Vector(
+                            val.get("x", 0), val.get("y", 0), val.get("z", 0)
+                        ),
+                    )
+                elif prop in ["Base", "Tool", "Source", "Profile"] and isinstance(
+                    val, str
+                ):
                     ref_obj = doc.getObject(val)
                     if ref_obj:
                         setattr(obj, prop, ref_obj)
@@ -1405,16 +1569,26 @@ def _set_object_property(doc, obj, properties: dict[str, Any]):
                         if ref_obj:
                             refs.append((ref_obj, face))
                         else:
-                            raise ValueError(f"Referenced object '{ref_name}' not found.")
+                            raise ValueError(
+                                f"Referenced object '{ref_name}' not found."
+                            )
                     setattr(obj, prop, refs)
                 else:
                     setattr(obj, prop, val)
             elif prop == "ShapeColor" and isinstance(val, (list, tuple)):
-                setattr(obj.ViewObject, prop, (float(val[0]), float(val[1]), float(val[2]), float(val[3])))
+                setattr(
+                    obj.ViewObject,
+                    prop,
+                    (float(val[0]), float(val[1]), float(val[2]), float(val[3])),
+                )
             elif prop == "ViewObject" and isinstance(val, dict):
                 for k, v in val.items():
                     if k == "ShapeColor":
-                        setattr(obj.ViewObject, k, (float(v[0]), float(v[1]), float(v[2]), float(v[3])))
+                        setattr(
+                            obj.ViewObject,
+                            k,
+                            (float(v[0]), float(v[1]), float(v[2]), float(v[3])),
+                        )
                     else:
                         setattr(obj.ViewObject, k, v)
             else:
@@ -1475,7 +1649,10 @@ def _resolve_target(doc, identifier: str):
                         if _make_sub_uid(doc.Name, o.Name, "Edge", i + 1) == identifier:
                             return o, f"Edge{i + 1}"
                     for i in range(len(shape.Vertexes)):
-                        if _make_sub_uid(doc.Name, o.Name, "Vertex", i + 1) == identifier:
+                        if (
+                            _make_sub_uid(doc.Name, o.Name, "Vertex", i + 1)
+                            == identifier
+                        ):
                             return o, f"Vertex{i + 1}"
                 except Exception:
                     pass
@@ -1491,8 +1668,18 @@ def _resolve_target(doc, identifier: str):
 
 def _capture_view_object_state(view_obj) -> dict[str, Any]:
     state: dict[str, Any] = {}
-    for attr in ("Visibility", "DisplayMode", "LineColor", "ShapeColor", "Transparency",
-                 "LineWidth", "PointSize", "BoundingBox", "Selectable", "DrawStyle"):
+    for attr in (
+        "Visibility",
+        "DisplayMode",
+        "LineColor",
+        "ShapeColor",
+        "Transparency",
+        "LineWidth",
+        "PointSize",
+        "BoundingBox",
+        "Selectable",
+        "DrawStyle",
+    ):
         try:
             if hasattr(view_obj, attr):
                 state[attr] = getattr(view_obj, attr)
@@ -1576,7 +1763,7 @@ def _apply_view_overrides(
                 continue
             _save(o)
             try:
-                o.ViewObject.Visibility = (o.Name in show_only_targets)
+                o.ViewObject.Visibility = o.Name in show_only_targets
             except Exception:
                 pass
 
@@ -1652,7 +1839,9 @@ def _restore_view_overrides(doc, saved: dict[str, dict[str, Any]]) -> None:
         pass
 
 
-def _serialize_snapshot_node(obj, doc_name: str, include_subelements: bool) -> dict[str, Any]:
+def _serialize_snapshot_node(
+    obj, doc_name: str, include_subelements: bool
+) -> dict[str, Any]:
     type_id = str(getattr(obj, "TypeId", ""))
     node: dict[str, Any] = {
         "uid": _make_object_uid(doc_name, obj.Name),
@@ -1713,7 +1902,11 @@ def _serialize_snapshot_node(obj, doc_name: str, include_subelements: bool) -> d
                         pass
                     try:
                         cog = f.CenterOfMass
-                        entry["center"] = {"x": float(cog.x), "y": float(cog.y), "z": float(cog.z)}
+                        entry["center"] = {
+                            "x": float(cog.x),
+                            "y": float(cog.y),
+                            "z": float(cog.z),
+                        }
                     except Exception:
                         pass
                     faces.append(entry)
@@ -1744,7 +1937,11 @@ def _serialize_snapshot_node(obj, doc_name: str, include_subelements: bool) -> d
                     }
                     try:
                         p = v.Point
-                        entry["position"] = {"x": float(p.x), "y": float(p.y), "z": float(p.z)}
+                        entry["position"] = {
+                            "x": float(p.x),
+                            "y": float(p.y),
+                            "z": float(p.z),
+                        }
                     except Exception:
                         pass
                     vertices.append(entry)
@@ -1759,7 +1956,9 @@ def _serialize_snapshot_node(obj, doc_name: str, include_subelements: bool) -> d
 
     children = list(getattr(obj, "Group", []) or [])
     if children:
-        node["children"] = [_serialize_snapshot_node(c, doc_name, include_subelements) for c in children]
+        node["children"] = [
+            _serialize_snapshot_node(c, doc_name, include_subelements) for c in children
+        ]
     return node
 
 
@@ -1828,16 +2027,33 @@ def _collect_feature_links(obj) -> list[dict[str, Any]]:
                 or prop in _FEATURE_LINK_PROPS
             )
             if not is_link_type and not isinstance(value, FreeCAD.DocumentObject):
-                if not (isinstance(value, (list, tuple)) and value
-                        and any(isinstance(x, FreeCAD.DocumentObject) or
-                                (isinstance(x, tuple) and x and isinstance(x[0], FreeCAD.DocumentObject))
-                                for x in value)):
+                if not (
+                    isinstance(value, (list, tuple))
+                    and value
+                    and any(
+                        isinstance(x, FreeCAD.DocumentObject)
+                        or (
+                            isinstance(x, tuple)
+                            and x
+                            and isinstance(x[0], FreeCAD.DocumentObject)
+                        )
+                        for x in value
+                    )
+                ):
                     continue
 
-            if "PropertyLinkSub" in type_id and isinstance(value, tuple) and len(value) == 2:
+            if (
+                "PropertyLinkSub" in type_id
+                and isinstance(value, tuple)
+                and len(value) == 2
+            ):
                 ref_obj, sub = value
                 if isinstance(ref_obj, FreeCAD.DocumentObject):
-                    sub_list = list(sub) if isinstance(sub, (list, tuple)) else ([sub] if sub else [])
+                    sub_list = (
+                        list(sub)
+                        if isinstance(sub, (list, tuple))
+                        else ([sub] if sub else [])
+                    )
                     if not sub_list:
                         sub_list = [""]
                     for s in sub_list:
@@ -1845,19 +2061,31 @@ def _collect_feature_links(obj) -> list[dict[str, Any]]:
                         if key in seen:
                             continue
                         seen.add(key)
-                        links.append({
-                            "property": prop,
-                            "target": ref_obj.Name,
-                            "subelement": str(s) if s else "",
-                        })
+                        links.append(
+                            {
+                                "property": prop,
+                                "target": ref_obj.Name,
+                                "subelement": str(s) if s else "",
+                            }
+                        )
                 continue
 
-            if isinstance(value, list) and value and all(
-                isinstance(e, tuple) and len(e) == 2 and isinstance(e[0], FreeCAD.DocumentObject)
-                for e in value
+            if (
+                isinstance(value, list)
+                and value
+                and all(
+                    isinstance(e, tuple)
+                    and len(e) == 2
+                    and isinstance(e[0], FreeCAD.DocumentObject)
+                    for e in value
+                )
             ):
                 for ref_obj, sub in value:
-                    sub_list = list(sub) if isinstance(sub, (list, tuple)) else ([sub] if sub else [])
+                    sub_list = (
+                        list(sub)
+                        if isinstance(sub, (list, tuple))
+                        else ([sub] if sub else [])
+                    )
                     if not sub_list:
                         sub_list = [""]
                     for s in sub_list:
@@ -1865,11 +2093,13 @@ def _collect_feature_links(obj) -> list[dict[str, Any]]:
                         if key in seen:
                             continue
                         seen.add(key)
-                        links.append({
-                            "property": prop,
-                            "target": ref_obj.Name,
-                            "subelement": str(s) if s else "",
-                        })
+                        links.append(
+                            {
+                                "property": prop,
+                                "target": ref_obj.Name,
+                                "subelement": str(s) if s else "",
+                            }
+                        )
                 continue
 
             for target_name in _link_target_names(value):
@@ -1877,11 +2107,13 @@ def _collect_feature_links(obj) -> list[dict[str, Any]]:
                 if key in seen:
                     continue
                 seen.add(key)
-                links.append({
-                    "property": prop,
-                    "target": target_name,
-                    "subelement": "",
-                })
+                links.append(
+                    {
+                        "property": prop,
+                        "target": target_name,
+                        "subelement": "",
+                    }
+                )
     except Exception:
         pass
 
@@ -1932,8 +2164,14 @@ def _serialize_feature_node(obj) -> dict[str, Any]:
             node["sketch_summary"] = {
                 "geometry_count": len(list(getattr(obj, "Geometry", []) or [])),
                 "constraint_count": len(list(getattr(obj, "Constraints", []) or [])),
-                "fully_constrained": bool(getattr(obj, "FullyConstrained", False)) if hasattr(obj, "FullyConstrained") else None,
-                "map_mode": str(getattr(obj, "MapMode")) if hasattr(obj, "MapMode") else None,
+                "fully_constrained": (
+                    bool(getattr(obj, "FullyConstrained", False))
+                    if hasattr(obj, "FullyConstrained")
+                    else None
+                ),
+                "map_mode": (
+                    str(getattr(obj, "MapMode")) if hasattr(obj, "MapMode") else None
+                ),
             }
         except Exception:
             pass
@@ -1950,7 +2188,12 @@ def _feature_category(type_id: str) -> str:
         return "PartDesignFeature"
     if type_id.startswith("Part::"):
         return "PartFeature"
-    if "Plane" in type_id or "Line" in type_id or "Datum" in type_id or "ShapeBinder" in type_id:
+    if (
+        "Plane" in type_id
+        or "Line" in type_id
+        or "Datum" in type_id
+        or "ShapeBinder" in type_id
+    ):
         return "Datum"
     return "Other"
 
@@ -1970,7 +2213,7 @@ def _serialize_partdesign_body(body, tracked: set[str]) -> dict[str, Any]:
     for child in group:
         tracked.add(child.Name)
         node = _serialize_feature_node(child)
-        node["is_tip"] = (child.Name == tip_name)
+        node["is_tip"] = child.Name == tip_name
         type_id = str(getattr(child, "TypeId", ""))
 
         if type_id.startswith("Sketcher::SketchObject"):
@@ -1993,7 +2236,10 @@ def _serialize_partdesign_body(body, tracked: set[str]) -> dict[str, Any]:
     for n in sequence:
         previous: list[str] = []
         for link in n.get("links", []):
-            if link.get("property") == "BaseFeature" and link.get("target") in name_to_seq:
+            if (
+                link.get("property") == "BaseFeature"
+                and link.get("target") in name_to_seq
+            ):
                 previous.append(link["target"])
         n["base_features"] = previous
         feature_chain.append(n)
@@ -2004,8 +2250,14 @@ def _serialize_partdesign_body(body, tracked: set[str]) -> dict[str, Any]:
         "type_id": str(getattr(body, "TypeId", "")),
         "tip": tip_name,
         "feature_count": len(sequence),
-        "sketch_count": sum(1 for n in feature_section if n.get("category") == "Sketch"),
-        "datum_count": sum(1 for n in feature_section if n.get("category") not in ("Sketch", "PartDesignFeature")),
+        "sketch_count": sum(
+            1 for n in feature_section if n.get("category") == "Sketch"
+        ),
+        "datum_count": sum(
+            1
+            for n in feature_section
+            if n.get("category") not in ("Sketch", "PartDesignFeature")
+        ),
         "feature_chain": feature_chain,
         "sketches_and_datums": feature_section,
     }
@@ -2046,8 +2298,11 @@ def _placement_from_dict(value: dict | None) -> "FreeCAD.Placement | None":
     return FreeCAD.Placement(base, rotation)
 
 
-def _build_ring_shape(outer_radius: float, inner_radius: float, thickness: float, tilt_deg: float) -> "Part.Shape":
+def _build_ring_shape(
+    outer_radius: float, inner_radius: float, thickness: float, tilt_deg: float
+) -> "Part.Shape":
     import Part
+
     if outer_radius <= 0:
         raise ValueError("outer_radius must be > 0")
     if inner_radius < 0:
@@ -2074,6 +2329,7 @@ def _build_ring_shape(outer_radius: float, inner_radius: float, thickness: float
 
 def _build_strut_shape(p1, p2, radius: float, end_caps: str = "flat") -> "Part.Shape":
     import Part
+
     v1 = _vec_from(p1)
     v2 = _vec_from(p2)
     direction = v2 - v1
@@ -2143,7 +2399,9 @@ def _build_gear_shape(
 
     samples = 12
     half_pitch_angle = math.pi / tooth_count
-    pitch_inv = math.tan(math.radians(pressure_angle_deg)) - math.radians(pressure_angle_deg)
+    pitch_inv = math.tan(math.radians(pressure_angle_deg)) - math.radians(
+        pressure_angle_deg
+    )
     tooth_thickness_angle = (math.pi / (2.0 * tooth_count)) - 2.0 * pitch_inv
 
     rise = []
@@ -2165,12 +2423,16 @@ def _build_gear_shape(
     tooth_points = []
     if root_radius < base_radius:
         root_a_angle = -half_pitch_angle
-        tooth_points.append((root_radius * math.cos(root_a_angle), root_radius * math.sin(root_a_angle)))
+        tooth_points.append(
+            (root_radius * math.cos(root_a_angle), root_radius * math.sin(root_a_angle))
+        )
     tooth_points.extend(flank_a)
     tooth_points.extend(reversed(flank_b))
     if root_radius < base_radius:
         root_b_angle = half_pitch_angle
-        tooth_points.append((root_radius * math.cos(root_b_angle), root_radius * math.sin(root_b_angle)))
+        tooth_points.append(
+            (root_radius * math.cos(root_b_angle), root_radius * math.sin(root_b_angle))
+        )
 
     profile_points: list[FreeCAD.Vector] = []
     for tooth_idx in range(tooth_count):
@@ -2183,7 +2445,9 @@ def _build_gear_shape(
 
     edges = []
     for i in range(len(profile_points) - 1):
-        edges.append(Part.LineSegment(profile_points[i], profile_points[i + 1]).toShape())
+        edges.append(
+            Part.LineSegment(profile_points[i], profile_points[i + 1]).toShape()
+        )
     wire = Part.Wire(edges)
     if not wire.isClosed():
         raise RuntimeError("Generated gear profile is not a closed wire")
@@ -2214,7 +2478,9 @@ def _build_gear_shape(
 
     if bore_radius > 0:
         bore = Part.makeCylinder(float(bore_radius), float(thickness) + 2.0)
-        bore.Placement = FreeCAD.Placement(FreeCAD.Vector(0, 0, -1.0), FreeCAD.Rotation())
+        bore.Placement = FreeCAD.Placement(
+            FreeCAD.Vector(0, 0, -1.0), FreeCAD.Rotation()
+        )
         gear_solid = gear_solid.cut(bore)
 
     return gear_solid
@@ -2222,6 +2488,7 @@ def _build_gear_shape(
 
 def _build_segment_between_points_shape(p1, p2, params: dict[str, Any]) -> "Part.Shape":
     import Part
+
     v1 = _vec_from(p1)
     v2 = _vec_from(p2)
     direction = v2 - v1
@@ -2248,13 +2515,18 @@ def _build_segment_between_points_shape(p1, p2, params: dict[str, Any]) -> "Part
         )
         end_caps = "flat"
     else:
-        raise ValueError(f"Unsupported cross_section '{cross_section}'. Use 'circular' or 'box'.")
+        raise ValueError(
+            f"Unsupported cross_section '{cross_section}'. Use 'circular' or 'box'."
+        )
 
     z_axis = FreeCAD.Vector(0, 0, 1)
     orient = FreeCAD.Rotation(z_axis, direction)
     body.Placement = FreeCAD.Placement(v1, orient).multiply(body.Placement)
 
-    if cross_section in ("circle", "circular", "cylinder", "round") and end_caps == "round":
+    if (
+        cross_section in ("circle", "circular", "cylinder", "round")
+        and end_caps == "round"
+    ):
         sphere1 = Part.makeSphere(float(params.get("radius")))
         sphere1.Placement = FreeCAD.Placement(v1, FreeCAD.Rotation())
         sphere2 = Part.makeSphere(float(params.get("radius")))
@@ -2273,6 +2545,7 @@ def _build_hollow_box_shape(
     open_bottom: bool = False,
 ) -> "Part.Shape":
     import Part
+
     if length <= 0 or width <= 0 or height <= 0:
         raise ValueError("length, width, and height must be > 0")
     if thickness <= 0:
@@ -2315,6 +2588,7 @@ def _build_hollow_cylinder_shape(
     open_bottom: bool = False,
 ) -> "Part.Shape":
     import Part
+
     if outer_radius <= 0 or height <= 0 or thickness <= 0:
         raise ValueError("outer_radius, height, and thickness must be > 0")
     if thickness >= outer_radius:
@@ -2361,7 +2635,9 @@ def _build_arch_opening_shape(
 
     kind = (arch_kind or "round").strip().lower()
     if kind not in ("round", "pointed", "flat"):
-        raise ValueError(f"arch_kind must be 'round', 'pointed', or 'flat' (got '{arch_kind}')")
+        raise ValueError(
+            f"arch_kind must be 'round', 'pointed', or 'flat' (got '{arch_kind}')"
+        )
 
     if kind == "round":
         arch_h = width / 2.0
@@ -2426,7 +2702,9 @@ def _build_arch_opening_shape(
     cap_h = radius - arch_h
     cap_box = Part.makeBox(width + 2.0, depth + 2.0, cap_h + 1.0)
     cap_box.Placement = FreeCAD.Placement(
-        FreeCAD.Vector(-(width + 2.0) / 2.0, -(depth + 2.0) / 2.0, body_h - cap_h - 0.5),
+        FreeCAD.Vector(
+            -(width + 2.0) / 2.0, -(depth + 2.0) / 2.0, body_h - cap_h - 0.5
+        ),
         FreeCAD.Rotation(),
     )
     cap = cyl.cut(cap_box)
@@ -2444,6 +2722,7 @@ def _build_crenellated_wall_shape(
     start_with_merlon: bool = True,
 ) -> "Part.Shape":
     import Part
+
     if length <= 0 or thickness <= 0 or height <= 0:
         raise ValueError("length, thickness, and height must be > 0")
     if merlon_width <= 0 or gap_width < 0:
@@ -2491,6 +2770,7 @@ def _build_pyramid_shape(
     apex,
 ) -> "Part.Shape":
     import Part
+
     if not base_points or len(base_points) < 3:
         raise ValueError("pyramid base must have >= 3 points")
 
@@ -2528,6 +2808,7 @@ def _build_regular_pyramid_shape(
     base_rotation_deg: float = 0.0,
 ) -> "Part.Shape":
     import math
+
     if base_radius <= 0 or height <= 0:
         raise ValueError("base_radius and height must be > 0")
     if base_sides < 3:
@@ -2535,13 +2816,18 @@ def _build_regular_pyramid_shape(
     base_pts = []
     for i in range(base_sides):
         angle = math.radians(base_rotation_deg + 360.0 * i / base_sides)
-        base_pts.append([base_radius * math.cos(angle), base_radius * math.sin(angle), 0.0])
+        base_pts.append(
+            [base_radius * math.cos(angle), base_radius * math.sin(angle), 0.0]
+        )
     apex = [0.0, 0.0, float(height)]
     return _build_pyramid_shape(base_pts, apex)
 
 
-def _build_sketch_extrude_shape(profile: list[dict[str, Any]], depth: float, direction=None) -> "Part.Shape":
+def _build_sketch_extrude_shape(
+    profile: list[dict[str, Any]], depth: float, direction=None
+) -> "Part.Shape":
     import Part
+
     if not profile:
         raise ValueError("profile must contain at least one geometry entry")
     if depth == 0:
@@ -2553,7 +2839,9 @@ def _build_sketch_extrude_shape(profile: list[dict[str, Any]], depth: float, dir
         edges.append(part_geom.toShape())
     wire = Part.Wire(edges)
     if not wire.isClosed():
-        raise ValueError("sketch profile is not closed — last edge does not return to the start point")
+        raise ValueError(
+            "sketch profile is not closed — last edge does not return to the start point"
+        )
     face = Part.Face(wire)
 
     if direction is not None:
@@ -2561,11 +2849,15 @@ def _build_sketch_extrude_shape(profile: list[dict[str, Any]], depth: float, dir
         if dir_vec.Length == 0:
             raise ValueError("extrude direction cannot be zero")
         dir_vec.normalize()
-        return face.extrude(FreeCAD.Vector(dir_vec.x * depth, dir_vec.y * depth, dir_vec.z * depth))
+        return face.extrude(
+            FreeCAD.Vector(dir_vec.x * depth, dir_vec.y * depth, dir_vec.z * depth)
+        )
     return face.extrude(FreeCAD.Vector(0.0, 0.0, float(depth)))
 
 
-def _compute_pattern_placements(kind: str, count: int, params: dict[str, Any]) -> list["FreeCAD.Placement"]:
+def _compute_pattern_placements(
+    kind: str, count: int, params: dict[str, Any]
+) -> list["FreeCAD.Placement"]:
     import math
 
     placements: list[FreeCAD.Placement] = []
@@ -2594,7 +2886,9 @@ def _compute_pattern_placements(kind: str, count: int, params: dict[str, Any]) -
             angle = step * i
             rotation = FreeCAD.Rotation(axis, angle)
             translated_center = FreeCAD.Vector(center.x, center.y, center.z)
-            placement = FreeCAD.Placement(translated_center, rotation, translated_center)
+            placement = FreeCAD.Placement(
+                translated_center, rotation, translated_center
+            )
             placements.append(placement)
         return placements
 
@@ -2629,7 +2923,9 @@ def _compute_pattern_placements(kind: str, count: int, params: dict[str, Any]) -
                 placements.append(FreeCAD.Placement(offset, FreeCAD.Rotation()))
         return placements
 
-    raise ValueError(f"Unknown pattern kind '{kind}'. Use 'circular', 'linear', or 'grid'.")
+    raise ValueError(
+        f"Unknown pattern kind '{kind}'. Use 'circular', 'linear', or 'grid'."
+    )
 
 
 def _bbox_dict_full(bbox) -> dict[str, Any]:
@@ -2641,9 +2937,14 @@ def _bbox_dict_full(bbox) -> dict[str, Any]:
         "y": (info["y_min"] + info["y_max"]) / 2.0,
         "z": (info["z_min"] + info["z_max"]) / 2.0,
     }
-    info["diagonal"] = float(((info["x_max"] - info["x_min"]) ** 2
-                               + (info["y_max"] - info["y_min"]) ** 2
-                               + (info["z_max"] - info["z_min"]) ** 2) ** 0.5)
+    info["diagonal"] = float(
+        (
+            (info["x_max"] - info["x_min"]) ** 2
+            + (info["y_max"] - info["y_min"]) ** 2
+            + (info["z_max"] - info["z_min"]) ** 2
+        )
+        ** 0.5
+    )
     return info
 
 
@@ -2671,7 +2972,9 @@ def _resolve_subshape(obj, sub: str | None):
     return shape
 
 
-def _point_for_distance(doc, identifier: str | dict | list | tuple) -> tuple[FreeCAD.Vector | None, str]:
+def _point_for_distance(
+    doc, identifier: str | dict | list | tuple
+) -> tuple[FreeCAD.Vector | None, str]:
     if isinstance(identifier, (list, tuple, dict)) and not isinstance(identifier, str):
         try:
             return _vec_from(identifier), f"point{tuple(_vec_from(identifier))}"
@@ -2708,7 +3011,6 @@ def _point_for_distance(doc, identifier: str | dict | list | tuple) -> tuple[Fre
 class FreeCADRPC:
     TIMEOUT = 30
 
-
     def ping(self):
         return True
 
@@ -2732,7 +3034,9 @@ class FreeCADRPC:
             return {"success": True, "object_name": obj.name}
         return {"success": False, "error": res}
 
-    def edit_object(self, doc_name: str, obj_name: str, properties: dict[str, Any]) -> dict[str, Any]:
+    def edit_object(
+        self, doc_name: str, obj_name: str, properties: dict[str, Any]
+    ) -> dict[str, Any]:
         obj = _Object(name=obj_name, properties=properties.get("Properties", {}))
         rpc_request_queue.put(lambda: self._edit_object_gui(doc_name, obj))
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
@@ -2763,10 +3067,16 @@ class FreeCADRPC:
         rpc_request_queue.put(task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
         if res is True:
-            return {"success": True, "message": "Python code execution scheduled. \nOutput: " + output_buffer.getvalue()}
+            return {
+                "success": True,
+                "message": "Python code execution scheduled. \nOutput: "
+                + output_buffer.getvalue(),
+            }
         return {"success": False, "error": res}
 
-    def autosave(self, doc_name: str | None = None, fallback_dir: str | None = None) -> dict[str, Any]:
+    def autosave(
+        self, doc_name: str | None = None, fallback_dir: str | None = None
+    ) -> dict[str, Any]:
         def task():
             try:
                 if doc_name is not None:
@@ -2790,14 +3100,18 @@ class FreeCADRPC:
                         if fallback_dir:
                             try:
                                 os.makedirs(fallback_dir, exist_ok=True)
-                                target_path = os.path.join(fallback_dir, f"{d.Name}.FCStd")
+                                target_path = os.path.join(
+                                    fallback_dir, f"{d.Name}.FCStd"
+                                )
                                 d.saveAs(target_path)
                                 entry["saved"] = True
                                 entry["path"] = target_path
                             except Exception as e:
                                 entry["reason"] = f"saveAs failed: {e}"
                         else:
-                            entry["reason"] = "Document has no file path; provide fallback_dir to save."
+                            entry["reason"] = (
+                                "Document has no file path; provide fallback_dir to save."
+                            )
                     else:
                         try:
                             d.save()
@@ -2857,7 +3171,9 @@ class FreeCADRPC:
                 sketch = doc.getObject(sketch_name)
                 if not sketch:
                     return f"Object '{sketch_name}' not found in '{doc_name}'"
-                if not str(getattr(sketch, "TypeId", "")).startswith("Sketcher::SketchObject"):
+                if not str(getattr(sketch, "TypeId", "")).startswith(
+                    "Sketcher::SketchObject"
+                ):
                     return f"Object '{sketch_name}' is not a Sketcher::SketchObject (TypeId={sketch.TypeId})"
                 return _serialize_full_sketch(sketch)
             except Exception as e:
@@ -2880,7 +3196,10 @@ class FreeCADRPC:
     ) -> dict[str, Any]:
         op = (operation or "append").strip().lower()
         if op not in ("append", "replace", "delete"):
-            return {"success": False, "error": f"Unknown operation '{operation}'. Use 'append', 'replace', or 'delete'."}
+            return {
+                "success": False,
+                "error": f"Unknown operation '{operation}'. Use 'append', 'replace', or 'delete'.",
+            }
 
         def task():
             try:
@@ -2890,7 +3209,9 @@ class FreeCADRPC:
                 sketch = doc.getObject(sketch_name)
                 if not sketch:
                     return f"Object '{sketch_name}' not found in '{doc_name}'"
-                if not str(getattr(sketch, "TypeId", "")).startswith("Sketcher::SketchObject"):
+                if not str(getattr(sketch, "TypeId", "")).startswith(
+                    "Sketcher::SketchObject"
+                ):
                     return f"Object '{sketch_name}' is not a Sketcher::SketchObject"
 
                 added_indices: list[int] = []
@@ -2904,8 +3225,12 @@ class FreeCADRPC:
                             deleted_indices.append(int(idx))
                     else:
                         if not delete_indices:
-                            return "operation='delete' requires non-empty 'delete_indices'"
-                        unique_sorted = sorted({int(i) for i in delete_indices}, reverse=True)
+                            return (
+                                "operation='delete' requires non-empty 'delete_indices'"
+                            )
+                        unique_sorted = sorted(
+                            {int(i) for i in delete_indices}, reverse=True
+                        )
                         for idx in unique_sorted:
                             sketch.delGeometry(idx)
                             deleted_indices.append(idx)
@@ -2957,7 +3282,9 @@ class FreeCADRPC:
                 sketch = doc.getObject(sketch_name)
                 if not sketch:
                     return f"Object '{sketch_name}' not found in '{doc_name}'"
-                if not str(getattr(sketch, "TypeId", "")).startswith("Sketcher::SketchObject"):
+                if not str(getattr(sketch, "TypeId", "")).startswith(
+                    "Sketcher::SketchObject"
+                ):
                     return f"Object '{sketch_name}' is not a Sketcher::SketchObject"
 
                 added_indices: list[int] = []
@@ -2981,7 +3308,9 @@ class FreeCADRPC:
 
                 return {
                     "added_indices": added_indices,
-                    "constraint_count": len(list(getattr(sketch, "Constraints", []) or [])),
+                    "constraint_count": len(
+                        list(getattr(sketch, "Constraints", []) or [])
+                    ),
                 }
             except Exception as e:
                 return f"add_sketch_constraints error: {e}"
@@ -3007,7 +3336,9 @@ class FreeCADRPC:
                 sketch = doc.getObject(sketch_name)
                 if not sketch:
                     return f"Object '{sketch_name}' not found in '{doc_name}'"
-                if not str(getattr(sketch, "TypeId", "")).startswith("Sketcher::SketchObject"):
+                if not str(getattr(sketch, "TypeId", "")).startswith(
+                    "Sketcher::SketchObject"
+                ):
                     return f"Object '{sketch_name}' is not a Sketcher::SketchObject"
 
                 deleted: list[int] = []
@@ -3030,7 +3361,9 @@ class FreeCADRPC:
 
                 return {
                     "deleted_indices": sorted(set(deleted)),
-                    "constraint_count": len(list(getattr(sketch, "Constraints", []) or [])),
+                    "constraint_count": len(
+                        list(getattr(sketch, "Constraints", []) or [])
+                    ),
                 }
             except Exception as e:
                 return f"clear_sketch_constraints error: {e}"
@@ -3078,18 +3411,22 @@ class FreeCADRPC:
                             if not health.get("healthy", True):
                                 unhealthy.append(health)
 
-                        results.append({
-                            "document": d.Name,
-                            "objects_recomputed": objects_recomputed,
-                            "object_count": len(list(d.Objects)),
-                            "unhealthy_count": len(unhealthy),
-                            "unhealthy_objects": unhealthy,
-                        })
+                        results.append(
+                            {
+                                "document": d.Name,
+                                "objects_recomputed": objects_recomputed,
+                                "object_count": len(list(d.Objects)),
+                                "unhealthy_count": len(unhealthy),
+                                "unhealthy_objects": unhealthy,
+                            }
+                        )
                     except Exception as e:
-                        results.append({
-                            "document": d.Name,
-                            "error": str(e),
-                        })
+                        results.append(
+                            {
+                                "document": d.Name,
+                                "error": str(e),
+                            }
+                        )
 
                 return {"results": results}
             except Exception as e:
@@ -3127,8 +3464,14 @@ class FreeCADRPC:
                     missing = []
 
                 all_reports = [_object_health(o) for o in targets]
-                unhealthy_total = sum(1 for r in all_reports if not r.get("healthy", True))
-                reports = [r for r in all_reports if not r.get("healthy", True)] if only_unhealthy else all_reports
+                unhealthy_total = sum(
+                    1 for r in all_reports if not r.get("healthy", True)
+                )
+                reports = (
+                    [r for r in all_reports if not r.get("healthy", True)]
+                    if only_unhealthy
+                    else all_reports
+                )
 
                 return {
                     "document": doc.Name,
@@ -3187,7 +3530,9 @@ class FreeCADRPC:
                     body = doc.getObject(body_name)
                     if body is None:
                         return f"Object '{body_name}' not found in '{doc_name}'"
-                    if not str(getattr(body, "TypeId", "")).startswith("PartDesign::Body"):
+                    if not str(getattr(body, "TypeId", "")).startswith(
+                        "PartDesign::Body"
+                    ):
                         return f"Object '{body_name}' is not a PartDesign::Body (TypeId={body.TypeId})"
                     bodies.append(body)
                 else:
@@ -3198,7 +3543,9 @@ class FreeCADRPC:
                 tracked_in_body: set[str] = set()
                 body_reports: list[dict[str, Any]] = []
                 for body in bodies:
-                    body_reports.append(_serialize_partdesign_body(body, tracked_in_body))
+                    body_reports.append(
+                        _serialize_partdesign_body(body, tracked_in_body)
+                    )
 
                 orphans = []
                 if include_orphans:
@@ -3256,7 +3603,9 @@ class FreeCADRPC:
                         else:
                             targets.append(ref)
                 else:
-                    targets = [o for o in doc.Objects if getattr(o, "Shape", None) is not None]
+                    targets = [
+                        o for o in doc.Objects if getattr(o, "Shape", None) is not None
+                    ]
                     missing = []
 
                 reports: list[dict[str, Any]] = []
@@ -3268,7 +3617,10 @@ class FreeCADRPC:
                         no_shape.append(obj.Name)
                         continue
                     diagnostics = _geometry_diagnostics(
-                        shape, run_bop_check, float(min_edge_length), float(min_face_area)
+                        shape,
+                        run_bop_check,
+                        float(min_edge_length),
+                        float(min_face_area),
                     )
                     entry = {
                         "name": obj.Name,
@@ -3281,7 +3633,9 @@ class FreeCADRPC:
                     reports.append(entry)
 
                 if only_invalid:
-                    reports = [r for r in reports if not r["geometry"].get("valid", True)]
+                    reports = [
+                        r for r in reports if not r["geometry"].get("valid", True)
+                    ]
 
                 return {
                     "document": doc.Name,
@@ -3358,7 +3712,9 @@ class FreeCADRPC:
                                 break
                     if moments is not None:
                         result["principal_moments_mass_scaled"] = [
-                            float(m) * density_value for m in moments if isinstance(m, (int, float))
+                            float(m) * density_value
+                            for m in moments
+                            if isinstance(m, (int, float))
                         ]
 
                 return result
@@ -3400,7 +3756,9 @@ class FreeCADRPC:
 
                 solid_count = metrics["solid_count"]
                 if solid_count == 0:
-                    failures.append("shape contains no solids; it is a surface, wire, or empty shape")
+                    failures.append(
+                        "shape contains no solids; it is a surface, wire, or empty shape"
+                    )
                 elif expected_solids and solid_count != int(expected_solids):
                     warnings.append(
                         f"expected {int(expected_solids)} solid(s) but found {solid_count}"
@@ -3413,13 +3771,21 @@ class FreeCADRPC:
                     failures.append(f"volume {volume:.6f} is zero or negative")
 
                 inside_fraction = metrics["inside_fraction"]
-                if metrics["grid_points"] and inside_fraction is not None and inside_fraction <= 0.0:
+                if (
+                    metrics["grid_points"]
+                    and inside_fraction is not None
+                    and inside_fraction <= 0.0
+                ):
                     failures.append(
                         "no interior sample point fell inside the shape; geometry is hollow or degenerate"
                     )
 
                 fill_ratio = metrics["fill_ratio"]
-                if fill_ratio is not None and min_fill_ratio > 0.0 and fill_ratio < min_fill_ratio:
+                if (
+                    fill_ratio is not None
+                    and min_fill_ratio > 0.0
+                    and fill_ratio < min_fill_ratio
+                ):
                     warnings.append(
                         f"fill ratio {fill_ratio:.4f} is below the requested minimum {min_fill_ratio:.4f}"
                     )
@@ -3532,12 +3898,14 @@ class FreeCADRPC:
                             dist_info = shape_a.distToShape(shape_b)
                             distance = float(dist_info[0])
                         except Exception as e:
-                            pairs.append({
-                                "a": name_a,
-                                "b": name_b,
-                                "status": "error",
-                                "error": str(e),
-                            })
+                            pairs.append(
+                                {
+                                    "a": name_a,
+                                    "b": name_b,
+                                    "status": "error",
+                                    "error": str(e),
+                                }
+                            )
                             continue
 
                         tolerance = 1e-7
@@ -3562,30 +3930,41 @@ class FreeCADRPC:
                                 ys = [p.y for p in penetration_points]
                                 zs = [p.z for p in penetration_points]
                                 entry["overlap_region"] = {
-                                    "x_min": min(xs), "x_max": max(xs),
-                                    "y_min": min(ys), "y_max": max(ys),
-                                    "z_min": min(zs), "z_max": max(zs),
+                                    "x_min": min(xs),
+                                    "x_max": max(xs),
+                                    "y_min": min(ys),
+                                    "y_max": max(ys),
+                                    "z_min": min(zs),
+                                    "z_max": max(zs),
                                 }
                             pairs.append(entry)
                         elif distance <= 1e-7:
-                            pairs.append({
-                                "a": name_a,
-                                "b": name_b,
-                                "status": "contact",
-                                "distance": distance,
-                            })
+                            pairs.append(
+                                {
+                                    "a": name_a,
+                                    "b": name_b,
+                                    "status": "contact",
+                                    "distance": distance,
+                                }
+                            )
                         elif gap > 0.0 and distance <= gap:
-                            pairs.append({
-                                "a": name_a,
-                                "b": name_b,
-                                "status": "clearance_violation",
-                                "distance": distance,
-                                "clearance": gap,
-                            })
+                            pairs.append(
+                                {
+                                    "a": name_a,
+                                    "b": name_b,
+                                    "status": "clearance_violation",
+                                    "distance": distance,
+                                    "clearance": gap,
+                                }
+                            )
 
-                interference_count = sum(1 for p in pairs if p.get("status") == "interference")
+                interference_count = sum(
+                    1 for p in pairs if p.get("status") == "interference"
+                )
                 contact_count = sum(1 for p in pairs if p.get("status") == "contact")
-                clearance_count = sum(1 for p in pairs if p.get("status") == "clearance_violation")
+                clearance_count = sum(
+                    1 for p in pairs if p.get("status") == "clearance_violation"
+                )
                 return {
                     "document": doc.Name,
                     "solid_count": len(solids),
@@ -3628,25 +4007,35 @@ class FreeCADRPC:
                         shape = getattr(o, "Shape", None)
                         if shape is None:
                             continue
-                        diagnostics = _geometry_diagnostics(shape, run_bop_check, 1e-7, 1e-9)
+                        diagnostics = _geometry_diagnostics(
+                            shape, run_bop_check, 1e-7, 1e-9
+                        )
                         if not diagnostics.get("valid", True):
                             geometry_invalid += 1
-                            geometry_reports.append({
-                                "name": o.Name,
-                                "type_id": str(getattr(o, "TypeId", "")),
-                                "geometry": diagnostics,
-                            })
+                            geometry_reports.append(
+                                {
+                                    "name": o.Name,
+                                    "type_id": str(getattr(o, "TypeId", "")),
+                                    "geometry": diagnostics,
+                                }
+                            )
 
                 dangling = _dangling_links(objects)
                 cycles = _dependency_cycles(objects)
 
-                touched = [o.Name for o in objects if "Touched" in (getattr(o, "State", []) or [])]
+                touched = [
+                    o.Name
+                    for o in objects
+                    if "Touched" in (getattr(o, "State", []) or [])
+                ]
 
                 problems: list[str] = []
                 if unhealthy:
                     problems.append(f"{len(unhealthy)} unhealthy object(s)")
                 if geometry_invalid:
-                    problems.append(f"{geometry_invalid} object(s) with invalid geometry")
+                    problems.append(
+                        f"{geometry_invalid} object(s) with invalid geometry"
+                    )
                 if dangling:
                     problems.append(f"{len(dangling)} dangling link(s)")
                 if cycles:
@@ -3692,7 +4081,7 @@ class FreeCADRPC:
                 roots = []
                 in_group: set[str] = set()
                 for o in doc.Objects:
-                    for child in (getattr(o, "Group", []) or []):
+                    for child in getattr(o, "Group", []) or []:
                         in_group.add(child.Name)
 
                 for o in doc.Objects:
@@ -3701,39 +4090,51 @@ class FreeCADRPC:
                     if id(o) in tracked:
                         continue
                     tracked.add(id(o))
-                    roots.append(_serialize_snapshot_node(o, doc.Name, include_subelements))
+                    roots.append(
+                        _serialize_snapshot_node(o, doc.Name, include_subelements)
+                    )
 
                 index: list[dict[str, Any]] = []
+
                 def _walk(node: dict[str, Any]):
-                    index.append({
-                        "uid": node["uid"],
-                        "name": node["name"],
-                        "label": node.get("label"),
-                        "type_id": node.get("type_id"),
-                        "category": node.get("category"),
-                        "visible": node.get("visible"),
-                        "display_mode": node.get("display_mode"),
-                    })
+                    index.append(
+                        {
+                            "uid": node["uid"],
+                            "name": node["name"],
+                            "label": node.get("label"),
+                            "type_id": node.get("type_id"),
+                            "category": node.get("category"),
+                            "visible": node.get("visible"),
+                            "display_mode": node.get("display_mode"),
+                        }
+                    )
                     for face in node.get("faces", []) or []:
-                        index.append({
-                            "uid": face["uid"],
-                            "ref": face["ref"],
-                            "kind": "Face",
-                        })
+                        index.append(
+                            {
+                                "uid": face["uid"],
+                                "ref": face["ref"],
+                                "kind": "Face",
+                            }
+                        )
                     for edge in node.get("edges", []) or []:
-                        index.append({
-                            "uid": edge["uid"],
-                            "ref": edge["ref"],
-                            "kind": "Edge",
-                        })
+                        index.append(
+                            {
+                                "uid": edge["uid"],
+                                "ref": edge["ref"],
+                                "kind": "Edge",
+                            }
+                        )
                     for vertex in node.get("vertices", []) or []:
-                        index.append({
-                            "uid": vertex["uid"],
-                            "ref": vertex["ref"],
-                            "kind": "Vertex",
-                        })
+                        index.append(
+                            {
+                                "uid": vertex["uid"],
+                                "ref": vertex["ref"],
+                                "kind": "Vertex",
+                            }
+                        )
                     for child in node.get("children", []) or []:
                         _walk(child)
+
                 for r in roots:
                     _walk(r)
 
@@ -3776,19 +4177,35 @@ class FreeCADRPC:
                         errors.append({"index": index, "error": "item must be a dict"})
                         continue
                     obj_spec = _Object(
-                        name=raw.get("Name") or raw.get("name") or f"BatchObject_{index}",
+                        name=raw.get("Name")
+                        or raw.get("name")
+                        or f"BatchObject_{index}",
                         type=raw.get("Type") or raw.get("type"),
                         analysis=raw.get("Analysis") or raw.get("analysis"),
                         properties=raw.get("Properties") or raw.get("properties") or {},
                     )
                     if not obj_spec.type:
-                        errors.append({"index": index, "name": obj_spec.name, "error": "missing 'Type'"})
+                        errors.append(
+                            {
+                                "index": index,
+                                "name": obj_spec.name,
+                                "error": "missing 'Type'",
+                            }
+                        )
                         continue
                     res = self._create_object_gui(doc_name, obj_spec)
                     if res is True:
-                        created.append({"index": index, "name": obj_spec.name, "type": obj_spec.type})
+                        created.append(
+                            {
+                                "index": index,
+                                "name": obj_spec.name,
+                                "type": obj_spec.type,
+                            }
+                        )
                     else:
-                        errors.append({"index": index, "name": obj_spec.name, "error": str(res)})
+                        errors.append(
+                            {"index": index, "name": obj_spec.name, "error": str(res)}
+                        )
 
                 if recompute:
                     doc.recompute()
@@ -3840,6 +4257,7 @@ class FreeCADRPC:
 
                 if copy_mode == "duplicate":
                     import Part
+
                     if not hasattr(source, "Shape") or source.Shape is None:
                         return f"Source '{source.Name}' has no Shape — cannot duplicate"
                     base_shape = source.Shape
@@ -3861,7 +4279,9 @@ class FreeCADRPC:
                         link.Placement = p.multiply(base_placement)
                         created_names.append(link.Name)
                 else:
-                    return f"Unknown copy_mode '{copy_mode}'. Use 'duplicate' or 'link'."
+                    return (
+                        f"Unknown copy_mode '{copy_mode}'. Use 'duplicate' or 'link'."
+                    )
 
                 if recompute:
                     doc.recompute()
@@ -3899,7 +4319,9 @@ class FreeCADRPC:
                 thickness = float(params.get("thickness"))
                 tilt_deg = float(params.get("tilt_deg", 0.0))
 
-                shape = _build_ring_shape(outer_radius, inner_radius, thickness, tilt_deg)
+                shape = _build_ring_shape(
+                    outer_radius, inner_radius, thickness, tilt_deg
+                )
                 obj = doc.addObject("Part::Feature", name)
                 obj.Shape = shape
 
@@ -4035,8 +4457,13 @@ class FreeCADRPC:
                 helix_angle_deg = float(params.get("helix_angle_deg", 0.0))
 
                 shape = _build_gear_shape(
-                    module, tooth_count, thickness,
-                    pressure_angle_deg, hub_radius, bore_radius, helix_angle_deg,
+                    module,
+                    tooth_count,
+                    thickness,
+                    pressure_angle_deg,
+                    hub_radius,
+                    bore_radius,
+                    helix_angle_deg,
                 )
                 obj = doc.addObject("Part::Feature", name)
                 obj.Shape = shape
@@ -4084,11 +4511,17 @@ class FreeCADRPC:
         verify_growth: bool = True,
     ) -> dict[str, Any]:
         if not isinstance(operands, list) or len(operands) < 2:
-            return {"success": False, "error": "'operands' must be a list of at least 2 object names"}
+            return {
+                "success": False,
+                "error": "'operands' must be a list of at least 2 object names",
+            }
 
         op_norm = (operation or "").strip().lower()
         if op_norm not in ("union", "fuse", "cut", "difference", "intersect", "common"):
-            return {"success": False, "error": f"Unknown boolean operation '{operation}'. Use union/cut/intersect."}
+            return {
+                "success": False,
+                "error": f"Unknown boolean operation '{operation}'. Use union/cut/intersect.",
+            }
 
         def task():
             try:
@@ -4101,7 +4534,11 @@ class FreeCADRPC:
                     ref, _ = _resolve_target(doc, ident)
                     if ref is None:
                         return f"Operand '{ident}' not found"
-                    if not hasattr(ref, "Shape") or ref.Shape is None or ref.Shape.isNull():
+                    if (
+                        not hasattr(ref, "Shape")
+                        or ref.Shape is None
+                        or ref.Shape.isNull()
+                    ):
                         return f"Operand '{ref.Name}' has no usable Shape"
                     refs.append(ref)
 
@@ -4116,9 +4553,13 @@ class FreeCADRPC:
 
                 operand_volumes = []
                 for r, shape in zip(refs, [base_shape, *others]):
-                    operand_volumes.append({"operand": r.Name, "volume": _volume_of(shape)})
+                    operand_volumes.append(
+                        {"operand": r.Name, "volume": _volume_of(shape)}
+                    )
                 known_volumes = [
-                    entry["volume"] for entry in operand_volumes if entry["volume"] is not None
+                    entry["volume"]
+                    for entry in operand_volumes
+                    if entry["volume"] is not None
                 ]
                 max_operand_volume = max(known_volumes) if known_volumes else None
                 sum_operand_volume = sum(known_volumes) if known_volumes else None
@@ -4151,26 +4592,40 @@ class FreeCADRPC:
                 if verify_growth and result_volume is not None:
                     violations: list[str] = []
                     if op_norm in ("union", "fuse"):
-                        if max_operand_volume is not None and result_volume < max_operand_volume - tolerance:
+                        if (
+                            max_operand_volume is not None
+                            and result_volume < max_operand_volume - tolerance
+                        ):
                             violations.append(
                                 f"union result volume {result_volume:.6f} is smaller than largest "
                                 f"operand volume {max_operand_volume:.6f}; an operand was dropped or the "
                                 f"result is hollow"
                             )
-                        if sum_operand_volume is not None and result_volume > sum_operand_volume + tolerance:
+                        if (
+                            sum_operand_volume is not None
+                            and result_volume > sum_operand_volume + tolerance
+                        ):
                             violations.append(
                                 f"union result volume {result_volume:.6f} exceeds the sum of operand "
                                 f"volumes {sum_operand_volume:.6f}; geometry was added unexpectedly"
                             )
                     elif op_norm in ("intersect", "common"):
-                        if max_operand_volume is not None and result_volume > max_operand_volume + tolerance:
+                        if (
+                            max_operand_volume is not None
+                            and result_volume > max_operand_volume + tolerance
+                        ):
                             violations.append(
                                 f"intersection result volume {result_volume:.6f} exceeds the largest "
                                 f"operand volume {max_operand_volume:.6f}"
                             )
                     else:
-                        base_volume = operand_volumes[0]["volume"] if operand_volumes else None
-                        if base_volume is not None and result_volume > base_volume + tolerance:
+                        base_volume = (
+                            operand_volumes[0]["volume"] if operand_volumes else None
+                        )
+                        if (
+                            base_volume is not None
+                            and result_volume > base_volume + tolerance
+                        ):
                             violations.append(
                                 f"cut result volume {result_volume:.6f} exceeds the base operand "
                                 f"volume {base_volume:.6f}"
@@ -4302,7 +4757,8 @@ class FreeCADRPC:
                 return {
                     "name": obj.Name,
                     "outer_radius": float(params.get("outer_radius")),
-                    "inner_radius": float(params.get("outer_radius")) - float(params.get("thickness")),
+                    "inner_radius": float(params.get("outer_radius"))
+                    - float(params.get("thickness")),
                     "height": float(params.get("height")),
                     "thickness": float(params.get("thickness")),
                 }
@@ -4396,7 +4852,9 @@ class FreeCADRPC:
                     "thickness": float(params.get("thickness")),
                     "height": float(params.get("height")),
                     "merlon_width": float(params.get("merlon_width")),
-                    "gap_width": float(params.get("gap_width", params.get("crenel_width", 0.0))),
+                    "gap_width": float(
+                        params.get("gap_width", params.get("crenel_width", 0.0))
+                    ),
                     "merlon_height": float(params.get("merlon_height")),
                 }
             except Exception as e:
@@ -4431,7 +4889,9 @@ class FreeCADRPC:
                     base_sides = int(params.get("base_sides", 4))
                     height = float(params.get("height"))
                     shape = _build_regular_pyramid_shape(
-                        base_radius, base_sides, height,
+                        base_radius,
+                        base_sides,
+                        height,
                         float(params.get("base_rotation_deg", 0.0)),
                     )
                     base_kind = f"regular_{base_sides}"
@@ -4854,7 +5314,9 @@ class FreeCADRPC:
                 if active_view is None:
                     return False
                 has_save = hasattr(active_view, "saveImage")
-                FreeCAD.Console.PrintMessage(f"View type: {type(active_view).__name__}, Has saveImage: {has_save}\n")
+                FreeCAD.Console.PrintMessage(
+                    f"View type: {type(active_view).__name__}, Has saveImage: {has_save}\n"
+                )
                 return has_save
             except Exception as e:
                 FreeCAD.Console.PrintError(f"Error checking view: {e}\n")
@@ -4869,8 +5331,16 @@ class FreeCADRPC:
         os.close(fd)
         rpc_request_queue.put(
             lambda: self._save_active_screenshot(
-                tmp_path, view_name, width, height, focus_object,
-                display_mode, hide, show_only, highlight, highlight_color,
+                tmp_path,
+                view_name,
+                width,
+                height,
+                focus_object,
+                display_mode,
+                hide,
+                show_only,
+                highlight,
+                highlight_color,
             )
         )
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
@@ -4921,8 +5391,16 @@ class FreeCADRPC:
             os.close(fd)
             rpc_request_queue.put(
                 lambda p=tmp_path, v=view_name: self._save_active_screenshot(
-                    p, v, tile_width, tile_height, focus_object,
-                    display_mode, hide, show_only, highlight, highlight_color,
+                    p,
+                    v,
+                    tile_width,
+                    tile_height,
+                    focus_object,
+                    display_mode,
+                    hide,
+                    show_only,
+                    highlight,
+                    highlight_color,
                 )
             )
             res = rpc_response_queue.get(timeout=self.TIMEOUT)
@@ -4974,22 +5452,36 @@ class FreeCADRPC:
                 elif action in ("zoom_in", "zoom_out"):
                     try:
                         from pivy import coin
+
                         factor = float(params.get("factor", 1.25))
                         if action == "zoom_out":
                             factor = 1.0 / factor
                         camera = view.getCameraNode()
-                        if camera.getTypeId() == coin.SoOrthographicCamera.getClassTypeId():
+                        if (
+                            camera.getTypeId()
+                            == coin.SoOrthographicCamera.getClassTypeId()
+                        ):
                             camera.height.setValue(camera.height.getValue() / factor)
                         else:
                             pos = camera.position.getValue()
-                            direction = camera.orientation.getValue().multVec(coin.SbVec3f(0, 0, -1))
+                            direction = camera.orientation.getValue().multVec(
+                                coin.SbVec3f(0, 0, -1)
+                            )
                             move = coin.SbVec3f(
-                                direction[0] * camera.focalDistance.getValue() * (1.0 - 1.0 / factor),
-                                direction[1] * camera.focalDistance.getValue() * (1.0 - 1.0 / factor),
-                                direction[2] * camera.focalDistance.getValue() * (1.0 - 1.0 / factor),
+                                direction[0]
+                                * camera.focalDistance.getValue()
+                                * (1.0 - 1.0 / factor),
+                                direction[1]
+                                * camera.focalDistance.getValue()
+                                * (1.0 - 1.0 / factor),
+                                direction[2]
+                                * camera.focalDistance.getValue()
+                                * (1.0 - 1.0 / factor),
                             )
                             camera.position.setValue(pos + move)
-                            camera.focalDistance.setValue(camera.focalDistance.getValue() / factor)
+                            camera.focalDistance.setValue(
+                                camera.focalDistance.getValue() / factor
+                            )
                     except ImportError:
                         view.fitAll()
 
@@ -5002,6 +5494,7 @@ class FreeCADRPC:
                 elif action == "pan":
                     try:
                         from pivy import coin
+
                         dx = float(params.get("dx", 0))
                         dy = float(params.get("dy", 0))
                         camera = view.getCameraNode()
@@ -5030,7 +5523,11 @@ class FreeCADRPC:
                     if "orientation" in params:
                         o = params["orientation"]
                         rot = FreeCAD.Rotation(
-                            FreeCAD.Vector(o.get("axis_x", 0), o.get("axis_y", 0), o.get("axis_z", 1)),
+                            FreeCAD.Vector(
+                                o.get("axis_x", 0),
+                                o.get("axis_y", 0),
+                                o.get("axis_z", 1),
+                            ),
                             o.get("angle_deg", 0),
                         )
                         view.setCameraOrientation(rot)
@@ -5056,7 +5553,9 @@ class FreeCADRPC:
 
         fd, tmp_path = tempfile.mkstemp(suffix=".png")
         os.close(fd)
-        rpc_request_queue.put(lambda: self._capture_current_view_gui(tmp_path, width, height))
+        rpc_request_queue.put(
+            lambda: self._capture_current_view_gui(tmp_path, width, height)
+        )
         cap_res = rpc_response_queue.get(timeout=self.TIMEOUT)
 
         if cap_res is True:
@@ -5102,7 +5601,9 @@ class FreeCADRPC:
 
         fd, tmp_path = tempfile.mkstemp(suffix=".png")
         os.close(fd)
-        rpc_request_queue.put(lambda: self._capture_current_view_gui(tmp_path, width, height))
+        rpc_request_queue.put(
+            lambda: self._capture_current_view_gui(tmp_path, width, height)
+        )
         cap_res = rpc_response_queue.get(timeout=self.TIMEOUT)
 
         if cap_res is True:
@@ -5126,6 +5627,7 @@ class FreeCADRPC:
 
     def _create_object_gui(self, doc_name, obj: _Object):
         import ObjectsFem
+
         doc = FreeCAD.getDocument(doc_name)
         if not doc:
             FreeCAD.Console.PrintError(f"Document '{doc_name}' not found.\n")
@@ -5133,13 +5635,18 @@ class FreeCADRPC:
         try:
             if obj.type == "Fem::FemMeshGmsh" and obj.analysis:
                 from femmesh.gmshtools import GmshTools
-                res = getattr(doc, obj.analysis).addObject(ObjectsFem.makeMeshGmsh(doc, obj.name))[0]
+
+                res = getattr(doc, obj.analysis).addObject(
+                    ObjectsFem.makeMeshGmsh(doc, obj.name)
+                )[0]
                 if "Part" in obj.properties:
                     target_obj = doc.getObject(obj.properties["Part"])
                     if target_obj:
                         res.Part = target_obj
                     else:
-                        raise ValueError(f"Referenced object '{obj.properties['Part']}' not found.")
+                        raise ValueError(
+                            f"Referenced object '{obj.properties['Part']}' not found."
+                        )
                     del obj.properties["Part"]
                 else:
                     raise ValueError("'Part' property not found in properties.")
@@ -5149,7 +5656,9 @@ class FreeCADRPC:
                 doc.recompute()
                 gmsh_tools = GmshTools(res)
                 gmsh_tools.create_mesh()
-                FreeCAD.Console.PrintMessage(f"FEM Mesh '{res.Name}' generated successfully in '{doc_name}'.\n")
+                FreeCAD.Console.PrintMessage(
+                    f"FEM Mesh '{res.Name}' generated successfully in '{doc_name}'.\n"
+                )
             elif obj.type.startswith("Fem::"):
                 fem_make_methods = {
                     "MaterialCommon": ObjectsFem.makeMaterialSolid,
@@ -5157,19 +5666,27 @@ class FreeCADRPC:
                 }
                 obj_type_short = obj.type.split("::")[1]
                 method_name = "make" + obj_type_short
-                make_method = fem_make_methods.get(obj_type_short, getattr(ObjectsFem, method_name, None))
+                make_method = fem_make_methods.get(
+                    obj_type_short, getattr(ObjectsFem, method_name, None)
+                )
                 if callable(make_method):
                     res = make_method(doc, obj.name)
                     _set_object_property(doc, res, obj.properties)
-                    FreeCAD.Console.PrintMessage(f"FEM object '{res.Name}' created with '{method_name}'.\n")
+                    FreeCAD.Console.PrintMessage(
+                        f"FEM object '{res.Name}' created with '{method_name}'.\n"
+                    )
                 else:
-                    raise ValueError(f"No creation method '{method_name}' found in ObjectsFem.")
+                    raise ValueError(
+                        f"No creation method '{method_name}' found in ObjectsFem."
+                    )
                 if obj.type != "Fem::AnalysisPython" and obj.analysis:
                     getattr(doc, obj.analysis).addObject(res)
             else:
                 res = doc.addObject(obj.type, obj.name)
                 _set_object_property(doc, res, obj.properties)
-                FreeCAD.Console.PrintMessage(f"{res.TypeId} '{res.Name}' added to '{doc_name}' via RPC.\n")
+                FreeCAD.Console.PrintMessage(
+                    f"{res.TypeId} '{res.Name}' added to '{doc_name}' via RPC.\n"
+                )
             doc.recompute()
             return True
         except Exception as e:
@@ -5182,7 +5699,9 @@ class FreeCADRPC:
             return f"Document '{doc_name}' not found.\n"
         obj_ins = doc.getObject(obj.name)
         if not obj_ins:
-            FreeCAD.Console.PrintError(f"Object '{obj.name}' not found in document '{doc_name}'.\n")
+            FreeCAD.Console.PrintError(
+                f"Object '{obj.name}' not found in document '{doc_name}'.\n"
+            )
             return f"Object '{obj.name}' not found in document '{doc_name}'.\n"
         try:
             if hasattr(obj_ins, "References") and "References" in obj.properties:
@@ -5194,7 +5713,9 @@ class FreeCADRPC:
                     else:
                         raise ValueError(f"Referenced object '{ref_name}' not found.")
                 obj_ins.References = refs
-                FreeCAD.Console.PrintMessage(f"References updated for '{obj.name}' in '{doc_name}'.\n")
+                FreeCAD.Console.PrintMessage(
+                    f"References updated for '{obj.name}' in '{doc_name}'.\n"
+                )
                 del obj.properties["References"]
             _set_object_property(doc, obj_ins, obj.properties)
             doc.recompute()
@@ -5246,7 +5767,11 @@ class FreeCADRPC:
             color_tuple = None
             if highlight_color is not None:
                 try:
-                    color_tuple = (float(highlight_color[0]), float(highlight_color[1]), float(highlight_color[2]))
+                    color_tuple = (
+                        float(highlight_color[0]),
+                        float(highlight_color[1]),
+                        float(highlight_color[2]),
+                    )
                 except Exception:
                     color_tuple = None
 
@@ -5323,7 +5848,9 @@ def start_rpc_server(port=9875):
     rpc_server_instance.register_instance(FreeCADRPC())
 
     def server_loop():
-        FreeCAD.Console.PrintMessage(f"Parashell MCP RPC Server started at localhost:{port}\n")
+        FreeCAD.Console.PrintMessage(
+            f"Parashell MCP RPC Server started at localhost:{port}\n"
+        )
         rpc_server_instance.serve_forever()
 
     rpc_server_thread = threading.Thread(target=server_loop, daemon=True)
@@ -5341,4 +5868,3 @@ def stop_rpc_server():
         rpc_server_instance = None
         rpc_server_thread = None
         FreeCAD.Console.PrintMessage("Parashell MCP RPC Server stopped.\n")
-
