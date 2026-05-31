@@ -45,7 +45,7 @@ class IdentityStatusController(QtCore.QObject):
         status_bar = main_window.statusBar()
         self._label = IdentityStatusLabel()
         self._label.clicked.connect(self._on_clicked)
-        status_bar.insertPermanentWidget(0, self._label)
+        status_bar.addPermanentWidget(self._label)
         self._render()
 
     def _render(self):
