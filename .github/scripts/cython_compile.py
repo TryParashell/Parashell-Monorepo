@@ -35,7 +35,7 @@ def render_setup_script(extensions: list[tuple[str, str]]) -> str:
         "compiler_directives = {\n"
         '    "language_level": "3",\n'
         '    "always_allow_keywords": True,\n'
-        '    "binding": True,\n'
+        '    "binding": False,\n'
         "}\n"
         "setup(\n"
         '    name="parashell_cython_module",\n'
