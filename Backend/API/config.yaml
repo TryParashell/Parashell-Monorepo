@@ -1,7 +1,6 @@
 model_list:
   - model_name: "*"
     litellm_params:
-      model: "openrouter/*"
       api_key: os.environ/OPENROUTER_API_KEY
       extra_headers:
         X-OpenRouter-Categories: os.environ/OR_APP_CATEGORIES

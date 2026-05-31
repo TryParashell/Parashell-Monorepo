@@ -1,4 +1,4 @@
-import { openai } from "@ai-sdk/openai"
+import { createOpenAI } from "@ai-sdk/openai"
 import { streamText, convertToModelMessages, stepCountIs } from "ai"
 import type { UIMessage } from "ai"
 import { frontendTools } from "@assistant-ui/react-ai-sdk"
@@ -7,6 +7,11 @@ export const runtime = "edge"
 export const maxDuration = 30
 
 const MODEL = process.env.OPENAI_CHAT_MODEL ?? "gpt-4o-mini"
+
+const openai = createOpenAI({
+  apiKey: process.env.OPENAI_API_KEY,
+  baseURL: process.env.OPENAI_BASE_URL,
+})
 
 export async function POST(req: Request) {
   if (!process.env.OPENAI_API_KEY) {
@@ -23,14 +28,16 @@ export async function POST(req: Request) {
     messages,
     system,
     tools,
+    model,
   }: {
     messages: UIMessage[]
     system?: string
     tools?: Parameters<typeof frontendTools>[0]
+    model?: string
   } = await req.json()
 
   const result = streamText({
-    model: openai(MODEL),
+    model: openai(model ?? MODEL),
     system,
     messages: await convertToModelMessages(messages),
     tools: {

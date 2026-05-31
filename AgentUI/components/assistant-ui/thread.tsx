@@ -33,6 +33,7 @@ import {
   ComposerAttachments,
   UserMessageAttachments,
 } from "@/components/assistant-ui/attachment"
+import { ModelSelector } from "@/components/assistant-ui/model-selector"
 import { cn } from "@/lib/utils"
 
 export function Thread() {
@@ -141,8 +142,11 @@ function Composer() {
 
 function ComposerAction() {
   return (
-    <div className="relative mx-2 mb-2 flex items-center justify-between">
-      <ComposerAddAttachment />
+    <div className="relative mx-2 mb-2 flex items-center justify-between gap-2">
+      <div className="flex items-center gap-1.5">
+        <ComposerAddAttachment />
+        <ModelSelector />
+      </div>
       <AuiIf condition={(s) => !s.thread.isRunning}>
         <ComposerPrimitive.Send asChild>
           <TooltipIconButton
