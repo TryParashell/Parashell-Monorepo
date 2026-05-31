@@ -14,7 +14,9 @@ from mcp.types import ImageContent, TextContent
 import validators
 
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+)
 logger = logging.getLogger("ParashellMCPserver")
 
 
@@ -82,10 +84,15 @@ def json_response(data: object) -> ToolResponse:
     return text_response(json.dumps(data, ensure_ascii=False, indent=2, default=str))
 
 
-def add_screenshot_if_available(response: ToolResponse, screenshot: str | None, only_text_feedback: bool) -> ToolResponse:
+def add_screenshot_if_available(
+    response: ToolResponse, screenshot: str | None, only_text_feedback: bool
+) -> ToolResponse:
     if only_text_feedback or screenshot is None:
         return response
-    return [*response, ImageContent(type="image", data=screenshot, mimeType="image/png")]
+    return [
+        *response,
+        ImageContent(type="image", data=screenshot, mimeType="image/png"),
+    ]
 
 
 def _format_autosave_summary(autosave_res: dict[str, Any]) -> str:
@@ -143,7 +150,9 @@ def _compose_diff_image(
     draw = ImageDraw.Draw(canvas)
 
     try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 14)
+        font = ImageFont.truetype(
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 14
+        )
     except Exception:
         try:
             font = ImageFont.truetype("arial.ttf", 14)
@@ -160,13 +169,20 @@ def _compose_diff_image(
             draw.text((10, 8), title, fill=(230, 230, 240), font=font)
 
     y_top = 30 + padding
-    for i, (lbl, im) in enumerate([(label_before, img_a), (label_after, img_b), ("Diff", diff_overlay)]):
+    for i, (lbl, im) in enumerate(
+        [(label_before, img_a), (label_after, img_b), ("Diff", diff_overlay)]
+    ):
         x = padding + i * (target_w + padding)
         draw.rectangle([x, y_top, x + target_w, y_top + label_h], fill=(40, 40, 50))
         try:
             bbox_t = draw.textbbox((0, 0), lbl, font=font)
             tw = bbox_t[2] - bbox_t[0]
-            draw.text((x + (target_w - tw) // 2, y_top + 4), lbl, fill=(220, 230, 240), font=font)
+            draw.text(
+                (x + (target_w - tw) // 2, y_top + 4),
+                lbl,
+                fill=(220, 230, 240),
+                font=font,
+            )
         except Exception:
             draw.text((x + 4, y_top + 4), lbl, fill=(220, 230, 240), font=font)
         canvas.paste(im, (x, y_top + label_h))
@@ -198,8 +214,12 @@ def _draw_overlay_image(
     draw = ImageDraw.Draw(img, "RGBA")
 
     try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 14)
-        font_small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 12)
+        font = ImageFont.truetype(
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 14
+        )
+        font_small = ImageFont.truetype(
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 12
+        )
     except Exception:
         try:
             font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 14)
@@ -220,33 +240,74 @@ def _draw_overlay_image(
         try:
             bbox_t = draw.textbbox((0, 0), title, font=font)
             tw = bbox_t[2] - bbox_t[0]
-            draw.text(((width - tw) // 2, (bar_height - (bbox_t[3] - bbox_t[1])) // 2), title, fill=(240, 240, 240), font=font)
+            draw.text(
+                ((width - tw) // 2, (bar_height - (bbox_t[3] - bbox_t[1])) // 2),
+                title,
+                fill=(240, 240, 240),
+                font=font,
+            )
         except Exception:
             draw.text((10, 8), title, fill=(240, 240, 240), font=font)
 
     if bbox_lines:
         line_h = 18
-        panel_w = max(180, max((draw.textlength(line, font=font_small) for line in bbox_lines), default=180) + 20)
+        panel_w = max(
+            180,
+            max(
+                (draw.textlength(line, font=font_small) for line in bbox_lines),
+                default=180,
+            )
+            + 20,
+        )
         panel_h = line_h * len(bbox_lines) + 16
         x0 = 10
         y0 = height - panel_h - 10
-        draw.rectangle([x0, y0, x0 + panel_w, y0 + panel_h], fill=(20, 20, 30, 220), outline=(120, 200, 255, 220), width=1)
+        draw.rectangle(
+            [x0, y0, x0 + panel_w, y0 + panel_h],
+            fill=(20, 20, 30, 220),
+            outline=(120, 200, 255, 220),
+            width=1,
+        )
         for i, line in enumerate(bbox_lines):
-            draw.text((x0 + 10, y0 + 8 + i * line_h), line, fill=(220, 230, 240), font=font_small)
+            draw.text(
+                (x0 + 10, y0 + 8 + i * line_h),
+                line,
+                fill=(220, 230, 240),
+                font=font_small,
+            )
 
     if show_axis_legend:
         leg_w = 92
         leg_h = 92
         cx = width - leg_w - 10
         cy = 10 if not title else 40
-        draw.rectangle([cx, cy, cx + leg_w, cy + leg_h], fill=(15, 15, 25, 210), outline=(80, 80, 100, 220), width=1)
+        draw.rectangle(
+            [cx, cy, cx + leg_w, cy + leg_h],
+            fill=(15, 15, 25, 210),
+            outline=(80, 80, 100, 220),
+            width=1,
+        )
         origin = (cx + 24, cy + leg_h - 24)
-        draw.line([origin, (origin[0] + 50, origin[1])], fill=(220, 60, 60, 255), width=3)
-        draw.text((origin[0] + 54, origin[1] - 8), "X", fill=(220, 60, 60), font=font_small)
-        draw.line([origin, (origin[0], origin[1] - 50)], fill=(80, 200, 80, 255), width=3)
-        draw.text((origin[0] - 4, origin[1] - 70), "Y", fill=(80, 200, 80), font=font_small)
-        draw.line([origin, (origin[0] - 30, origin[1] - 30)], fill=(80, 140, 240, 255), width=3)
-        draw.text((origin[0] - 44, origin[1] - 44), "Z", fill=(80, 140, 240), font=font_small)
+        draw.line(
+            [origin, (origin[0] + 50, origin[1])], fill=(220, 60, 60, 255), width=3
+        )
+        draw.text(
+            (origin[0] + 54, origin[1] - 8), "X", fill=(220, 60, 60), font=font_small
+        )
+        draw.line(
+            [origin, (origin[0], origin[1] - 50)], fill=(80, 200, 80, 255), width=3
+        )
+        draw.text(
+            (origin[0] - 4, origin[1] - 70), "Y", fill=(80, 200, 80), font=font_small
+        )
+        draw.line(
+            [origin, (origin[0] - 30, origin[1] - 30)],
+            fill=(80, 140, 240, 255),
+            width=3,
+        )
+        draw.text(
+            (origin[0] - 44, origin[1] - 44), "Z", fill=(80, 140, 240), font=font_small
+        )
 
     if measurements:
         right_panel_lines: list[str] = []
@@ -256,19 +317,43 @@ def _draw_overlay_image(
             if distance is None:
                 continue
             right_panel_lines.append(f"{label}: {distance:.3f} mm")
-            for axis_key, axis_label in (("distance_x", "dx"), ("distance_y", "dy"), ("distance_z", "dz")):
+            for axis_key, axis_label in (
+                ("distance_x", "dx"),
+                ("distance_y", "dy"),
+                ("distance_z", "dz"),
+            ):
                 if m.get(axis_key) is not None and m.get(axis_key, 0) > 1e-6:
                     right_panel_lines.append(f"  {axis_label}: {m[axis_key]:.3f}")
 
         if right_panel_lines:
             line_h = 16
-            panel_w = max(180, max((draw.textlength(line, font=font_small) for line in right_panel_lines), default=180) + 20)
+            panel_w = max(
+                180,
+                max(
+                    (
+                        draw.textlength(line, font=font_small)
+                        for line in right_panel_lines
+                    ),
+                    default=180,
+                )
+                + 20,
+            )
             panel_h = line_h * len(right_panel_lines) + 16
             x0 = width - panel_w - 10
             y0 = height - panel_h - 10
-            draw.rectangle([x0, y0, x0 + panel_w, y0 + panel_h], fill=(20, 20, 30, 220), outline=(255, 200, 80, 220), width=1)
+            draw.rectangle(
+                [x0, y0, x0 + panel_w, y0 + panel_h],
+                fill=(20, 20, 30, 220),
+                outline=(255, 200, 80, 220),
+                width=1,
+            )
             for i, line in enumerate(right_panel_lines):
-                draw.text((x0 + 10, y0 + 8 + i * line_h), line, fill=(245, 230, 200), font=font_small)
+                draw.text(
+                    (x0 + 10, y0 + 8 + i * line_h),
+                    line,
+                    fill=(245, 230, 200),
+                    font=font_small,
+                )
 
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)
@@ -280,7 +365,9 @@ def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int)
 
     standard_order = ["Front", "Right", "Top", "Back", "Left", "Bottom", "Isometric"]
     ortho = [(k, v) for k, v in views_data.items() if k != "Isometric"]
-    ortho.sort(key=lambda x: standard_order.index(x[0]) if x[0] in standard_order else 99)
+    ortho.sort(
+        key=lambda x: standard_order.index(x[0]) if x[0] in standard_order else 99
+    )
     iso = [(k, v) for k, v in views_data.items() if k == "Isometric"]
 
     cols = 3
@@ -297,7 +384,9 @@ def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int)
     draw = ImageDraw.Draw(canvas)
 
     try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 14)
+        font = ImageFont.truetype(
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 14
+        )
         font_small = font
     except Exception:
         try:
@@ -317,22 +406,46 @@ def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int)
         x = padding + col * (tile_w + padding)
         y = padding + row * (tile_h + label_h + padding)
 
-        draw.rectangle([x - border, y - border, x + tile_w + border, y + tile_h + label_h + border], fill=border_col)
+        draw.rectangle(
+            [
+                x - border,
+                y - border,
+                x + tile_w + border,
+                y + tile_h + label_h + border,
+            ],
+            fill=border_col,
+        )
         draw.rectangle([x, y, x + tile_w, y + label_h], fill=label_bg)
 
         try:
             bbox = draw.textbbox((0, 0), name, font=font)
             tw = bbox[2] - bbox[0]
-            draw.text((x + (tile_w - tw) // 2, y + (label_h - (bbox[3] - bbox[1])) // 2), name, fill=label_fg, font=font)
+            draw.text(
+                (x + (tile_w - tw) // 2, y + (label_h - (bbox[3] - bbox[1])) // 2),
+                name,
+                fill=label_fg,
+                font=font,
+            )
         except Exception:
             draw.text((x + 4, y + 6), name, fill=label_fg, font=font)
 
         try:
-            tile_img = Image.open(io.BytesIO(base64.b64decode(b64data))).convert("RGB").resize((tile_w, tile_h), Image.LANCZOS)
+            tile_img = (
+                Image.open(io.BytesIO(base64.b64decode(b64data)))
+                .convert("RGB")
+                .resize((tile_w, tile_h), Image.LANCZOS)
+            )
             canvas.paste(tile_img, (x, y + label_h))
         except Exception as e:
-            draw.rectangle([x, y + label_h, x + tile_w, y + label_h + tile_h], fill=(40, 10, 10))
-            draw.text((x + 4, y + label_h + 4), f"Error: {e}", fill=(200, 80, 80), font=font_small)
+            draw.rectangle(
+                [x, y + label_h, x + tile_w, y + label_h + tile_h], fill=(40, 10, 10)
+            )
+            draw.text(
+                (x + 4, y + label_h + 4),
+                f"Error: {e}",
+                fill=(200, 80, 80),
+                font=font_small,
+            )
 
     if iso:
         name, b64data = iso[0]
@@ -341,22 +454,41 @@ def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int)
         x = padding
         y = padding + rows * (tile_h + label_h + padding)
 
-        draw.rectangle([x - border, y - border, x + iso_w + border, y + iso_h + label_h + border], fill=border_col)
+        draw.rectangle(
+            [x - border, y - border, x + iso_w + border, y + iso_h + label_h + border],
+            fill=border_col,
+        )
         draw.rectangle([x, y, x + iso_w, y + label_h], fill=(50, 40, 60))
 
         try:
             bbox = draw.textbbox((0, 0), name, font=font)
             tw = bbox[2] - bbox[0]
-            draw.text((x + (iso_w - tw) // 2, y + (label_h - (bbox[3] - bbox[1])) // 2), name, fill=(200, 180, 230), font=font)
+            draw.text(
+                (x + (iso_w - tw) // 2, y + (label_h - (bbox[3] - bbox[1])) // 2),
+                name,
+                fill=(200, 180, 230),
+                font=font,
+            )
         except Exception:
             draw.text((x + 4, y + 6), name, fill=(200, 180, 230), font=font)
 
         try:
-            tile_img = Image.open(io.BytesIO(base64.b64decode(b64data))).convert("RGB").resize((iso_w, iso_h), Image.LANCZOS)
+            tile_img = (
+                Image.open(io.BytesIO(base64.b64decode(b64data)))
+                .convert("RGB")
+                .resize((iso_w, iso_h), Image.LANCZOS)
+            )
             canvas.paste(tile_img, (x, y + label_h))
         except Exception as e:
-            draw.rectangle([x, y + label_h, x + iso_w, y + label_h + iso_h], fill=(40, 10, 10))
-            draw.text((x + 4, y + label_h + 4), f"Error: {e}", fill=(200, 80, 80), font=font_small)
+            draw.rectangle(
+                [x, y + label_h, x + iso_w, y + label_h + iso_h], fill=(40, 10, 10)
+            )
+            draw.text(
+                (x + 4, y + label_h + 4),
+                f"Error: {e}",
+                fill=(200, 80, 80),
+                font=font_small,
+            )
 
     buf = io.BytesIO()
     canvas.save(buf, format="PNG", optimize=True)
@@ -365,7 +497,9 @@ def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int)
 
 class ParashellConnection:
     def __init__(self, host: str = "localhost", port: int = 9875):
-        self.server = xmlrpc.client.ServerProxy(f"http://{host}:{port}", allow_none=True)
+        self.server = xmlrpc.client.ServerProxy(
+            f"http://{host}:{port}", allow_none=True
+        )
 
     def disconnect(self) -> None:
         transport = getattr(self.server, "_ServerProxy__transport", None)
@@ -382,7 +516,9 @@ class ParashellConnection:
     def create_object(self, doc_name: str, obj_data: dict[str, Any]) -> dict[str, Any]:
         return self.server.create_object(doc_name, obj_data)
 
-    def edit_object(self, doc_name: str, obj_name: str, obj_data: dict[str, Any]) -> dict[str, Any]:
+    def edit_object(
+        self, doc_name: str, obj_name: str, obj_data: dict[str, Any]
+    ) -> dict[str, Any]:
         return self.server.edit_object(doc_name, obj_name, obj_data)
 
     def delete_object(self, doc_name: str, obj_name: str) -> dict[str, Any]:
@@ -394,7 +530,9 @@ class ParashellConnection:
     def execute_code(self, code: str) -> dict[str, Any]:
         return self.server.execute_code(code)
 
-    def autosave(self, doc_name: str | None = None, fallback_dir: str | None = None) -> dict[str, Any]:
+    def autosave(
+        self, doc_name: str | None = None, fallback_dir: str | None = None
+    ) -> dict[str, Any]:
         return self.server.autosave(doc_name, fallback_dir)
 
     def get_active_screenshot(
@@ -411,12 +549,23 @@ class ParashellConnection:
     ) -> str | None:
         try:
             result = self.server.execute_code(_SCREENSHOT_SUPPORT_CHECK)
-            if not result.get("success", False) or "Current view does not support screenshots" in result.get("message", ""):
+            if not result.get(
+                "success", False
+            ) or "Current view does not support screenshots" in result.get(
+                "message", ""
+            ):
                 logger.info("Screenshot unavailable in current view")
                 return None
             return self.server.get_active_screenshot(
-                view_name, width, height, focus_object,
-                display_mode, hide, show_only, highlight, highlight_color,
+                view_name,
+                width,
+                height,
+                focus_object,
+                display_mode,
+                hide,
+                show_only,
+                highlight,
+                highlight_color,
             )
         except Exception as e:
             logger.error(f"Error getting screenshot: {e}")
@@ -436,8 +585,15 @@ class ParashellConnection:
     ) -> dict[str, str]:
         try:
             return self.server.get_ortho_views(
-                views or [], tile_width, tile_height, focus_object,
-                display_mode, hide, show_only, highlight, highlight_color,
+                views or [],
+                tile_width,
+                tile_height,
+                focus_object,
+                display_mode,
+                hide,
+                show_only,
+                highlight,
+                highlight_color,
             )
         except Exception as e:
             logger.error(f"Error getting ortho views: {e}")
@@ -455,7 +611,9 @@ class ParashellConnection:
         height: int | None = None,
     ) -> dict[str, Any]:
         try:
-            return self.server.move_viewport(action, params or {}, take_screenshot, width, height)
+            return self.server.move_viewport(
+                action, params or {}, take_screenshot, width, height
+            )
         except Exception as e:
             logger.error(f"Error in move_viewport: {e}")
             return {"success": False, "error": str(e), "screenshot": None}
@@ -504,7 +662,9 @@ class ParashellConnection:
         constraints: list[dict[str, Any]],
         recompute: bool,
     ) -> dict[str, Any]:
-        return self.server.add_sketch_constraints(doc_name, sketch_name, constraints, recompute)
+        return self.server.add_sketch_constraints(
+            doc_name, sketch_name, constraints, recompute
+        )
 
     def clear_sketch_constraints(
         self,
@@ -513,7 +673,9 @@ class ParashellConnection:
         indices: list[int] | None,
         recompute: bool,
     ) -> dict[str, Any]:
-        return self.server.clear_sketch_constraints(doc_name, sketch_name, indices, recompute)
+        return self.server.clear_sketch_constraints(
+            doc_name, sketch_name, indices, recompute
+        )
 
     def recompute_document(
         self,
@@ -552,7 +714,12 @@ class ParashellConnection:
         only_invalid: bool,
     ) -> dict[str, Any]:
         return self.server.check_geometry(
-            doc_name, obj_names, run_bop_check, min_edge_length, min_face_area, only_invalid
+            doc_name,
+            obj_names,
+            run_bop_check,
+            min_edge_length,
+            min_face_area,
+            only_invalid,
         )
 
     def analyze_mass_properties(
@@ -574,7 +741,13 @@ class ParashellConnection:
         max_volume_discrepancy: float,
     ) -> dict[str, Any]:
         return self.server.verify_solid(
-            doc_name, target, samples, tolerance, expected_solids, min_fill_ratio, max_volume_discrepancy
+            doc_name,
+            target,
+            samples,
+            tolerance,
+            expected_solids,
+            min_fill_ratio,
+            max_volume_discrepancy,
         )
 
     def check_interferences(
@@ -584,7 +757,9 @@ class ParashellConnection:
         clearance: float,
         compute_volume: bool,
     ) -> dict[str, Any]:
-        return self.server.check_interferences(doc_name, obj_names, clearance, compute_volume)
+        return self.server.check_interferences(
+            doc_name, obj_names, clearance, compute_volume
+        )
 
     def validate_document(
         self,
@@ -597,7 +772,9 @@ class ParashellConnection:
     def list_documents(self) -> list[str]:
         return self.server.list_documents()
 
-    def create_objects(self, doc_name: str, items: list[dict[str, Any]], recompute: bool) -> dict[str, Any]:
+    def create_objects(
+        self, doc_name: str, items: list[dict[str, Any]], recompute: bool
+    ) -> dict[str, Any]:
         return self.server.create_objects(doc_name, items, recompute)
 
     def create_pattern(
@@ -612,10 +789,19 @@ class ParashellConnection:
         recompute: bool,
     ) -> dict[str, Any]:
         return self.server.create_pattern(
-            doc_name, source_object, kind, count, params or {}, copy_mode, name_prefix, recompute
+            doc_name,
+            source_object,
+            kind,
+            count,
+            params or {},
+            copy_mode,
+            name_prefix,
+            recompute,
         )
 
-    def make_ring(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+    def make_ring(
+        self, doc_name: str, name: str, params: dict[str, Any], recompute: bool
+    ) -> dict[str, Any]:
         return self.server.make_ring(doc_name, name, params, recompute)
 
     def make_strut_between_points(
@@ -626,9 +812,13 @@ class ParashellConnection:
     def make_segment_between_points(
         self, doc_name: str, name: str, params: dict[str, Any], recompute: bool
     ) -> dict[str, Any]:
-        return self.server.make_segment_between_points(doc_name, name, params, recompute)
+        return self.server.make_segment_between_points(
+            doc_name, name, params, recompute
+        )
 
-    def make_gear(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+    def make_gear(
+        self, doc_name: str, name: str, params: dict[str, Any], recompute: bool
+    ) -> dict[str, Any]:
         return self.server.make_gear(doc_name, name, params, recompute)
 
     def boolean_op(
@@ -642,28 +832,48 @@ class ParashellConnection:
         verify_growth: bool = True,
     ) -> dict[str, Any]:
         return self.server.boolean_op(
-            doc_name, operation, operands, result_name, delete_operands, recompute, verify_growth
+            doc_name,
+            operation,
+            operands,
+            result_name,
+            delete_operands,
+            recompute,
+            verify_growth,
         )
 
-    def make_hollow_box(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+    def make_hollow_box(
+        self, doc_name: str, name: str, params: dict[str, Any], recompute: bool
+    ) -> dict[str, Any]:
         return self.server.make_hollow_box(doc_name, name, params, recompute)
 
-    def make_hollow_cylinder(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+    def make_hollow_cylinder(
+        self, doc_name: str, name: str, params: dict[str, Any], recompute: bool
+    ) -> dict[str, Any]:
         return self.server.make_hollow_cylinder(doc_name, name, params, recompute)
 
-    def make_arch_opening(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+    def make_arch_opening(
+        self, doc_name: str, name: str, params: dict[str, Any], recompute: bool
+    ) -> dict[str, Any]:
         return self.server.make_arch_opening(doc_name, name, params, recompute)
 
-    def make_crenellated_wall(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+    def make_crenellated_wall(
+        self, doc_name: str, name: str, params: dict[str, Any], recompute: bool
+    ) -> dict[str, Any]:
         return self.server.make_crenellated_wall(doc_name, name, params, recompute)
 
-    def make_pyramid(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+    def make_pyramid(
+        self, doc_name: str, name: str, params: dict[str, Any], recompute: bool
+    ) -> dict[str, Any]:
         return self.server.make_pyramid(doc_name, name, params, recompute)
 
-    def make_sketch_extrude(self, doc_name: str, name: str, params: dict[str, Any], recompute: bool) -> dict[str, Any]:
+    def make_sketch_extrude(
+        self, doc_name: str, name: str, params: dict[str, Any], recompute: bool
+    ) -> dict[str, Any]:
         return self.server.make_sketch_extrude(doc_name, name, params, recompute)
 
-    def set_appearance(self, doc_name: str, targets: list[str], properties: dict[str, Any]) -> dict[str, Any]:
+    def set_appearance(
+        self, doc_name: str, targets: list[str], properties: dict[str, Any]
+    ) -> dict[str, Any]:
         return self.server.set_appearance(doc_name, targets, properties)
 
     def get_bounding_box(self, doc_name: str, target: str) -> dict[str, Any]:
@@ -677,10 +887,14 @@ class ParashellConnection:
     ) -> dict[str, Any]:
         return self.server.create_group(doc_name, name, members or [], parent)
 
-    def add_to_group(self, doc_name: str, group: str, members: list[str]) -> dict[str, Any]:
+    def add_to_group(
+        self, doc_name: str, group: str, members: list[str]
+    ) -> dict[str, Any]:
         return self.server.add_to_group(doc_name, group, members)
 
-    def remove_from_group(self, doc_name: str, group: str, members: list[str]) -> dict[str, Any]:
+    def remove_from_group(
+        self, doc_name: str, group: str, members: list[str]
+    ) -> dict[str, Any]:
         return self.server.remove_from_group(doc_name, group, members)
 
     def begin_transaction(self, doc_name: str, label: str | None) -> dict[str, Any]:
@@ -713,7 +927,9 @@ async def server_lifespan(server: FastMCP) -> AsyncIterator[Dict[str, Any]]:
             logger.info("Successfully connected to Parashell on startup")
         except Exception as e:
             logger.warning(f"Could not connect to Parashell on startup: {str(e)}")
-            logger.warning("Make sure the Parashell addon is running before using Parashell resources or tools")
+            logger.warning(
+                "Make sure the Parashell addon is running before using Parashell resources or tools"
+            )
         yield {}
     finally:
         if state.parashell_connection:
@@ -745,7 +961,9 @@ def get_parashell_connection() -> ParashellConnection:
         if not state.parashell_connection.ping():
             logger.error("Failed to ping Parashell")
             state.parashell_connection = None
-            raise Exception("Failed to connect to Parashell. Make sure the Parashell addon is running.")
+            raise Exception(
+                "Failed to connect to Parashell. Make sure the Parashell addon is running."
+            )
     return state.parashell_connection
 
 
@@ -759,7 +977,9 @@ def create_document(ctx: Context, name: str) -> list[TextContent]:
     try:
         res = get_parashell_connection().create_document(name)
         if res["success"]:
-            return text_response(f"Document '{res['document_name']}' created successfully")
+            return text_response(
+                f"Document '{res['document_name']}' created successfully"
+            )
         return text_response(f"Failed to create document: {res['error']}")
     except Exception as e:
         logger.error(f"Failed to create document: {str(e)}")
@@ -795,10 +1015,14 @@ def create_object(
         res = parashell.create_object(doc_name, obj_data)
         screenshot = parashell.get_active_screenshot()
         if res["success"]:
-            response = text_response(f"Object '{res['object_name']}' created successfully")
+            response = text_response(
+                f"Object '{res['object_name']}' created successfully"
+            )
         else:
             response = text_response(f"Failed to create object: {res['error']}")
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"Failed to create object: {str(e)}")
         return text_response(f"Failed to create object: {str(e)}")
@@ -820,17 +1044,23 @@ def edit_object(
         res = parashell.edit_object(doc_name, obj_name, {"Properties": obj_properties})
         screenshot = parashell.get_active_screenshot()
         if res["success"]:
-            response = text_response(f"Object '{res['object_name']}' edited successfully")
+            response = text_response(
+                f"Object '{res['object_name']}' edited successfully"
+            )
         else:
             response = text_response(f"Failed to edit object: {res['error']}")
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"Failed to edit object: {str(e)}")
         return text_response(f"Failed to edit object: {str(e)}")
 
 
 @mcp.tool()
-def delete_object(ctx: Context, doc_name: str, obj_name: str) -> list[TextContent | ImageContent]:
+def delete_object(
+    ctx: Context, doc_name: str, obj_name: str
+) -> list[TextContent | ImageContent]:
     """Delete an object from a Parashell document.
 
     Args:
@@ -842,10 +1072,14 @@ def delete_object(ctx: Context, doc_name: str, obj_name: str) -> list[TextConten
         res = parashell.delete_object(doc_name, obj_name)
         screenshot = parashell.get_active_screenshot()
         if res["success"]:
-            response = text_response(f"Object '{res['object_name']}' deleted successfully")
+            response = text_response(
+                f"Object '{res['object_name']}' deleted successfully"
+            )
         else:
             response = text_response(f"Failed to delete object: {res['error']}")
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"Failed to delete object: {str(e)}")
         return text_response(f"Failed to delete object: {str(e)}")
@@ -877,7 +1111,9 @@ def execute_code(ctx: Context, code: str) -> list[TextContent | ImageContent]:
             response = text_response(
                 f"{autosave_summary}\nFailed to execute code: {res['error']}"
             )
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"Failed to execute code: {str(e)}")
         return text_response(f"Failed to execute code: {str(e)}")
@@ -916,11 +1152,24 @@ def autosave(
 @mcp.tool()
 def get_view(
     ctx: Context,
-    view_name: Literal["Isometric", "Front", "Top", "Right", "Back", "Left", "Bottom", "Dimetric", "Trimetric"],
+    view_name: Literal[
+        "Isometric",
+        "Front",
+        "Top",
+        "Right",
+        "Back",
+        "Left",
+        "Bottom",
+        "Dimetric",
+        "Trimetric",
+    ],
     width: int | None = None,
     height: int | None = None,
     focus_object: str | None = None,
-    display_mode: Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"] | None = None,
+    display_mode: (
+        Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"]
+        | None
+    ) = None,
     hide: list[str] | None = None,
     show_only: list[str] | None = None,
     highlight: list[str] | None = None,
@@ -954,8 +1203,15 @@ def get_view(
     """
     color_arg = tuple(highlight_color) if highlight_color else None
     screenshot = get_parashell_connection().get_active_screenshot(
-        view_name, width, height, focus_object,
-        display_mode, hide, show_only, highlight, color_arg,
+        view_name,
+        width,
+        height,
+        focus_object,
+        display_mode,
+        hide,
+        show_only,
+        highlight,
+        color_arg,
     )
     if screenshot is not None:
         size_kb = len(screenshot) * 3 / 4 / 1024
@@ -978,7 +1234,9 @@ def get_view(
             ),
             ImageContent(type="image", data=screenshot, mimeType="image/png"),
         ]
-    return text_response("Cannot get screenshot in the current view type (such as TechDraw or Spreadsheet)")
+    return text_response(
+        "Cannot get screenshot in the current view type (such as TechDraw or Spreadsheet)"
+    )
 
 
 @mcp.tool()
@@ -989,7 +1247,10 @@ def get_ortho(
     tile_height: int = 360,
     focus_object: str | None = None,
     include_isometric: bool = True,
-    display_mode: Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"] | None = None,
+    display_mode: (
+        Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"]
+        | None
+    ) = None,
     hide: list[str] | None = None,
     show_only: list[str] | None = None,
     highlight: list[str] | None = None,
@@ -1034,12 +1295,21 @@ def get_ortho(
         parashell = get_parashell_connection()
         color_arg = tuple(highlight_color) if highlight_color else None
         views_data = parashell.get_ortho_views(
-            views, tile_width, tile_height, focus_object,
-            display_mode, hide, show_only, highlight, color_arg,
+            views,
+            tile_width,
+            tile_height,
+            focus_object,
+            display_mode,
+            hide,
+            show_only,
+            highlight,
+            color_arg,
         )
 
         if not views_data:
-            return text_response("No views could be captured. Ensure a 3D view is active in Parashell.")
+            return text_response(
+                "No views could be captured. Ensure a 3D view is active in Parashell."
+            )
 
         overrides: list[str] = []
         if display_mode:
@@ -1056,7 +1326,11 @@ def get_ortho(
             composite_b64 = _composite_ortho_views(views_data, tile_width, tile_height)
             captured = list(views_data.keys())
             size_kb = len(composite_b64) * 3 / 4 / 1024
-            focus_part = f", focused on '{focus_object}'" if focus_object else ", fit-all per view"
+            focus_part = (
+                f", focused on '{focus_object}'"
+                if focus_object
+                else ", fit-all per view"
+            )
             return [
                 TextContent(
                     type="text",
@@ -1076,7 +1350,10 @@ def get_ortho(
                         f"Pillow not available for compositing — returning individual tiles.{override_part}"
                     ),
                 ),
-                *[ImageContent(type="image", data=b64, mimeType="image/png") for b64 in views_data.values()],
+                *[
+                    ImageContent(type="image", data=b64, mimeType="image/png")
+                    for b64 in views_data.values()
+                ],
             ]
     except Exception as e:
         logger.error(f"get_ortho failed: {e}")
@@ -1086,7 +1363,16 @@ def get_ortho(
 @mcp.tool()
 def move_viewport(
     ctx: Context,
-    action: Literal["fit_all", "zoom_in", "zoom_out", "zoom_to_object", "navicube", "pan", "rotate", "set_camera"],
+    action: Literal[
+        "fit_all",
+        "zoom_in",
+        "zoom_out",
+        "zoom_to_object",
+        "navicube",
+        "pan",
+        "rotate",
+        "set_camera",
+    ],
     params: dict[str, Any] | None = None,
     get_screenshot: bool = True,
     width: int | None = None,
@@ -1126,15 +1412,22 @@ def move_viewport(
     """
     try:
         parashell = get_parashell_connection()
-        result = parashell.move_viewport(action, params or {}, get_screenshot, width, height)
+        result = parashell.move_viewport(
+            action, params or {}, get_screenshot, width, height
+        )
 
         if not result.get("success"):
-            return text_response(f"Viewport action '{action}' failed: {result.get('error')}")
+            return text_response(
+                f"Viewport action '{action}' failed: {result.get('error')}"
+            )
 
         screenshot = result.get("screenshot")
         if screenshot:
             return [
-                TextContent(type="text", text=f"Viewport action '{action}' applied successfully."),
+                TextContent(
+                    type="text",
+                    text=f"Viewport action '{action}' applied successfully.",
+                ),
                 ImageContent(type="image", data=screenshot, mimeType="image/png"),
             ]
         return text_response(f"Viewport action '{action}' applied successfully.")
@@ -1181,7 +1474,9 @@ def reset_view(
 
 
 @mcp.tool()
-def insert_part_from_library(ctx: Context, relative_path: str) -> list[TextContent | ImageContent]:
+def insert_part_from_library(
+    ctx: Context, relative_path: str
+) -> list[TextContent | ImageContent]:
     """Insert a part from the Parashell parts library addon.
 
     Args:
@@ -1194,8 +1489,12 @@ def insert_part_from_library(ctx: Context, relative_path: str) -> list[TextConte
         if res["success"]:
             response = text_response(f"Part inserted from library: {res['message']}")
         else:
-            response = text_response(f"Failed to insert part from library: {res['error']}")
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+            response = text_response(
+                f"Failed to insert part from library: {res['error']}"
+            )
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"Failed to insert part from library: {str(e)}")
         return text_response(f"Failed to insert part from library: {str(e)}")
@@ -1212,14 +1511,18 @@ def get_objects(ctx: Context, doc_name: str) -> list[TextContent | ImageContent]
         parashell = get_parashell_connection()
         screenshot = parashell.get_active_screenshot()
         response = json_response(parashell.get_objects(doc_name))
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"Failed to get objects: {str(e)}")
         return text_response(f"Failed to get objects: {str(e)}")
 
 
 @mcp.tool()
-def get_object(ctx: Context, doc_name: str, obj_name: str) -> list[TextContent | ImageContent]:
+def get_object(
+    ctx: Context, doc_name: str, obj_name: str
+) -> list[TextContent | ImageContent]:
     """Get a specific object and its properties from a Parashell document.
 
     Args:
@@ -1230,7 +1533,9 @@ def get_object(ctx: Context, doc_name: str, obj_name: str) -> list[TextContent |
         parashell = get_parashell_connection()
         screenshot = parashell.get_active_screenshot()
         response = json_response(parashell.get_object(doc_name, obj_name))
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"Failed to get object: {str(e)}")
         return text_response(f"Failed to get object: {str(e)}")
@@ -1242,7 +1547,9 @@ def get_parts_list(ctx: Context) -> list[TextContent]:
     parts = get_parashell_connection().get_parts_list()
     if parts:
         return json_response(parts)
-    return text_response("No parts found in the parts library. You must add parts_library addon.")
+    return text_response(
+        "No parts found in the parts library. You must add parts_library addon."
+    )
 
 
 @mcp.tool()
@@ -1329,15 +1636,21 @@ def edit_sketch_geometry(
         )
         screenshot = parashell.get_active_screenshot()
         if res.get("success"):
-            response = json_response({
-                "operation": operation,
-                "added_indices": res.get("added_indices", []),
-                "deleted_indices": res.get("deleted_indices", []),
-                "geometry_count": res.get("geometry_count", 0),
-            })
+            response = json_response(
+                {
+                    "operation": operation,
+                    "added_indices": res.get("added_indices", []),
+                    "deleted_indices": res.get("deleted_indices", []),
+                    "geometry_count": res.get("geometry_count", 0),
+                }
+            )
         else:
-            response = text_response(f"Failed to edit sketch geometry: {res.get('error')}")
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+            response = text_response(
+                f"Failed to edit sketch geometry: {res.get('error')}"
+            )
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"Failed to edit sketch geometry: {e}")
         return text_response(f"Failed to edit sketch geometry: {e}")
@@ -1395,16 +1708,24 @@ def add_sketch_constraints(
     """
     try:
         parashell = get_parashell_connection()
-        res = parashell.add_sketch_constraints(doc_name, sketch_name, constraints, recompute)
+        res = parashell.add_sketch_constraints(
+            doc_name, sketch_name, constraints, recompute
+        )
         screenshot = parashell.get_active_screenshot()
         if res.get("success"):
-            response = json_response({
-                "added_indices": res.get("added_indices", []),
-                "constraint_count": res.get("constraint_count", 0),
-            })
+            response = json_response(
+                {
+                    "added_indices": res.get("added_indices", []),
+                    "constraint_count": res.get("constraint_count", 0),
+                }
+            )
         else:
-            response = text_response(f"Failed to add sketch constraints: {res.get('error')}")
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+            response = text_response(
+                f"Failed to add sketch constraints: {res.get('error')}"
+            )
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"Failed to add sketch constraints: {e}")
         return text_response(f"Failed to add sketch constraints: {e}")
@@ -1432,16 +1753,24 @@ def clear_sketch_constraints(
     """
     try:
         parashell = get_parashell_connection()
-        res = parashell.clear_sketch_constraints(doc_name, sketch_name, indices, recompute)
+        res = parashell.clear_sketch_constraints(
+            doc_name, sketch_name, indices, recompute
+        )
         screenshot = parashell.get_active_screenshot()
         if res.get("success"):
-            response = json_response({
-                "deleted_indices": res.get("deleted_indices", []),
-                "constraint_count": res.get("constraint_count", 0),
-            })
+            response = json_response(
+                {
+                    "deleted_indices": res.get("deleted_indices", []),
+                    "constraint_count": res.get("constraint_count", 0),
+                }
+            )
         else:
-            response = text_response(f"Failed to clear sketch constraints: {res.get('error')}")
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+            response = text_response(
+                f"Failed to clear sketch constraints: {res.get('error')}"
+            )
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"Failed to clear sketch constraints: {e}")
         return text_response(f"Failed to clear sketch constraints: {e}")
@@ -1493,11 +1822,18 @@ def recompute_document(
             )
             response: ToolResponse = [
                 TextContent(type="text", text=header),
-                TextContent(type="text", text=json.dumps({"results": results}, ensure_ascii=False, indent=2, default=str)),
+                TextContent(
+                    type="text",
+                    text=json.dumps(
+                        {"results": results}, ensure_ascii=False, indent=2, default=str
+                    ),
+                ),
             ]
         else:
             response = text_response(f"Failed to recompute: {res.get('error')}")
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"Failed to recompute: {e}")
         return text_response(f"Failed to recompute: {e}")
@@ -1537,7 +1873,9 @@ def check_objects(
                         fields are still reported regardless.
     """
     try:
-        res = get_parashell_connection().check_objects(doc_name, obj_names, only_unhealthy)
+        res = get_parashell_connection().check_objects(
+            doc_name, obj_names, only_unhealthy
+        )
         if not res.get("success"):
             return text_response(f"Failed to check objects: {res.get('error')}")
 
@@ -1546,7 +1884,11 @@ def check_objects(
         object_count = int(res.get("object_count", 0))
         missing = res.get("missing_objects", []) or []
         missing_part = f" Missing: {missing}." if missing else ""
-        verdict = "All checked objects are healthy." if unhealthy_count == 0 else f"{unhealthy_count} unhealthy object(s) detected."
+        verdict = (
+            "All checked objects are healthy."
+            if unhealthy_count == 0
+            else f"{unhealthy_count} unhealthy object(s) detected."
+        )
 
         header = (
             f"Health scan of '{res.get('document')}': checked {checked_count} of "
@@ -1562,7 +1904,10 @@ def check_objects(
         }
         return [
             TextContent(type="text", text=header),
-            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+            TextContent(
+                type="text",
+                text=json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+            ),
         ]
     except Exception as e:
         logger.error(f"Failed to check objects: {e}")
@@ -1637,17 +1982,22 @@ def get_feature_tree(
                          that are not inside a body. Default True.
     """
     try:
-        res = get_parashell_connection().get_feature_tree(doc_name, body_name, include_orphans)
+        res = get_parashell_connection().get_feature_tree(
+            doc_name, body_name, include_orphans
+        )
         if not res.get("success"):
             return text_response(f"Failed to get feature tree: {res.get('error')}")
 
         bodies = res.get("bodies", []) or []
         orphans = res.get("orphan_features", []) or []
-        body_summary = ", ".join(
-            f"{b.get('name')}: {b.get('feature_count', 0)} features, "
-            f"{b.get('sketch_count', 0)} sketches"
-            for b in bodies
-        ) or "no PartDesign bodies"
+        body_summary = (
+            ", ".join(
+                f"{b.get('name')}: {b.get('feature_count', 0)} features, "
+                f"{b.get('sketch_count', 0)} sketches"
+                for b in bodies
+            )
+            or "no PartDesign bodies"
+        )
 
         header = (
             f"Feature tree for '{res.get('document')}': {len(bodies)} body(ies) "
@@ -1661,7 +2011,10 @@ def get_feature_tree(
         }
         return [
             TextContent(type="text", text=header),
-            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+            TextContent(
+                type="text",
+                text=json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+            ),
         ]
     except Exception as e:
         logger.error(f"Failed to get feature tree: {e}")
@@ -1718,7 +2071,12 @@ def check_geometry(
     """
     try:
         res = get_parashell_connection().check_geometry(
-            doc_name, obj_names, run_bop_check, min_edge_length, min_face_area, only_invalid
+            doc_name,
+            obj_names,
+            run_bop_check,
+            min_edge_length,
+            min_face_area,
+            only_invalid,
         )
         if not res.get("success"):
             return text_response(f"Failed to check geometry: {res.get('error')}")
@@ -1748,7 +2106,10 @@ def check_geometry(
         }
         return [
             TextContent(type="text", text=header),
-            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+            TextContent(
+                type="text",
+                text=json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+            ),
         ]
     except Exception as e:
         logger.error(f"Failed to check geometry: {e}")
@@ -1791,16 +2152,21 @@ def analyze_mass_properties(
                  (mm-based volume).
     """
     try:
-        res = get_parashell_connection().analyze_mass_properties(doc_name, target, density)
+        res = get_parashell_connection().analyze_mass_properties(
+            doc_name, target, density
+        )
         if not res.get("success"):
-            return text_response(f"Failed to analyze mass properties: {res.get('error')}")
+            return text_response(
+                f"Failed to analyze mass properties: {res.get('error')}"
+            )
 
         volume = res.get("volume")
         mass = res.get("mass")
         com = res.get("center_of_mass") or {}
         com_text = (
             f"({com.get('x', 0):.3f}, {com.get('y', 0):.3f}, {com.get('z', 0):.3f})"
-            if com else "n/a"
+            if com
+            else "n/a"
         )
         mass_text = f", mass={mass:.6g}" if mass is not None else ""
         vol_text = f"{volume:.6g}" if isinstance(volume, (int, float)) else "n/a"
@@ -1811,7 +2177,10 @@ def analyze_mass_properties(
         payload = {k: v for k, v in res.items() if k != "success"}
         return [
             TextContent(type="text", text=header),
-            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+            TextContent(
+                type="text",
+                text=json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+            ),
         ]
     except Exception as e:
         logger.error(f"Failed to analyze mass properties: {e}")
@@ -1869,7 +2238,13 @@ def verify_solid(
     """
     try:
         res = get_parashell_connection().verify_solid(
-            doc_name, target, samples, tolerance, expected_solids, min_fill_ratio, max_volume_discrepancy
+            doc_name,
+            target,
+            samples,
+            tolerance,
+            expected_solids,
+            min_fill_ratio,
+            max_volume_discrepancy,
         )
         if not res.get("success"):
             return text_response(f"Failed to verify solid: {res.get('error')}")
@@ -1894,7 +2269,10 @@ def verify_solid(
         payload = {k: v for k, v in res.items() if k != "success"}
         return [
             TextContent(type="text", text=header),
-            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+            TextContent(
+                type="text",
+                text=json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+            ),
         ]
     except Exception as e:
         logger.error(f"Failed to verify solid: {e}")
@@ -1944,7 +2322,9 @@ def check_interferences(
                         Set False for a faster status-only scan.
     """
     try:
-        res = get_parashell_connection().check_interferences(doc_name, obj_names, clearance, compute_volume)
+        res = get_parashell_connection().check_interferences(
+            doc_name, obj_names, clearance, compute_volume
+        )
         if not res.get("success"):
             return text_response(f"Failed to check interferences: {res.get('error')}")
 
@@ -1968,7 +2348,10 @@ def check_interferences(
         payload = {k: v for k, v in res.items() if k != "success"}
         return [
             TextContent(type="text", text=header),
-            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+            TextContent(
+                type="text",
+                text=json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+            ),
         ]
     except Exception as e:
         logger.error(f"Failed to check interferences: {e}")
@@ -2010,7 +2393,9 @@ def validate_document(
                        Boolean Operation self-intersection check on each shape.
     """
     try:
-        res = get_parashell_connection().validate_document(doc_name, deep_geometry, run_bop_check)
+        res = get_parashell_connection().validate_document(
+            doc_name, deep_geometry, run_bop_check
+        )
         if not res.get("success"):
             return text_response(f"Failed to validate document: {res.get('error')}")
 
@@ -2026,7 +2411,10 @@ def validate_document(
         payload = {k: v for k, v in res.items() if k != "success"}
         return [
             TextContent(type="text", text=header),
-            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+            TextContent(
+                type="text",
+                text=json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+            ),
         ]
     except Exception as e:
         logger.error(f"Failed to validate document: {e}")
@@ -2091,7 +2479,10 @@ def take_snapshot(
         }
         return [
             TextContent(type="text", text=header),
-            TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2, default=str)),
+            TextContent(
+                type="text",
+                text=json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+            ),
         ]
     except Exception as e:
         logger.error(f"Failed to take snapshot: {e}")
@@ -2137,13 +2528,17 @@ def create_objects(
         if not res.get("success"):
             response = text_response(f"Failed batch create: {res.get('error')}")
         else:
-            response = json_response({
-                "created_count": res.get("created_count", 0),
-                "error_count": res.get("error_count", 0),
-                "created": res.get("created", []),
-                "errors": res.get("errors", []),
-            })
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+            response = json_response(
+                {
+                    "created_count": res.get("created_count", 0),
+                    "error_count": res.get("error_count", 0),
+                    "created": res.get("created", []),
+                    "errors": res.get("errors", []),
+                }
+            )
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"create_objects failed: {e}")
         return text_response(f"create_objects failed: {e}")
@@ -2210,19 +2605,30 @@ def create_pattern(
     try:
         parashell = get_parashell_connection()
         res = parashell.create_pattern(
-            doc_name, source_object, kind, count, params, copy_mode, name_prefix, recompute
+            doc_name,
+            source_object,
+            kind,
+            count,
+            params,
+            copy_mode,
+            name_prefix,
+            recompute,
         )
         screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"create_pattern failed: {res.get('error')}")
         else:
-            response = json_response({
-                "source": res.get("source"),
-                "kind": res.get("kind"),
-                "count": res.get("count", 0),
-                "created": res.get("created", []),
-            })
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+            response = json_response(
+                {
+                    "source": res.get("source"),
+                    "kind": res.get("kind"),
+                    "count": res.get("count", 0),
+                    "created": res.get("created", []),
+                }
+            )
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"create_pattern failed: {e}")
         return text_response(f"create_pattern failed: {e}")
@@ -2273,7 +2679,9 @@ def make_ring(
             response = text_response(f"make_ring failed: {res.get('error')}")
         else:
             response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"make_ring failed: {e}")
         return text_response(f"make_ring failed: {e}")
@@ -2310,10 +2718,14 @@ def make_strut_between_points(
         res = parashell.make_strut_between_points(doc_name, name, params, recompute)
         screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
-            response = text_response(f"make_strut_between_points failed: {res.get('error')}")
+            response = text_response(
+                f"make_strut_between_points failed: {res.get('error')}"
+            )
         else:
             response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"make_strut_between_points failed: {e}")
         return text_response(f"make_strut_between_points failed: {e}")
@@ -2381,7 +2793,9 @@ def make_gear(
             response = text_response(f"make_gear failed: {res.get('error')}")
         else:
             response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"make_gear failed: {e}")
         return text_response(f"make_gear failed: {e}")
@@ -2442,10 +2856,14 @@ def make_segment_between_points(
         res = parashell.make_segment_between_points(doc_name, name, params, recompute)
         screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
-            response = text_response(f"make_segment_between_points failed: {res.get('error')}")
+            response = text_response(
+                f"make_segment_between_points failed: {res.get('error')}"
+            )
         else:
             response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"make_segment_between_points failed: {e}")
         return text_response(f"make_segment_between_points failed: {e}")
@@ -2501,11 +2919,19 @@ def boolean_op(
     try:
         parashell = get_parashell_connection()
         res = parashell.boolean_op(
-            doc_name, operation, operands, result_name, delete_operands, recompute, verify_growth
+            doc_name,
+            operation,
+            operands,
+            result_name,
+            delete_operands,
+            recompute,
+            verify_growth,
         )
         screenshot = parashell.get_active_screenshot()
         response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"boolean_op failed: {e}")
         return text_response(f"boolean_op failed: {e}")
@@ -2560,7 +2986,9 @@ def make_hollow_box(
             response = text_response(f"make_hollow_box failed: {res.get('error')}")
         else:
             response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"make_hollow_box failed: {e}")
         return text_response(f"make_hollow_box failed: {e}")
@@ -2612,7 +3040,9 @@ def make_hollow_cylinder(
             response = text_response(f"make_hollow_cylinder failed: {res.get('error')}")
         else:
             response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"make_hollow_cylinder failed: {e}")
         return text_response(f"make_hollow_cylinder failed: {e}")
@@ -2674,7 +3104,9 @@ def make_arch_opening(
             response = text_response(f"make_arch_opening failed: {res.get('error')}")
         else:
             response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"make_arch_opening failed: {e}")
         return text_response(f"make_arch_opening failed: {e}")
@@ -2732,10 +3164,14 @@ def make_crenellated_wall(
         res = parashell.make_crenellated_wall(doc_name, name, params, recompute)
         screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
-            response = text_response(f"make_crenellated_wall failed: {res.get('error')}")
+            response = text_response(
+                f"make_crenellated_wall failed: {res.get('error')}"
+            )
         else:
             response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"make_crenellated_wall failed: {e}")
         return text_response(f"make_crenellated_wall failed: {e}")
@@ -2803,7 +3239,9 @@ def make_pyramid(
             response = text_response(f"make_pyramid failed: {res.get('error')}")
         else:
             response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"make_pyramid failed: {e}")
         return text_response(f"make_pyramid failed: {e}")
@@ -2865,7 +3303,9 @@ def make_sketch_extrude(
             response = text_response(f"make_sketch_extrude failed: {res.get('error')}")
         else:
             response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"make_sketch_extrude failed: {e}")
         return text_response(f"make_sketch_extrude failed: {e}")
@@ -2902,11 +3342,13 @@ def set_appearance(
         res = get_parashell_connection().set_appearance(doc_name, targets, properties)
         if not res.get("success"):
             return text_response(f"set_appearance failed: {res.get('error')}")
-        return json_response({
-            "applied": res.get("applied", []),
-            "missing": res.get("missing", []),
-            "errors": res.get("errors", []),
-        })
+        return json_response(
+            {
+                "applied": res.get("applied", []),
+                "missing": res.get("missing", []),
+                "errors": res.get("errors", []),
+            }
+        )
     except Exception as e:
         logger.error(f"set_appearance failed: {e}")
         return text_response(f"set_appearance failed: {e}")
@@ -2932,11 +3374,13 @@ def get_bounding_box(
         res = get_parashell_connection().get_bounding_box(doc_name, target)
         if not res.get("success"):
             return text_response(f"get_bounding_box failed: {res.get('error')}")
-        return json_response({
-            "object": res.get("object"),
-            "subelement": res.get("subelement", ""),
-            "bbox": res.get("bbox"),
-        })
+        return json_response(
+            {
+                "object": res.get("object"),
+                "subelement": res.get("subelement", ""),
+                "bbox": res.get("bbox"),
+            }
+        )
     except Exception as e:
         logger.error(f"get_bounding_box failed: {e}")
         return text_response(f"get_bounding_box failed: {e}")
@@ -2980,7 +3424,17 @@ def measure_distance(
 def get_view_with_overlays(
     ctx: Context,
     doc_name: str,
-    view_name: Literal["Isometric", "Front", "Top", "Right", "Back", "Left", "Bottom", "Dimetric", "Trimetric"] = "Isometric",
+    view_name: Literal[
+        "Isometric",
+        "Front",
+        "Top",
+        "Right",
+        "Back",
+        "Left",
+        "Bottom",
+        "Dimetric",
+        "Trimetric",
+    ] = "Isometric",
     bbox_objects: list[str] | None = None,
     measurements: list[dict[str, Any]] | None = None,
     title: str | None = None,
@@ -2988,7 +3442,10 @@ def get_view_with_overlays(
     width: int | None = None,
     height: int | None = None,
     focus_object: str | None = None,
-    display_mode: Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"] | None = None,
+    display_mode: (
+        Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"]
+        | None
+    ) = None,
     hide: list[str] | None = None,
     show_only: list[str] | None = None,
     highlight: list[str] | None = None,
@@ -3025,8 +3482,15 @@ def get_view_with_overlays(
     try:
         parashell = get_parashell_connection()
         screenshot = parashell.get_active_screenshot(
-            view_name, width, height, focus_object,
-            display_mode, hide, show_only, highlight, None,
+            view_name,
+            width,
+            height,
+            focus_object,
+            display_mode,
+            hide,
+            show_only,
+            highlight,
+            None,
         )
         if screenshot is None:
             return text_response("Cannot get screenshot in the current view type")
@@ -3094,11 +3558,24 @@ def get_view_with_overlays(
 def capture_view_baseline(
     ctx: Context,
     label: str,
-    view_name: Literal["Isometric", "Front", "Top", "Right", "Back", "Left", "Bottom", "Dimetric", "Trimetric"] = "Isometric",
+    view_name: Literal[
+        "Isometric",
+        "Front",
+        "Top",
+        "Right",
+        "Back",
+        "Left",
+        "Bottom",
+        "Dimetric",
+        "Trimetric",
+    ] = "Isometric",
     width: int | None = None,
     height: int | None = None,
     focus_object: str | None = None,
-    display_mode: Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"] | None = None,
+    display_mode: (
+        Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"]
+        | None
+    ) = None,
     hide: list[str] | None = None,
     show_only: list[str] | None = None,
 ) -> list[TextContent | ImageContent]:
@@ -3117,8 +3594,15 @@ def capture_view_baseline(
     try:
         parashell = get_parashell_connection()
         screenshot = parashell.get_active_screenshot(
-            view_name, width, height, focus_object,
-            display_mode, hide, show_only, None, None,
+            view_name,
+            width,
+            height,
+            focus_object,
+            display_mode,
+            hide,
+            show_only,
+            None,
+            None,
         )
         if screenshot is None:
             return text_response("Cannot get screenshot in the current view type")
@@ -3140,11 +3624,24 @@ def capture_view_baseline(
 def compare_views(
     ctx: Context,
     baseline_label: str,
-    view_name: Literal["Isometric", "Front", "Top", "Right", "Back", "Left", "Bottom", "Dimetric", "Trimetric"] = "Isometric",
+    view_name: Literal[
+        "Isometric",
+        "Front",
+        "Top",
+        "Right",
+        "Back",
+        "Left",
+        "Bottom",
+        "Dimetric",
+        "Trimetric",
+    ] = "Isometric",
     width: int | None = None,
     height: int | None = None,
     focus_object: str | None = None,
-    display_mode: Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"] | None = None,
+    display_mode: (
+        Literal["Shaded", "Wireframe", "Flat Lines", "Hidden line", "Points", "As is"]
+        | None
+    ) = None,
     hide: list[str] | None = None,
     show_only: list[str] | None = None,
     title: str | None = None,
@@ -3175,16 +3672,26 @@ def compare_views(
 
         parashell = get_parashell_connection()
         after_b64 = parashell.get_active_screenshot(
-            view_name, width, height, focus_object,
-            display_mode, hide, show_only, None, None,
+            view_name,
+            width,
+            height,
+            focus_object,
+            display_mode,
+            hide,
+            show_only,
+            None,
+            None,
         )
         if after_b64 is None:
             return text_response("Cannot get screenshot in the current view type")
 
         try:
             diff_b64, stats = _compose_diff_image(
-                before_b64, after_b64, title or f"Diff: {baseline_label} \u2192 current",
-                f"baseline:{baseline_label}", "current",
+                before_b64,
+                after_b64,
+                title or f"Diff: {baseline_label} \u2192 current",
+                f"baseline:{baseline_label}",
+                "current",
             )
         except ImportError:
             return [
@@ -3216,10 +3723,12 @@ def list_view_baselines(ctx: Context) -> list[TextContent]:
 
     Returns the set of identifiers that compare_views can reference.
     """
-    return json_response({
-        "count": len(state.view_baselines),
-        "labels": sorted(state.view_baselines.keys()),
-    })
+    return json_response(
+        {
+            "count": len(state.view_baselines),
+            "labels": sorted(state.view_baselines.keys()),
+        }
+    )
 
 
 @mcp.tool()
@@ -3241,7 +3750,9 @@ def clear_view_baselines(
     if label not in state.view_baselines:
         return text_response(f"Baseline '{label}' not found.")
     del state.view_baselines[label]
-    return text_response(f"Removed baseline '{label}'. Remaining: {len(state.view_baselines)}.")
+    return text_response(
+        f"Removed baseline '{label}'. Remaining: {len(state.view_baselines)}."
+    )
 
 
 @mcp.tool()
@@ -3274,7 +3785,9 @@ def create_group(
             response = text_response(f"create_group failed: {res.get('error')}")
         else:
             response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"create_group failed: {e}")
         return text_response(f"create_group failed: {e}")
@@ -3304,7 +3817,9 @@ def add_to_group(
             response = text_response(f"add_to_group failed: {res.get('error')}")
         else:
             response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"add_to_group failed: {e}")
         return text_response(f"add_to_group failed: {e}")
@@ -3332,7 +3847,9 @@ def remove_from_group(
             response = text_response(f"remove_from_group failed: {res.get('error')}")
         else:
             response = json_response({k: v for k, v in res.items() if k != "success"})
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"remove_from_group failed: {e}")
         return text_response(f"remove_from_group failed: {e}")
@@ -3359,7 +3876,9 @@ def begin_transaction(
         res = get_parashell_connection().begin_transaction(doc_name, label)
         if not res.get("success"):
             return text_response(f"begin_transaction failed: {res.get('error')}")
-        return text_response(f"Transaction '{res.get('label')}' opened on '{res.get('document')}'.")
+        return text_response(
+            f"Transaction '{res.get('label')}' opened on '{res.get('document')}'."
+        )
     except Exception as e:
         logger.error(f"begin_transaction failed: {e}")
         return text_response(f"begin_transaction failed: {e}")
@@ -3409,8 +3928,12 @@ def rollback_transaction(
         if not res.get("success"):
             response = text_response(f"rollback_transaction failed: {res.get('error')}")
         else:
-            response = text_response(f"Transaction rolled back on '{res.get('document')}'.")
-        return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
+            response = text_response(
+                f"Transaction rolled back on '{res.get('document')}'."
+            )
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
     except Exception as e:
         logger.error(f"rollback_transaction failed: {e}")
         return text_response(f"rollback_transaction failed: {e}")
@@ -3429,12 +3952,16 @@ def asset_creation_strategy() -> str:
 def _validate_host(value: str) -> str:
     if validators.ipv4(value) or validators.ipv6(value) or validators.hostname(value):
         return value
-    raise argparse.ArgumentTypeError(f"Invalid host: '{value}'. Must be a valid IP address or hostname.")
+    raise argparse.ArgumentTypeError(
+        f"Invalid host: '{value}'. Must be a valid IP address or hostname."
+    )
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--only-text-feedback", action="store_true", help="Only return text feedback")
+    parser.add_argument(
+        "--only-text-feedback", action="store_true", help="Only return text feedback"
+    )
     parser.add_argument(
         "--host",
         type=_validate_host,
@@ -3447,6 +3974,7 @@ def main():
     logger.info(f"Only text feedback: {state.only_text_feedback}")
     logger.info(f"Connecting to Parashell RPC server at: {state.rpc_host}")
     import bridge_prompts
+
     bridge_prompts.register()
     mcp.run()
 
