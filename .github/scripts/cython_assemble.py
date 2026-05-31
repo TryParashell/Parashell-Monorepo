@@ -5,6 +5,9 @@ import shutil
 from pathlib import Path
 
 
+ALWAYS_ALLOWED_ASSETS = {"CMakeLists.txt"}
+
+
 def compiled_init_basename(module: str) -> str:
     return f"_{module.lower()}_init"
 
@@ -51,6 +54,9 @@ def copy_compiled_binaries(binaries_dirs: list[Path], output_dir: Path) -> int:
 def copy_assets(source_dir: Path, output_dir: Path, skip_compile: set[str]) -> None:
     for entry in sorted(source_dir.iterdir()):
         if not entry.is_file():
+            continue
+        if entry.name in ALWAYS_ALLOWED_ASSETS:
+            shutil.copy2(entry, output_dir / entry.name)
             continue
         if entry.suffix == ".py" and entry.name not in skip_compile:
             continue

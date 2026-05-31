@@ -12,6 +12,7 @@ from pathlib import Path
 FREECAD_INIT = "Init.py"
 FREECAD_INITGUI = "InitGui.py"
 PACKAGE_INIT = "__init__.py"
+ALWAYS_ALLOWED_ASSETS = {"CMakeLists.txt"}
 
 
 def compiled_init_basename(module: str) -> str:
@@ -53,7 +54,11 @@ def collect_extensions(
     extensions: list[tuple[str, str]] = []
 
     for entry in sorted(source_dir.iterdir()):
-        if not entry.is_file() or entry.suffix != ".py":
+        if not entry.is_file():
+            continue
+        if entry.name in ALWAYS_ALLOWED_ASSETS:
+            continue
+        if entry.suffix != ".py":
             continue
         if entry.name in skip_compile:
             continue
