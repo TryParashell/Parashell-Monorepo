@@ -15,13 +15,19 @@ import validators
 
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-logger = logging.getLogger("FreeCADMCPserver")
+logger = logging.getLogger("ParashellMCPserver")
 
 
 ASSET_CREATION_STRATEGY = """
-Asset Creation Strategy for FreeCAD MCP
+Asset Creation Strategy for Parashell MCP
 
-When creating content in FreeCAD, always follow these steps:
+Parashell is a fork of FreeCAD and is fully FreeCAD-compatible — its Python API,
+object types (TypeIds like 'Part::Box', 'PartDesign::Body', 'Sketcher::SketchObject'),
+and workbenches are identical to FreeCAD. When you call execute_code, the snippet
+runs inside Parashell's interpreter, so import the API under its original names:
+'import FreeCAD' and 'import FreeCADGui', exactly as in FreeCAD.
+
+When creating content in Parashell, always follow these steps:
 
 0. Before starting any task, always use get_objects() to confirm the current state of the document.
 
@@ -357,7 +363,7 @@ def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int)
     return base64.b64encode(buf.getvalue()).decode("utf-8")
 
 
-class FreeCADConnection:
+class ParashellConnection:
     def __init__(self, host: str = "localhost", port: int = 9875):
         self.server = xmlrpc.client.ServerProxy(f"http://{host}:{port}", allow_none=True)
 
@@ -691,7 +697,7 @@ class FreeCADConnection:
 class ServerState:
     only_text_feedback: bool = False
     rpc_host: str = "localhost"
-    freecad_connection: FreeCADConnection | None = None
+    parashell_connection: ParashellConnection | None = None
     view_baselines: dict[str, str] = field(default_factory=dict)
 
 
@@ -701,48 +707,57 @@ state = ServerState()
 @asynccontextmanager
 async def server_lifespan(server: FastMCP) -> AsyncIterator[Dict[str, Any]]:
     try:
-        logger.info("FreeCADMCP server starting up")
+        logger.info("ParashellMCP server starting up")
         try:
-            _ = get_freecad_connection()
-            logger.info("Successfully connected to FreeCAD on startup")
+            _ = get_parashell_connection()
+            logger.info("Successfully connected to Parashell on startup")
         except Exception as e:
-            logger.warning(f"Could not connect to FreeCAD on startup: {str(e)}")
-            logger.warning("Make sure the FreeCAD addon is running before using FreeCAD resources or tools")
+            logger.warning(f"Could not connect to Parashell on startup: {str(e)}")
+            logger.warning("Make sure the Parashell addon is running before using Parashell resources or tools")
         yield {}
     finally:
-        if state.freecad_connection:
-            logger.info("Disconnecting from FreeCAD on shutdown")
-            state.freecad_connection.disconnect()
-            state.freecad_connection = None
-        logger.info("FreeCADMCP server shut down")
+        if state.parashell_connection:
+            logger.info("Disconnecting from Parashell on shutdown")
+            state.parashell_connection.disconnect()
+            state.parashell_connection = None
+        logger.info("ParashellMCP server shut down")
 
 
 mcp = FastMCP(
-    "FreeCADMCP",
-    instructions="FreeCAD integration through the Model Context Protocol",
+    "ParashellMCP",
+    instructions=(
+        "Parashell integration through the Model Context Protocol. "
+        "Parashell is a fork of FreeCAD and is fully FreeCAD-compatible: its "
+        "Python API, object types, and workbenches are identical to FreeCAD. "
+        "Any code passed to execute_code runs inside Parashell's interpreter and "
+        "must import the API under its original module names — use 'import FreeCAD' "
+        "and 'import FreeCADGui' exactly as you would in FreeCAD. Object TypeIds "
+        "such as 'Part::Box', 'PartDesign::Body', and 'Sketcher::SketchObject' are "
+        "also identical to FreeCAD."
+    ),
     lifespan=server_lifespan,
 )
 
 
-def get_freecad_connection() -> FreeCADConnection:
-    if state.freecad_connection is None:
-        state.freecad_connection = FreeCADConnection(host=state.rpc_host, port=9875)
-        if not state.freecad_connection.ping():
-            logger.error("Failed to ping FreeCAD")
-            state.freecad_connection = None
-            raise Exception("Failed to connect to FreeCAD. Make sure the FreeCAD addon is running.")
-    return state.freecad_connection
+def get_parashell_connection() -> ParashellConnection:
+    if state.parashell_connection is None:
+        state.parashell_connection = ParashellConnection(host=state.rpc_host, port=9875)
+        if not state.parashell_connection.ping():
+            logger.error("Failed to ping Parashell")
+            state.parashell_connection = None
+            raise Exception("Failed to connect to Parashell. Make sure the Parashell addon is running.")
+    return state.parashell_connection
 
 
 @mcp.tool()
 def create_document(ctx: Context, name: str) -> list[TextContent]:
-    """Create a new document in FreeCAD.
+    """Create a new document in Parashell.
 
     Args:
         name: The name of the document to create.
     """
     try:
-        res = get_freecad_connection().create_document(name)
+        res = get_parashell_connection().create_document(name)
         if res["success"]:
             return text_response(f"Document '{res['document_name']}' created successfully")
         return text_response(f"Failed to create document: {res['error']}")
@@ -760,7 +775,7 @@ def create_object(
     analysis_name: str | None = None,
     obj_properties: dict[str, Any] = None,
 ) -> list[TextContent | ImageContent]:
-    """Create a new object in FreeCAD. Object type starts with 'Part::', 'Draft::', 'PartDesign::', or 'Fem::'.
+    """Create a new object in Parashell. Object type starts with 'Part::', 'Draft::', 'PartDesign::', or 'Fem::'.
 
     Args:
         doc_name: The name of the document to create the object in.
@@ -776,9 +791,9 @@ def create_object(
             "Properties": obj_properties or {},
             "Analysis": analysis_name,
         }
-        freecad = get_freecad_connection()
-        res = freecad.create_object(doc_name, obj_data)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.create_object(doc_name, obj_data)
+        screenshot = parashell.get_active_screenshot()
         if res["success"]:
             response = text_response(f"Object '{res['object_name']}' created successfully")
         else:
@@ -793,7 +808,7 @@ def create_object(
 def edit_object(
     ctx: Context, doc_name: str, obj_name: str, obj_properties: dict[str, Any]
 ) -> list[TextContent | ImageContent]:
-    """Edit an object in FreeCAD.
+    """Edit an object in Parashell.
 
     Args:
         doc_name: The name of the document containing the object.
@@ -801,9 +816,9 @@ def edit_object(
         obj_properties: The properties to update on the object.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.edit_object(doc_name, obj_name, {"Properties": obj_properties})
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.edit_object(doc_name, obj_name, {"Properties": obj_properties})
+        screenshot = parashell.get_active_screenshot()
         if res["success"]:
             response = text_response(f"Object '{res['object_name']}' edited successfully")
         else:
@@ -816,16 +831,16 @@ def edit_object(
 
 @mcp.tool()
 def delete_object(ctx: Context, doc_name: str, obj_name: str) -> list[TextContent | ImageContent]:
-    """Delete an object from a FreeCAD document.
+    """Delete an object from a Parashell document.
 
     Args:
         doc_name: The name of the document containing the object.
         obj_name: The name of the object to delete.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.delete_object(doc_name, obj_name)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.delete_object(doc_name, obj_name)
+        screenshot = parashell.get_active_screenshot()
         if res["success"]:
             response = text_response(f"Object '{res['object_name']}' deleted successfully")
         else:
@@ -838,17 +853,22 @@ def delete_object(ctx: Context, doc_name: str, obj_name: str) -> list[TextConten
 
 @mcp.tool()
 def execute_code(ctx: Context, code: str) -> list[TextContent | ImageContent]:
-    """Execute arbitrary Python code in FreeCAD.
+    """Execute arbitrary Python code in Parashell.
+
+    Parashell is a fork of FreeCAD with an identical Python API. Import the API
+    under its original module names inside the snippet — use 'import FreeCAD' and
+    'import FreeCADGui' exactly as you would in FreeCAD. Object TypeIds (e.g.
+    'Part::Box', 'PartDesign::Body') are identical to FreeCAD as well.
 
     Args:
-        code: The Python code to execute inside FreeCAD's interpreter.
+        code: The Python code to execute inside Parashell's interpreter.
     """
     try:
-        freecad = get_freecad_connection()
-        autosave_res = freecad.autosave()
+        parashell = get_parashell_connection()
+        autosave_res = parashell.autosave()
         autosave_summary = _format_autosave_summary(autosave_res)
-        res = freecad.execute_code(code)
-        screenshot = freecad.get_active_screenshot()
+        res = parashell.execute_code(code)
+        screenshot = parashell.get_active_screenshot()
         if res["success"]:
             response = text_response(
                 f"{autosave_summary}\nCode executed successfully: {res['message']}"
@@ -869,7 +889,7 @@ def autosave(
     doc_name: str | None = None,
     fallback_dir: str | None = None,
 ) -> list[TextContent]:
-    """Save FreeCAD documents to disk.
+    """Save Parashell documents to disk.
 
     Saves the active document, a named document, or all open documents to their
     existing file paths. Documents without a stored file path are skipped unless
@@ -883,8 +903,8 @@ def autosave(
             yet. If omitted, such documents are skipped with a reason.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.autosave(doc_name, fallback_dir)
+        parashell = get_parashell_connection()
+        res = parashell.autosave(doc_name, fallback_dir)
         if res.get("success"):
             return text_response(_format_autosave_summary(res))
         return text_response(f"Autosave failed: {res.get('error', 'unknown error')}")
@@ -906,7 +926,7 @@ def get_view(
     highlight: list[str] | None = None,
     highlight_color: list[float] | None = None,
 ) -> list[ImageContent | TextContent]:
-    """Get a screenshot of the FreeCAD viewport from a named standard view.
+    """Get a screenshot of the Parashell viewport from a named standard view.
 
     Visual overrides are applied for the duration of the screenshot, then every
     affected ViewObject is restored to its original Visibility / DisplayMode /
@@ -933,7 +953,7 @@ def get_view(
                          Defaults to bright orange (1.0, 0.4, 0.0).
     """
     color_arg = tuple(highlight_color) if highlight_color else None
-    screenshot = get_freecad_connection().get_active_screenshot(
+    screenshot = get_parashell_connection().get_active_screenshot(
         view_name, width, height, focus_object,
         display_mode, hide, show_only, highlight, color_arg,
     )
@@ -1011,15 +1031,15 @@ def get_ortho(
         views = list(views) + ["Isometric"]
 
     try:
-        freecad = get_freecad_connection()
+        parashell = get_parashell_connection()
         color_arg = tuple(highlight_color) if highlight_color else None
-        views_data = freecad.get_ortho_views(
+        views_data = parashell.get_ortho_views(
             views, tile_width, tile_height, focus_object,
             display_mode, hide, show_only, highlight, color_arg,
         )
 
         if not views_data:
-            return text_response("No views could be captured. Ensure a 3D view is active in FreeCAD.")
+            return text_response("No views could be captured. Ensure a 3D view is active in Parashell.")
 
         overrides: list[str] = []
         if display_mode:
@@ -1072,7 +1092,7 @@ def move_viewport(
     width: int | None = None,
     height: int | None = None,
 ) -> list[ImageContent | TextContent]:
-    """Interact with the FreeCAD 3D viewport — navigate, zoom, orient the camera, and optionally get a screenshot.
+    """Interact with the Parashell 3D viewport — navigate, zoom, orient the camera, and optionally get a screenshot.
 
     Supported actions and their params:
 
@@ -1105,8 +1125,8 @@ def move_viewport(
         height: Screenshot height in pixels.
     """
     try:
-        freecad = get_freecad_connection()
-        result = freecad.move_viewport(action, params or {}, get_screenshot, width, height)
+        parashell = get_parashell_connection()
+        result = parashell.move_viewport(action, params or {}, get_screenshot, width, height)
 
         if not result.get("success"):
             return text_response(f"Viewport action '{action}' failed: {result.get('error')}")
@@ -1130,7 +1150,7 @@ def reset_view(
     width: int | None = None,
     height: int | None = None,
 ) -> list[ImageContent | TextContent]:
-    """Reset the FreeCAD viewport to a standard isometric view with all objects fitted in frame.
+    """Reset the Parashell viewport to a standard isometric view with all objects fitted in frame.
 
     Equivalent to pressing Home or clicking the Isometric preset on the NaviCube and
     then fitting all objects. Useful after panning, zooming, or orbiting the model to
@@ -1142,8 +1162,8 @@ def reset_view(
         height: Screenshot height in pixels.
     """
     try:
-        freecad = get_freecad_connection()
-        result = freecad.reset_view(get_screenshot, width, height)
+        parashell = get_parashell_connection()
+        result = parashell.reset_view(get_screenshot, width, height)
 
         if not result.get("success"):
             return text_response(f"reset_view failed: {result.get('error')}")
@@ -1162,15 +1182,15 @@ def reset_view(
 
 @mcp.tool()
 def insert_part_from_library(ctx: Context, relative_path: str) -> list[TextContent | ImageContent]:
-    """Insert a part from the FreeCAD parts library addon.
+    """Insert a part from the Parashell parts library addon.
 
     Args:
         relative_path: Relative path of the part within the parts library directory.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.insert_part_from_library(relative_path)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.insert_part_from_library(relative_path)
+        screenshot = parashell.get_active_screenshot()
         if res["success"]:
             response = text_response(f"Part inserted from library: {res['message']}")
         else:
@@ -1183,15 +1203,15 @@ def insert_part_from_library(ctx: Context, relative_path: str) -> list[TextConte
 
 @mcp.tool()
 def get_objects(ctx: Context, doc_name: str) -> list[TextContent | ImageContent]:
-    """Get all objects in a FreeCAD document.
+    """Get all objects in a Parashell document.
 
     Args:
         doc_name: The name of the document.
     """
     try:
-        freecad = get_freecad_connection()
-        screenshot = freecad.get_active_screenshot()
-        response = json_response(freecad.get_objects(doc_name))
+        parashell = get_parashell_connection()
+        screenshot = parashell.get_active_screenshot()
+        response = json_response(parashell.get_objects(doc_name))
         return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
     except Exception as e:
         logger.error(f"Failed to get objects: {str(e)}")
@@ -1200,16 +1220,16 @@ def get_objects(ctx: Context, doc_name: str) -> list[TextContent | ImageContent]
 
 @mcp.tool()
 def get_object(ctx: Context, doc_name: str, obj_name: str) -> list[TextContent | ImageContent]:
-    """Get a specific object and its properties from a FreeCAD document.
+    """Get a specific object and its properties from a Parashell document.
 
     Args:
         doc_name: The name of the document.
         obj_name: The name of the object.
     """
     try:
-        freecad = get_freecad_connection()
-        screenshot = freecad.get_active_screenshot()
-        response = json_response(freecad.get_object(doc_name, obj_name))
+        parashell = get_parashell_connection()
+        screenshot = parashell.get_active_screenshot()
+        response = json_response(parashell.get_object(doc_name, obj_name))
         return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
     except Exception as e:
         logger.error(f"Failed to get object: {str(e)}")
@@ -1218,8 +1238,8 @@ def get_object(ctx: Context, doc_name: str, obj_name: str) -> list[TextContent |
 
 @mcp.tool()
 def get_parts_list(ctx: Context) -> list[TextContent]:
-    """Get the list of parts available in the FreeCAD parts library addon."""
-    parts = get_freecad_connection().get_parts_list()
+    """Get the list of parts available in the Parashell parts library addon."""
+    parts = get_parashell_connection().get_parts_list()
     if parts:
         return json_response(parts)
     return text_response("No parts found in the parts library. You must add parts_library addon.")
@@ -1247,7 +1267,7 @@ def get_sketch(ctx: Context, doc_name: str, sketch_name: str) -> list[TextConten
         sketch_name: The Sketcher::SketchObject name to inspect.
     """
     try:
-        res = get_freecad_connection().get_sketch(doc_name, sketch_name)
+        res = get_parashell_connection().get_sketch(doc_name, sketch_name)
         if res.get("success"):
             return json_response(res["sketch"])
         return text_response(f"Failed to get sketch: {res.get('error')}")
@@ -1303,11 +1323,11 @@ def edit_sketch_geometry(
         recompute: Whether to recompute the sketch and document after editing.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.edit_sketch_geometry(
+        parashell = get_parashell_connection()
+        res = parashell.edit_sketch_geometry(
             doc_name, sketch_name, operation, geometry, delete_indices, recompute
         )
-        screenshot = freecad.get_active_screenshot()
+        screenshot = parashell.get_active_screenshot()
         if res.get("success"):
             response = json_response({
                 "operation": operation,
@@ -1374,9 +1394,9 @@ def add_sketch_constraints(
         recompute: Whether to recompute the sketch and document after adding.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.add_sketch_constraints(doc_name, sketch_name, constraints, recompute)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.add_sketch_constraints(doc_name, sketch_name, constraints, recompute)
+        screenshot = parashell.get_active_screenshot()
         if res.get("success"):
             response = json_response({
                 "added_indices": res.get("added_indices", []),
@@ -1411,9 +1431,9 @@ def clear_sketch_constraints(
         recompute: Whether to recompute the sketch and document after deletion.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.clear_sketch_constraints(doc_name, sketch_name, indices, recompute)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.clear_sketch_constraints(doc_name, sketch_name, indices, recompute)
+        screenshot = parashell.get_active_screenshot()
         if res.get("success"):
             response = json_response({
                 "deleted_indices": res.get("deleted_indices", []),
@@ -1434,7 +1454,7 @@ def recompute_document(
     force: bool = False,
     clear_redo: bool = False,
 ) -> list[TextContent | ImageContent]:
-    """Recompute one or all open FreeCAD documents.
+    """Recompute one or all open Parashell documents.
 
     Re-evaluates parametric features and dependency graphs. Useful after editing
     properties or geometry through execute_code or other tools where a recompute
@@ -1453,9 +1473,9 @@ def recompute_document(
         clear_redo: Pass True to clear the document's undo/redo stack before recomputing.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.recompute_document(doc_name, force, clear_redo)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.recompute_document(doc_name, force, clear_redo)
+        screenshot = parashell.get_active_screenshot()
         if res.get("success"):
             results = res.get("results", [])
             total_recomputed = sum(int(r.get("objects_recomputed", 0)) for r in results)
@@ -1490,10 +1510,10 @@ def check_objects(
     obj_names: list[str] | None = None,
     only_unhealthy: bool = False,
 ) -> list[TextContent]:
-    """Inspect the validity of one or more objects in a FreeCAD document.
+    """Inspect the validity of one or more objects in a Parashell document.
 
     Runs a non-destructive health scan (no recompute). For each object reports:
-      - state flags (FreeCAD's internal State list, e.g. Touched, Invalid, Restore Error)
+      - state flags (Parashell's internal State list, e.g. Touched, Invalid, Restore Error)
       - must_execute (whether the object still requires re-execution)
       - shape diagnostics (when a Shape exists): type, is_null, is_valid, is_closed,
         volume, area, vertex_count, edge_count, face_count, solid_count, bbox
@@ -1517,7 +1537,7 @@ def check_objects(
                         fields are still reported regardless.
     """
     try:
-        res = get_freecad_connection().check_objects(doc_name, obj_names, only_unhealthy)
+        res = get_parashell_connection().check_objects(doc_name, obj_names, only_unhealthy)
         if not res.get("success"):
             return text_response(f"Failed to check objects: {res.get('error')}")
 
@@ -1572,7 +1592,7 @@ def get_shape_info(
         obj_name: Object name to inspect.
     """
     try:
-        res = get_freecad_connection().get_shape_info(doc_name, obj_name)
+        res = get_parashell_connection().get_shape_info(doc_name, obj_name)
         if res.get("success"):
             return json_response(res["object"])
         return text_response(f"Failed to get shape info: {res.get('error')}")
@@ -1617,7 +1637,7 @@ def get_feature_tree(
                          that are not inside a body. Default True.
     """
     try:
-        res = get_freecad_connection().get_feature_tree(doc_name, body_name, include_orphans)
+        res = get_parashell_connection().get_feature_tree(doc_name, body_name, include_orphans)
         if not res.get("success"):
             return text_response(f"Failed to get feature tree: {res.get('error')}")
 
@@ -1697,7 +1717,7 @@ def check_geometry(
         only_invalid: When True, only objects with at least one issue are returned.
     """
     try:
-        res = get_freecad_connection().check_geometry(
+        res = get_parashell_connection().check_geometry(
             doc_name, obj_names, run_bop_check, min_edge_length, min_face_area, only_invalid
         )
         if not res.get("success"):
@@ -1749,7 +1769,7 @@ def analyze_mass_properties(
       - volume (mm^3), area (mm^2), length (mm, for wire/edge targets)
       - center_of_mass (x, y, z)
       - matrix_of_inertia: the full 4x4 inertia matrix as nested lists
-      - principal_properties: FreeCAD's PrincipalProperties — symmetry point,
+      - principal_properties: Parashell's PrincipalProperties — symmetry point,
         principal moments of inertia, principal axes (first/second/third),
         radius of gyration, and moments about the center of mass — serialized
         as plain numbers and vectors
@@ -1771,7 +1791,7 @@ def analyze_mass_properties(
                  (mm-based volume).
     """
     try:
-        res = get_freecad_connection().analyze_mass_properties(doc_name, target, density)
+        res = get_parashell_connection().analyze_mass_properties(doc_name, target, density)
         if not res.get("success"):
             return text_response(f"Failed to analyze mass properties: {res.get('error')}")
 
@@ -1848,7 +1868,7 @@ def verify_solid(
                                 warning is raised. Default 0.25 (25%).
     """
     try:
-        res = get_freecad_connection().verify_solid(
+        res = get_parashell_connection().verify_solid(
             doc_name, target, samples, tolerance, expected_solids, min_fill_ratio, max_volume_discrepancy
         )
         if not res.get("success"):
@@ -1892,7 +1912,7 @@ def check_interferences(
     """Detect solid-on-solid clashes and clearance violations in an assembly.
 
     Performs read-only pairwise interference checking across the solids in the
-    document using FreeCAD's measurement APIs only — no boolean geometry is
+    document using Parashell's measurement APIs only — no boolean geometry is
     constructed and the document is left completely unchanged. Bounding boxes
     skip non-overlapping pairs first; remaining pairs are tested with
     Shape.distToShape (gap measurement) and Solid.isInside point-containment on
@@ -1924,7 +1944,7 @@ def check_interferences(
                         Set False for a faster status-only scan.
     """
     try:
-        res = get_freecad_connection().check_interferences(doc_name, obj_names, clearance, compute_volume)
+        res = get_parashell_connection().check_interferences(doc_name, obj_names, clearance, compute_volume)
         if not res.get("success"):
             return text_response(f"Failed to check interferences: {res.get('error')}")
 
@@ -1990,7 +2010,7 @@ def validate_document(
                        Boolean Operation self-intersection check on each shape.
     """
     try:
-        res = get_freecad_connection().validate_document(doc_name, deep_geometry, run_bop_check)
+        res = get_parashell_connection().validate_document(doc_name, deep_geometry, run_bop_check)
         if not res.get("success"):
             return text_response(f"Failed to validate document: {res.get('error')}")
 
@@ -2030,7 +2050,7 @@ def take_snapshot(
 
     Response shape:
       - document, object_count, include_subelements
-      - tree: nested object tree (children come from FreeCAD's Group property,
+      - tree: nested object tree (children come from Parashell's Group property,
         so PartDesign bodies, App::Part containers, and Document groups are
         rendered as parents). Each node carries:
           uid, name, label, type_id, category, visible, display_mode,
@@ -2052,7 +2072,7 @@ def take_snapshot(
                              keep False for whole-document overview.
     """
     try:
-        res = get_freecad_connection().take_snapshot(doc_name, include_subelements)
+        res = get_parashell_connection().take_snapshot(doc_name, include_subelements)
         if not res.get("success"):
             return text_response(f"Failed to take snapshot: {res.get('error')}")
 
@@ -2090,7 +2110,7 @@ def create_objects(
     Each entry in 'items' has the same shape as create_object's parameters:
         {
           "Name": "Tier1",                  optional, auto-generated when omitted
-          "Type": "Part::Box",              required, FreeCAD TypeId
+          "Type": "Part::Box",              required, Parashell TypeId
           "Properties": {                   optional, applied via the same setter
               "Length": 50,
               "Width": 50,
@@ -2111,9 +2131,9 @@ def create_objects(
         recompute: Whether to recompute the document at the end. Default True.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.create_objects(doc_name, items, recompute)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.create_objects(doc_name, items, recompute)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"Failed batch create: {res.get('error')}")
         else:
@@ -2188,11 +2208,11 @@ def create_pattern(
         recompute: Whether to recompute after placement. Default True.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.create_pattern(
+        parashell = get_parashell_connection()
+        res = parashell.create_pattern(
             doc_name, source_object, kind, count, params, copy_mode, name_prefix, recompute
         )
-        screenshot = freecad.get_active_screenshot()
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"create_pattern failed: {res.get('error')}")
         else:
@@ -2246,9 +2266,9 @@ def make_ring(
     if placement is not None:
         params["placement"] = placement
     try:
-        freecad = get_freecad_connection()
-        res = freecad.make_ring(doc_name, name, params, recompute)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.make_ring(doc_name, name, params, recompute)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"make_ring failed: {res.get('error')}")
         else:
@@ -2286,9 +2306,9 @@ def make_strut_between_points(
     """
     params = {"p1": p1, "p2": p2, "radius": radius, "end_caps": end_caps}
     try:
-        freecad = get_freecad_connection()
-        res = freecad.make_strut_between_points(doc_name, name, params, recompute)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.make_strut_between_points(doc_name, name, params, recompute)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"make_strut_between_points failed: {res.get('error')}")
         else:
@@ -2354,9 +2374,9 @@ def make_gear(
     if placement is not None:
         params["placement"] = placement
     try:
-        freecad = get_freecad_connection()
-        res = freecad.make_gear(doc_name, name, params, recompute)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.make_gear(doc_name, name, params, recompute)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"make_gear failed: {res.get('error')}")
         else:
@@ -2418,9 +2438,9 @@ def make_segment_between_points(
     if height is not None:
         params["height"] = height
     try:
-        freecad = get_freecad_connection()
-        res = freecad.make_segment_between_points(doc_name, name, params, recompute)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.make_segment_between_points(doc_name, name, params, recompute)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"make_segment_between_points failed: {res.get('error')}")
         else:
@@ -2479,11 +2499,11 @@ def boolean_op(
                        consistent with the operation and abort on violation.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.boolean_op(
+        parashell = get_parashell_connection()
+        res = parashell.boolean_op(
             doc_name, operation, operands, result_name, delete_operands, recompute, verify_growth
         )
-        screenshot = freecad.get_active_screenshot()
+        screenshot = parashell.get_active_screenshot()
         response = json_response({k: v for k, v in res.items() if k != "success"})
         return add_screenshot_if_available(response, screenshot, state.only_text_feedback)
     except Exception as e:
@@ -2533,9 +2553,9 @@ def make_hollow_box(
     if placement is not None:
         params["placement"] = placement
     try:
-        freecad = get_freecad_connection()
-        res = freecad.make_hollow_box(doc_name, name, params, recompute)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.make_hollow_box(doc_name, name, params, recompute)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"make_hollow_box failed: {res.get('error')}")
         else:
@@ -2585,9 +2605,9 @@ def make_hollow_cylinder(
     if placement is not None:
         params["placement"] = placement
     try:
-        freecad = get_freecad_connection()
-        res = freecad.make_hollow_cylinder(doc_name, name, params, recompute)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.make_hollow_cylinder(doc_name, name, params, recompute)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"make_hollow_cylinder failed: {res.get('error')}")
         else:
@@ -2647,9 +2667,9 @@ def make_arch_opening(
     if placement is not None:
         params["placement"] = placement
     try:
-        freecad = get_freecad_connection()
-        res = freecad.make_arch_opening(doc_name, name, params, recompute)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.make_arch_opening(doc_name, name, params, recompute)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"make_arch_opening failed: {res.get('error')}")
         else:
@@ -2708,9 +2728,9 @@ def make_crenellated_wall(
     if placement is not None:
         params["placement"] = placement
     try:
-        freecad = get_freecad_connection()
-        res = freecad.make_crenellated_wall(doc_name, name, params, recompute)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.make_crenellated_wall(doc_name, name, params, recompute)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"make_crenellated_wall failed: {res.get('error')}")
         else:
@@ -2776,9 +2796,9 @@ def make_pyramid(
     if placement is not None:
         params["placement"] = placement
     try:
-        freecad = get_freecad_connection()
-        res = freecad.make_pyramid(doc_name, name, params, recompute)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.make_pyramid(doc_name, name, params, recompute)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"make_pyramid failed: {res.get('error')}")
         else:
@@ -2838,9 +2858,9 @@ def make_sketch_extrude(
     if placement is not None:
         params["placement"] = placement
     try:
-        freecad = get_freecad_connection()
-        res = freecad.make_sketch_extrude(doc_name, name, params, recompute)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.make_sketch_extrude(doc_name, name, params, recompute)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"make_sketch_extrude failed: {res.get('error')}")
         else:
@@ -2879,7 +2899,7 @@ def set_appearance(
         properties: Dict of view properties to apply to every target.
     """
     try:
-        res = get_freecad_connection().set_appearance(doc_name, targets, properties)
+        res = get_parashell_connection().set_appearance(doc_name, targets, properties)
         if not res.get("success"):
             return text_response(f"set_appearance failed: {res.get('error')}")
         return json_response({
@@ -2909,7 +2929,7 @@ def get_bounding_box(
         target: Object name, uid, or "Object#Face3"-style reference.
     """
     try:
-        res = get_freecad_connection().get_bounding_box(doc_name, target)
+        res = get_parashell_connection().get_bounding_box(doc_name, target)
         if not res.get("success"):
             return text_response(f"get_bounding_box failed: {res.get('error')}")
         return json_response({
@@ -2947,7 +2967,7 @@ def measure_distance(
         b: Second endpoint identifier or literal point.
     """
     try:
-        res = get_freecad_connection().measure_distance(doc_name, a, b)
+        res = get_parashell_connection().measure_distance(doc_name, a, b)
         if not res.get("success"):
             return text_response(f"measure_distance failed: {res.get('error')}")
         return json_response({k: v for k, v in res.items() if k != "success"})
@@ -3003,8 +3023,8 @@ def get_view_with_overlays(
         display_mode / hide / show_only / highlight: Same semantics as get_view.
     """
     try:
-        freecad = get_freecad_connection()
-        screenshot = freecad.get_active_screenshot(
+        parashell = get_parashell_connection()
+        screenshot = parashell.get_active_screenshot(
             view_name, width, height, focus_object,
             display_mode, hide, show_only, highlight, None,
         )
@@ -3013,7 +3033,7 @@ def get_view_with_overlays(
 
         bbox_lines: list[str] = []
         for ident in bbox_objects or []:
-            r = freecad.get_bounding_box(doc_name, ident)
+            r = parashell.get_bounding_box(doc_name, ident)
             if r.get("success"):
                 bb = r.get("bbox") or {}
                 bbox_lines.append(
@@ -3031,7 +3051,7 @@ def get_view_with_overlays(
             b = entry.get("b")
             if a is None or b is None:
                 continue
-            r = freecad.measure_distance(doc_name, a, b)
+            r = parashell.measure_distance(doc_name, a, b)
             if r.get("success"):
                 m = {k: v for k, v in r.items() if k != "success"}
                 if entry.get("label"):
@@ -3095,8 +3115,8 @@ def capture_view_baseline(
         display_mode / hide / show_only: Same semantics as get_view.
     """
     try:
-        freecad = get_freecad_connection()
-        screenshot = freecad.get_active_screenshot(
+        parashell = get_parashell_connection()
+        screenshot = parashell.get_active_screenshot(
             view_name, width, height, focus_object,
             display_mode, hide, show_only, None, None,
         )
@@ -3153,8 +3173,8 @@ def compare_views(
             )
         before_b64 = state.view_baselines[baseline_label]
 
-        freecad = get_freecad_connection()
-        after_b64 = freecad.get_active_screenshot(
+        parashell = get_parashell_connection()
+        after_b64 = parashell.get_active_screenshot(
             view_name, width, height, focus_object,
             display_mode, hide, show_only, None, None,
         )
@@ -3247,9 +3267,9 @@ def create_group(
         parent: Optional parent group/container the new group should live inside.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.create_group(doc_name, name, members or [], parent)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.create_group(doc_name, name, members or [], parent)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"create_group failed: {res.get('error')}")
         else:
@@ -3277,9 +3297,9 @@ def add_to_group(
         members: List of object names / uids to move into the group.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.add_to_group(doc_name, group, members)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.add_to_group(doc_name, group, members)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"add_to_group failed: {res.get('error')}")
         else:
@@ -3305,9 +3325,9 @@ def remove_from_group(
         members: List of object names / uids to remove from the group.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.remove_from_group(doc_name, group, members)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.remove_from_group(doc_name, group, members)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"remove_from_group failed: {res.get('error')}")
         else:
@@ -3324,7 +3344,7 @@ def begin_transaction(
     doc_name: str,
     label: str | None = None,
 ) -> list[TextContent]:
-    """Open a FreeCAD undo transaction. Wrap a stage of edits between this and
+    """Open a Parashell undo transaction. Wrap a stage of edits between this and
     commit_transaction (to keep the changes) or rollback_transaction (to discard
     every edit since the begin call atomically).
 
@@ -3336,7 +3356,7 @@ def begin_transaction(
         label: Optional label for the undo entry. Defaults to "BridgeTransaction".
     """
     try:
-        res = get_freecad_connection().begin_transaction(doc_name, label)
+        res = get_parashell_connection().begin_transaction(doc_name, label)
         if not res.get("success"):
             return text_response(f"begin_transaction failed: {res.get('error')}")
         return text_response(f"Transaction '{res.get('label')}' opened on '{res.get('document')}'.")
@@ -3360,7 +3380,7 @@ def commit_transaction(
         doc_name: Document whose transaction should be committed.
     """
     try:
-        res = get_freecad_connection().commit_transaction(doc_name)
+        res = get_parashell_connection().commit_transaction(doc_name)
         if not res.get("success"):
             return text_response(f"commit_transaction failed: {res.get('error')}")
         return text_response(f"Transaction committed on '{res.get('document')}'.")
@@ -3383,9 +3403,9 @@ def rollback_transaction(
         doc_name: Document whose transaction should be rolled back.
     """
     try:
-        freecad = get_freecad_connection()
-        res = freecad.rollback_transaction(doc_name)
-        screenshot = freecad.get_active_screenshot()
+        parashell = get_parashell_connection()
+        res = parashell.rollback_transaction(doc_name)
+        screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
             response = text_response(f"rollback_transaction failed: {res.get('error')}")
         else:
@@ -3398,8 +3418,8 @@ def rollback_transaction(
 
 @mcp.tool()
 def list_documents(ctx: Context) -> list[TextContent]:
-    """Get the list of currently open documents in FreeCAD."""
-    return json_response(get_freecad_connection().list_documents())
+    """Get the list of currently open documents in Parashell."""
+    return json_response(get_parashell_connection().list_documents())
 
 
 def asset_creation_strategy() -> str:
@@ -3419,13 +3439,13 @@ def main():
         "--host",
         type=_validate_host,
         default="localhost",
-        help="Host address of the FreeCAD RPC server to connect to (default: localhost)",
+        help="Host address of the Parashell RPC server to connect to (default: localhost)",
     )
     args = parser.parse_args()
     state.only_text_feedback = args.only_text_feedback
     state.rpc_host = args.host
     logger.info(f"Only text feedback: {state.only_text_feedback}")
-    logger.info(f"Connecting to FreeCAD RPC server at: {state.rpc_host}")
+    logger.info(f"Connecting to Parashell RPC server at: {state.rpc_host}")
     import bridge_prompts
     bridge_prompts.register()
     mcp.run()
