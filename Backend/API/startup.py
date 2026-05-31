@@ -4,15 +4,23 @@ import yaml
 
 def fetch_openrouter_models():
     r = requests.get(
-        "https://openrouter.ai/api/v1/models",
+        "https://openrouter.ai/api/v1/auth/key",
         headers={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"}
     )
     r.raise_for_status()
-    models = r.json()["data"]
+    key_data = r.json()
+    allowed_models = key_data.get("data", {}).get("allowed_models", [])
+
+    if not allowed_models:
+        r2 = requests.get(
+            "https://openrouter.ai/api/v1/models",
+            headers={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"}
+        )
+        r2.raise_for_status()
+        allowed_models = [m["id"] for m in r2.json()["data"]]
 
     model_list = []
-    for m in models:
-        model_id = m["id"]
+    for model_id in allowed_models:
         model_list.append({
             "model_name": f"openrouter/{model_id}",
             "litellm_params": {
