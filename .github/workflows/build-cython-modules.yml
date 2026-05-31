@@ -115,6 +115,14 @@ jobs:
         with:
           path: build/artifacts
 
+      - name: Wipe previous Cython output
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d Parashell-Modules/Cython ]; then
+            find Parashell-Modules/Cython -mindepth 1 -delete
+          fi
+
       - name: Assemble FreeCAD-compatible addon folders
         shell: bash
         run: |
