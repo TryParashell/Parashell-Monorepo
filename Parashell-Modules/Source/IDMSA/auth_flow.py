@@ -57,9 +57,13 @@ _ERROR_HTML = """<!DOCTYPE html>
 
 def _generate_pkce_pair():
     verifier_bytes = secrets.token_bytes(48)
-    code_verifier = base64.urlsafe_b64encode(verifier_bytes).rstrip(b"=").decode("ascii")
+    code_verifier = (
+        base64.urlsafe_b64encode(verifier_bytes).rstrip(b"=").decode("ascii")
+    )
     challenge_digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
-    code_challenge = base64.urlsafe_b64encode(challenge_digest).rstrip(b"=").decode("ascii")
+    code_challenge = (
+        base64.urlsafe_b64encode(challenge_digest).rstrip(b"=").decode("ascii")
+    )
     return code_verifier, code_challenge
 
 
@@ -98,7 +102,9 @@ def _make_handler(result, expected_state):
             code = params.get("code", [None])[0]
 
             if returned_state != expected_state:
-                result.error = "State mismatch. The sign-in response could not be verified."
+                result.error = (
+                    "State mismatch. The sign-in response could not be verified."
+                )
                 self._respond(400, _ERROR_HTML.format(message=result.error))
                 result.event.set()
                 return
@@ -154,7 +160,8 @@ def run_login_flow(timeout=300):
         server.shutdown()
         server.server_close()
         raise idmsa.AccountError(
-            "Could not open a web browser. Open this URL manually to sign in:\n" + consent_url
+            "Could not open a web browser. Open this URL manually to sign in:\n"
+            + consent_url
         )
 
     completed = result.event.wait(timeout=timeout)
