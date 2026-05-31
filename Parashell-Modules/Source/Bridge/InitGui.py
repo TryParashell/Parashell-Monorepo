@@ -32,7 +32,7 @@ def _init_mcp_bridge():
             status_bar = main_window.statusBar()
             self._label = QtWidgets.QLabel()
             self._label.setFixedSize(20, 20)
-            self._label.setToolTip("MCP Bridge: starting...")
+            self._label.setToolTip("AI Bridge: starting...")
             status_bar.addPermanentWidget(self._label)
             self._timer = QtCore.QTimer()
             self._timer.timeout.connect(self._animate)
@@ -63,21 +63,21 @@ def _init_mcp_bridge():
         def set_starting(self):
             self._ensure_widget()
             self._state = self.STATE_STARTING
-            self._label.setToolTip("MCP Bridge: starting...")
+            self._label.setToolTip("AI Bridge: starting...")
             if not self._timer.isActive():
                 self._timer.start(100)
 
         def set_running(self):
             self._ensure_widget()
             self._state = self.STATE_RUNNING
-            self._label.setToolTip("MCP Bridge: running on port 9875")
+            self._label.setToolTip("AI Bridge: engaged")
             self._animate()
             self._timer.stop()
 
         def set_retrying(self):
             self._ensure_widget()
             self._state = self.STATE_RETRYING
-            self._label.setToolTip("MCP Bridge: failed, retrying in 5s...")
+            self._label.setToolTip("AI Bridge: failed, retrying in 5s...")
             if not self._timer.isActive():
                 self._timer.start(100)
 
