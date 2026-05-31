@@ -8,8 +8,8 @@ ENV OR_SITE_URL="https://www.parashell.cloud"
 ENV OR_APP_NAME="Parashell"
 ENV OR_APP_CATEGORIES=""
 
-COPY config.yaml /app/config.yaml
+COPY startup.py /app/startup.py
 
 EXPOSE 4000
 
-CMD ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "4", "--run_gunicorn", "--max_requests_before_restart", "2000000"]
+CMD ["sh", "-c", "python /app/startup.py && litellm --config /app/generated_config.yaml --port 4000 --num_workers 4 --run_gunicorn --max_requests_before_restart 2000000"]
