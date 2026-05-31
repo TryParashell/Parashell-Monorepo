@@ -121,7 +121,7 @@ def compile_module(
 
         env = os.environ.copy()
         for flag in ("CFLAGS", "CXXFLAGS"):
-            env[flag] = re.sub(r'\s-g\b', '', env.get(flag, "")) + " -g0"
+            env[flag] = re.sub(r"\s-g\b", "", env.get(flag, "")) + " -g0"
 
         subprocess.run(
             [sys.executable, setup_path.name, "build_ext", "--inplace"],
@@ -154,10 +154,22 @@ def compile_module(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Compile a Parashell module to Cython extensions")
-    parser.add_argument("--module", required=True, help="Module folder name under Parashell-Modules/Source/")
-    parser.add_argument("--source-dir", required=True, help="Path to the module source directory")
-    parser.add_argument("--output-dir", required=True, help="Path where compiled .so/.pyd files will be written")
+    parser = argparse.ArgumentParser(
+        description="Compile a Parashell module to Cython extensions"
+    )
+    parser.add_argument(
+        "--module",
+        required=True,
+        help="Module folder name under Parashell-Modules/Source/",
+    )
+    parser.add_argument(
+        "--source-dir", required=True, help="Path to the module source directory"
+    )
+    parser.add_argument(
+        "--output-dir",
+        required=True,
+        help="Path where compiled .so/.pyd files will be written",
+    )
     parser.add_argument(
         "--skip-compile",
         nargs="*",
@@ -174,6 +186,7 @@ def main() -> None:
     skip = list(args.skip_compile)
     if args.skip_compile_json:
         import json
+
         parsed = json.loads(args.skip_compile_json)
         if not isinstance(parsed, list) or not all(isinstance(x, str) for x in parsed):
             raise SystemExit("--skip-compile-json must be a JSON array of strings")
