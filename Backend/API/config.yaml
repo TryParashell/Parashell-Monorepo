@@ -1,0 +1,21 @@
+model_list:
+  - model_name: "*"
+    litellm_params:
+      model: "openrouter/*"
+      api_key: os.environ/OPENROUTER_API_KEY
+      extra_headers:
+        X-OpenRouter-Categories: os.environ/OR_APP_CATEGORIES
+        X-OpenRouter-Cache: "true"
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+
+litellm_settings:
+  request_timeout: 600
+  set_verbose: false
+  json_logs: true
+  drop_params: true
+  num_retries: 2
+
+router_settings:
+  routing_strategy: simple-shuffle

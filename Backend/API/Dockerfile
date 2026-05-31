@@ -1,0 +1,15 @@
+FROM ghcr.io/berriai/litellm:v1.86.2
+
+ENV LITELLM_MODE="PRODUCTION"
+ENV LITELLM_LOG="ERROR"
+ENV USE_AIOHTTP_TRANSPORT="True"
+ENV MAX_REQUESTS_BEFORE_RESTART="2000000"
+ENV OR_SITE_URL="https://www.parashell.cloud"
+ENV OR_APP_NAME="Parashell"
+ENV OR_APP_CATEGORIES=""
+
+COPY config.yaml /app/config.yaml
+
+EXPOSE 4000
+
+CMD ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "4", "--run_gunicorn", "--max_requests_before_restart", "2000000"]
