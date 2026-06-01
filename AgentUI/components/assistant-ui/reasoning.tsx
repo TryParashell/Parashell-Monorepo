@@ -2,7 +2,8 @@
 
 import { memo, useCallback, useRef, useState } from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { BrainIcon, ChevronDownIcon } from "lucide-react"
+import { ChevronDownIcon } from "lucide-react"
+import Image from "next/image"
 import {
   useScrollLock,
   useAuiState,
@@ -136,7 +137,12 @@ function ReasoningTrigger({
       )}
       {...props}
     >
-      <BrainIcon
+      <Image
+        src="/brainiac.svg"
+        alt=""
+        aria-hidden
+        width={16}
+        height={16}
         data-slot="reasoning-trigger-icon"
         className="aui-reasoning-trigger-icon size-4 shrink-0"
       />
@@ -234,7 +240,7 @@ const ReasoningGroupImpl: ReasoningGroupComponent = ({
   })
 
   return (
-    <ReasoningRoot defaultOpen={isReasoningStreaming}>
+    <ReasoningRoot defaultOpen={false}>
       <ReasoningTrigger active={isReasoningStreaming} />
       <ReasoningContent aria-busy={isReasoningStreaming}>
         <ReasoningText>{children}</ReasoningText>
