@@ -2,6 +2,17 @@ import requests
 import os
 import yaml
 
+def parse_price(value):
+    if value is None:
+        return None
+    try:
+        price = float(value)
+    except (TypeError, ValueError):
+        return None
+    if price < 0:
+        return None
+    return price
+
 def fetch_openrouter_models():
     r = requests.get(
         "https://openrouter.ai/api/v1/models/user",
@@ -24,26 +35,49 @@ def fetch_openrouter_models():
         model_id = model["id"]
         supported_parameters = model.get("supported_parameters") or []
         top_provider = model.get("top_provider") or {}
+        pricing = model.get("pricing") or {}
+
+        input_cost_per_token = parse_price(pricing.get("prompt"))
+        output_cost_per_token = parse_price(pricing.get("completion"))
+        cache_read_cost_per_token = parse_price(pricing.get("input_cache_read"))
+        cache_creation_cost_per_token = parse_price(pricing.get("input_cache_write"))
+
+        litellm_params = {
+            "model": f"openrouter/{model_id}",
+            "api_base": "https://openrouter.ai/api/v1",
+            "api_key": "os.environ/OPENROUTER_API_KEY",
+            "extra_headers": {"X-OpenRouter-Cache": "true"}
+        }
+
+        if input_cost_per_token is not None:
+            litellm_params["input_cost_per_token"] = input_cost_per_token
+        if output_cost_per_token is not None:
+            litellm_params["output_cost_per_token"] = output_cost_per_token
+        if cache_read_cost_per_token is not None:
+            litellm_params["cache_read_input_token_cost"] = cache_read_cost_per_token
+        if cache_creation_cost_per_token is not None:
+            litellm_params["cache_creation_input_token_cost"] = cache_creation_cost_per_token
+
+        model_info = {
+            "display_name": model.get("name"),
+            "friendly_name": model.get("name"),
+            "openrouter_id": model_id,
+            "canonical_slug": model.get("canonical_slug"),
+            "supports_reasoning": "reasoning" in supported_parameters,
+            "supported_parameters": supported_parameters,
+            "context_length": model.get("context_length"),
+            "max_input_tokens": model.get("context_length"),
+            "max_output_tokens": top_provider.get("max_completion_tokens"),
+            "input_cost_per_token": input_cost_per_token,
+            "output_cost_per_token": output_cost_per_token,
+            "cache_read_input_token_cost": cache_read_cost_per_token,
+            "cache_creation_input_token_cost": cache_creation_cost_per_token
+        }
 
         model_list.append({
             "model_name": f"openrouter/{model_id}",
-            "litellm_params": {
-                "model": f"openrouter/{model_id}",
-                "api_base": "https://openrouter.ai/api/v1",
-                "api_key": "os.environ/OPENROUTER_API_KEY",
-                "extra_headers": {"X-OpenRouter-Cache": "true"}
-            },
-            "model_info": {
-                "display_name": model.get("name"),
-                "friendly_name": model.get("name"),
-                "openrouter_id": model_id,
-                "canonical_slug": model.get("canonical_slug"),
-                "supports_reasoning": "reasoning" in supported_parameters,
-                "supported_parameters": supported_parameters,
-                "context_length": model.get("context_length"),
-                "max_input_tokens": model.get("context_length"),
-                "max_output_tokens": top_provider.get("max_completion_tokens")
-            }
+            "litellm_params": litellm_params,
+            "model_info": model_info
         })
 
     return model_list
