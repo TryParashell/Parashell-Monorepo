@@ -136,13 +136,8 @@ function ReasoningContent({
       data-slot="reasoning-content"
       className={cn(
         "aui-reasoning-content overflow-hidden",
-        "group/collapsible-content ease-out",
-        "data-[state=closed]:animate-collapsible-up",
-        "data-[state=open]:animate-collapsible-down",
-        "data-[state=closed]:fill-mode-forwards",
-        "data-[state=closed]:pointer-events-none",
-        "data-[state=open]:duration-(--animation-duration)",
-        "data-[state=closed]:duration-(--animation-duration)",
+        "data-[state=closed]:animate-none",
+        "data-[state=open]:animate-none",
         className
       )}
       {...props}
@@ -159,15 +154,6 @@ function ReasoningText({ className, ...props }: React.ComponentProps<"div">) {
       className={cn(
         "aui-reasoning-text mt-1.5 max-h-48 overflow-y-auto ps-5 leading-relaxed",
         "text-xs text-foreground/35",
-        "transform-gpu transition-[transform,opacity]",
-        "group-data-[state=open]/collapsible-content:animate-in",
-        "group-data-[state=closed]/collapsible-content:animate-out",
-        "group-data-[state=open]/collapsible-content:fade-in-0",
-        "group-data-[state=closed]/collapsible-content:fade-out-0",
-        "group-data-[state=open]/collapsible-content:slide-in-from-top-2",
-        "group-data-[state=closed]/collapsible-content:slide-out-to-top-2",
-        "group-data-[state=open]/collapsible-content:duration-(--animation-duration)",
-        "group-data-[state=closed]/collapsible-content:duration-(--animation-duration)",
         className
       )}
       {...props}

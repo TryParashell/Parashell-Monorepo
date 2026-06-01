@@ -169,6 +169,15 @@
     color: var(--ps-text-body);
   }
 
+  .aui-reasoning-content {
+    height: unset !important;
+    transition: none !important;
+  }
+
+  .aui-reasoning-content[data-state="closed"] {
+    display: none;
+  }
+
   ::selection {
     background-color: var(--ps-selection-text);
     color: var(--ps-text);
