@@ -5,6 +5,7 @@ import Image from "next/image"
 import { Select as SelectPrimitive } from "radix-ui"
 import { Cube } from "@phosphor-icons/react/dist/csr/Cube"
 import { CurrencyDollar } from "@phosphor-icons/react/dist/csr/CurrencyDollar"
+import { Warning } from "@phosphor-icons/react/dist/csr/Warning"
 
 import {
   Select,
