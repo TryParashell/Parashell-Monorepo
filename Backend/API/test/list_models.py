@@ -66,12 +66,21 @@ def main() -> int:
         supports_reasoning = info.get("supports_reasoning")
         context_length = info.get("context_length") or info.get("max_input_tokens")
         max_output_tokens = info.get("max_output_tokens")
+        input_cost_per_token = info.get("input_cost_per_token")
+        output_cost_per_token = info.get("output_cost_per_token")
+
+        def per_million(value):
+            if value is None:
+                return "-"
+            return f"${float(value) * 1_000_000:.2f}/1M"
 
         print(model_id)
         print(f"  name: {friendly_name}")
         print(f"  reasoning: {supports_reasoning}")
         print(f"  context: {context_length}")
         print(f"  max_output: {max_output_tokens}")
+        print(f"  input_price: {per_million(input_cost_per_token)}")
+        print(f"  output_price: {per_million(output_cost_per_token)}")
 
     print(f"count: {len(model_ids)}")
 
