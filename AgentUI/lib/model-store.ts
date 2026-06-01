@@ -23,25 +23,79 @@ type ModelsApiResponse = {
   detail?: string
 }
 
-export type ReasoningEffort = "low" | "medium" | "high"
+export type ReasoningEffort =
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+
+export type ReasoningEffortChoice = ReasoningEffort | "off"
+
+export const REASONING_EFFORT_ORDER: readonly ReasoningEffort[] = [
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+]
+
+function isReasoningEffort(value: unknown): value is ReasoningEffort {
+  return (
+    value === "minimal" ||
+    value === "low" ||
+    value === "medium" ||
+    value === "high" ||
+    value === "xhigh"
+  )
+}
+
+function isReasoningEffortChoice(value: unknown): value is ReasoningEffortChoice {
+  return value === "off" || isReasoningEffort(value)
+}
 
 type ModelStatus = "idle" | "loading" | "ready" | "error"
 
 type ModelStore = {
   models: ModelInfo[]
   selectedModel: string | null
-  reasoningEfforts: Record<string, ReasoningEffort>
+  reasoningEfforts: Record<string, ReasoningEffortChoice>
   status: ModelStatus
   error: string | null
   setSelectedModel: (id: string) => void
-  setReasoningEffort: (id: string, effort: ReasoningEffort) => void
-  getReasoningEffort: (id: string | null) => ReasoningEffort
+  setReasoningEffort: (id: string, effort: ReasoningEffortChoice) => void
+  getReasoningEffort: (id: string | null) => ReasoningEffortChoice
+  getEffortOptions: (id: string | null) => ReasoningEffortChoice[]
   loadModels: () => Promise<void>
 }
 
 const STORAGE_KEY = "agentui:selected-model"
 const EFFORT_STORAGE_KEY = "agentui:reasoning-efforts"
 const DEFAULT_EFFORT: ReasoningEffort = "medium"
+
+function getModelEffortOptions(model: ModelInfo | undefined): ReasoningEffortChoice[] {
+  if (!model || model.supportsReasoning !== true) return []
+  const levels =
+    model.reasoningEffortLevels && model.reasoningEffortLevels.length > 0
+      ? REASONING_EFFORT_ORDER.filter((tier) =>
+          model.reasoningEffortLevels!.includes(tier)
+        )
+      : []
+  const options: ReasoningEffortChoice[] = [...levels]
+  if (model.reasoningCanDisable) {
+    options.push("off")
+  }
+  return options
+}
+
+function pickDefaultEffort(
+  options: ReasoningEffortChoice[]
+): ReasoningEffortChoice {
+  if (options.length === 0) return DEFAULT_EFFORT
+  if (options.includes(DEFAULT_EFFORT)) return DEFAULT_EFFORT
+  const firstTier = options.find((option) => option !== "off")
+  return firstTier ?? options[0]
+}
 
 function readStoredModel(): string | null {
   if (typeof window === "undefined") return null
