@@ -115,15 +115,15 @@ function persistModel(id: string) {
   }
 }
 
-function readStoredEfforts(): Record<string, ReasoningEffort> {
+function readStoredEfforts(): Record<string, ReasoningEffortChoice> {
   if (typeof window === "undefined") return {}
   try {
     const raw = window.localStorage.getItem(EFFORT_STORAGE_KEY)
     if (!raw) return {}
     const parsed = JSON.parse(raw) as Record<string, unknown>
-    const result: Record<string, ReasoningEffort> = {}
+    const result: Record<string, ReasoningEffortChoice> = {}
     for (const [key, value] of Object.entries(parsed)) {
-      if (value === "low" || value === "medium" || value === "high") {
+      if (isReasoningEffortChoice(value)) {
         result[key] = value
       }
     }
@@ -133,7 +133,7 @@ function readStoredEfforts(): Record<string, ReasoningEffort> {
   }
 }
 
-function persistEfforts(efforts: Record<string, ReasoningEffort>) {
+function persistEfforts(efforts: Record<string, ReasoningEffortChoice>) {
   if (typeof window === "undefined") return
   try {
     window.localStorage.setItem(EFFORT_STORAGE_KEY, JSON.stringify(efforts))
@@ -143,6 +143,13 @@ function persistEfforts(efforts: Record<string, ReasoningEffort>) {
 }
 
 function normalizeModel(model: ModelInfo): ModelInfo {
+  const supportsReasoning = model.supportsReasoning === true
+  const reasoningEffortLevels = supportsReasoning
+    ? REASONING_EFFORT_ORDER.filter((tier) =>
+        (model.reasoningEffortLevels ?? []).includes(tier)
+      )
+    : []
+
   return {
     id: model.id,
     ownedBy: model.ownedBy,
@@ -154,7 +161,9 @@ function normalizeModel(model: ModelInfo): ModelInfo {
       model.id,
     displayName: model.displayName,
     name: model.name,
-    supportsReasoning: model.supportsReasoning === true,
+    supportsReasoning,
+    reasoningEffortLevels,
+    reasoningCanDisable: supportsReasoning && model.reasoningCanDisable === true,
     contextLength: model.contextLength,
     maxOutputTokens: model.maxOutputTokens,
     inputCostPerMillion: model.inputCostPerMillion ?? null,
