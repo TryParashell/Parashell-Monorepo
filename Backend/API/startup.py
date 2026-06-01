@@ -19,7 +19,11 @@ def fetch_openrouter_models():
         raise RuntimeError("No OpenRouter models available for this key after guardrails")
 
     model_list = []
-    for model_id in allowed_models:
+    for model in allowed_models:
+        model_id = model["id"]
+        supported_parameters = model.get("supported_parameters") or []
+        top_provider = model.get("top_provider") or {}
+
         model_list.append({
             "model_name": f"openrouter/{model_id}",
             "litellm_params": {
@@ -27,6 +31,17 @@ def fetch_openrouter_models():
                 "api_base": "https://openrouter.ai/api/v1",
                 "api_key": "os.environ/OPENROUTER_API_KEY",
                 "extra_headers": {"X-OpenRouter-Cache": "true"}
+            },
+            "model_info": {
+                "display_name": model.get("name"),
+                "friendly_name": model.get("name"),
+                "openrouter_id": model_id,
+                "canonical_slug": model.get("canonical_slug"),
+                "supports_reasoning": "reasoning" in supported_parameters,
+                "supported_parameters": supported_parameters,
+                "context_length": model.get("context_length"),
+                "max_input_tokens": model.get("context_length"),
+                "max_output_tokens": top_provider.get("max_completion_tokens")
             }
         })
     return model_list
