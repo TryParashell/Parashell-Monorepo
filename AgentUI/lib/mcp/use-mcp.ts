@@ -8,6 +8,7 @@ import { McpModelContextProvider } from "./model-context-provider"
 import { createBridgeTransport, waitForBridge } from "./transport"
 import { buildToolMap } from "./tools"
 import type { McpTool } from "./types"
+import { useMcpStatusStore } from "./status-store"
 
 export type McpStatus =
   | "waiting"
@@ -30,6 +31,15 @@ const INITIAL_STATE: McpState = {
 
 export function useMcp(runtime: AssistantRuntime): McpState {
   const [state, setState] = React.useState<McpState>(INITIAL_STATE)
+  const setStatus = useMcpStatusStore((s) => s.setStatus)
+
+  React.useEffect(() => {
+    setStatus({
+      status: state.status,
+      toolCount: state.tools.length,
+      error: state.error,
+    })
+  }, [state, setStatus])
 
   React.useEffect(() => {
     let cancelled = false
