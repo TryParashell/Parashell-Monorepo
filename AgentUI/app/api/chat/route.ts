@@ -1,17 +1,20 @@
 import { createOpenAI } from "@ai-sdk/openai"
-import { streamText, convertToModelMessages, stepCountIs } from "ai"
+import {
+  streamText,
+  convertToModelMessages,
+  stepCountIs,
+  wrapLanguageModel,
+  extractReasoningMiddleware,
+} from "ai"
 import type { UIMessage } from "ai"
 import { frontendTools } from "@assistant-ui/react-ai-sdk"
+
+import { createReasoningFetch, type ReasoningEffort } from "@/lib/openrouter-reasoning"
 
 export const runtime = "edge"
 export const maxDuration = 30
 
 const MODEL = process.env.OPENAI_CHAT_MODEL ?? "gpt-4o-mini"
-
-const openai = createOpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-  baseURL: process.env.OPENAI_BASE_URL,
-})
 
 export async function POST(req: Request) {
   if (!process.env.OPENAI_API_KEY) {
@@ -37,31 +40,39 @@ export async function POST(req: Request) {
     tools?: Parameters<typeof frontendTools>[0]
     model?: string
     reasoning?: boolean
-    reasoningEffort?: "low" | "medium" | "high"
+    reasoningEffort?: ReasoningEffort
   } = await req.json()
 
-  const effort: "low" | "medium" | "high" =
+  const effort: ReasoningEffort =
     reasoningEffort === "low" || reasoningEffort === "high"
       ? reasoningEffort
       : "medium"
 
+  const reasoningEnabled = reasoning === true
+
+  const openai = createOpenAI({
+    apiKey: process.env.OPENAI_API_KEY,
+    baseURL: process.env.OPENAI_BASE_URL,
+    fetch: createReasoningFetch(reasoningEnabled, effort),
+  })
+
+  const baseModel = openai.chat(model ?? MODEL)
+
+  const languageModel = reasoningEnabled
+    ? wrapLanguageModel({
+        model: baseModel,
+        middleware: extractReasoningMiddleware({ tagName: "think" }),
+      })
+    : baseModel
+
   const result = streamText({
-    model: openai(model ?? MODEL),
+    model: languageModel,
     system,
     messages: await convertToModelMessages(messages),
     tools: {
       ...frontendTools(tools ?? {}),
     },
     stopWhen: stepCountIs(10),
-    ...(reasoning
-      ? {
-          providerOptions: {
-            openai: {
-              reasoningEffort: effort,
-            },
-          },
-        }
-      : {}),
   })
 
   return result.toUIMessageStreamResponse({
