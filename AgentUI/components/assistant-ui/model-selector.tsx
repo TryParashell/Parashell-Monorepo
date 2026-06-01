@@ -243,34 +243,28 @@ export function ModelSelector({ className }: { className?: string }) {
           aria-label="Select model"
         >
           {isLoading ? (
-            <CircleNotch className="size-3.5 animate-spin" />
+            <Skeleton className="h-3.5 w-24 rounded" />
           ) : isError ? (
-            <Warning className="size-3.5 text-[var(--ps-warning)]" />
-          ) : selectedInfo?.company ? (
-            <CompanyLogo
-              company={selectedInfo.company}
-              className="opacity-100"
-            />
+            <>
+              <Warning className="size-3.5 shrink-0 text-[var(--ps-warning)]" />
+              <span className="truncate text-xs text-muted-foreground">Unavailable</span>
+            </>
+          ) : selected && selectedInfo ? (
+            <>
+              {selectedInfo.company ? (
+                <CompanyLogo company={selectedInfo.company} className="opacity-100" />
+              ) : (
+                <Cube className="size-3.5 shrink-0" weight="duotone" />
+              )}
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate opacity-90">{selectedInfo.label}</span>
+                {selectedHasEffortOptions ? (
+                  <EffortBadge effort={selectedEffort} className="shrink-0" />
+                ) : null}
+              </span>
+            </>
           ) : (
-            <Cube className="size-3.5" weight="duotone" />
-          )}
-          {selected && selectedInfo ? (
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate opacity-90">{selectedInfo.label}</span>
-              {selectedHasEffortOptions ? (
-                <EffortBadge effort={selectedEffort} className="shrink-0" />
-              ) : null}
-            </span>
-          ) : (
-            <SelectValue
-              placeholder={
-                isLoading
-                  ? "Loading models…"
-                  : isError
-                    ? "Models unavailable"
-                    : "Select a model"
-              }
-            />
+            <SelectValue placeholder="Select a model" />
           )}
         </SelectTrigger>
         <SelectContent
