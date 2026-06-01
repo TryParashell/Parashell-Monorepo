@@ -64,6 +64,8 @@ def main() -> int:
         )
 
         supports_reasoning = info.get("supports_reasoning")
+        reasoning_effort_levels = info.get("reasoning_effort_levels") or []
+        supports_verbosity = info.get("supports_verbosity")
         context_length = info.get("context_length") or info.get("max_input_tokens")
         max_output_tokens = info.get("max_output_tokens")
         input_cost_per_token = info.get("input_cost_per_token")
@@ -77,6 +79,8 @@ def main() -> int:
         print(model_id)
         print(f"  name: {friendly_name}")
         print(f"  reasoning: {supports_reasoning}")
+        print(f"  reasoning_effort: {', '.join(reasoning_effort_levels) if reasoning_effort_levels else '-'}")
+        print(f"  verbosity: {supports_verbosity}")
         print(f"  context: {context_length}")
         print(f"  max_output: {max_output_tokens}")
         print(f"  input_price: {per_million(input_cost_per_token)}")

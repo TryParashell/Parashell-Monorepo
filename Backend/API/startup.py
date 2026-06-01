@@ -2,6 +2,23 @@ import requests
 import os
 import yaml
 
+REASONING_EFFORT_LEVELS = ("minimal", "low", "medium", "high", "xhigh")
+
+def derive_reasoning_capabilities(supported_parameters):
+    params = set(supported_parameters or [])
+    accepts_reasoning = "reasoning" in params
+    accepts_effort = "reasoning_effort" in params or accepts_reasoning
+    supported = accepts_reasoning or "reasoning_effort" in params
+
+    return {
+        "supported": supported,
+        "effort_supported": supported and accepts_effort,
+        "max_tokens_supported": supported and accepts_reasoning,
+        "can_disable": supported,
+        "verbosity_supported": "verbosity" in params,
+        "effort_levels": list(REASONING_EFFORT_LEVELS) if (supported and accepts_effort) else [],
+    }
+
 def parse_price(value):
     if value is None:
         return None
@@ -34,6 +51,7 @@ def fetch_openrouter_models():
     for model in allowed_models:
         model_id = model["id"]
         supported_parameters = model.get("supported_parameters") or []
+        reasoning_capabilities = derive_reasoning_capabilities(supported_parameters)
         top_provider = model.get("top_provider") or {}
         pricing = model.get("pricing") or {}
 
@@ -63,7 +81,12 @@ def fetch_openrouter_models():
             "friendly_name": model.get("name"),
             "openrouter_id": model_id,
             "canonical_slug": model.get("canonical_slug"),
-            "supports_reasoning": "reasoning" in supported_parameters,
+            "supports_reasoning": reasoning_capabilities["supported"],
+            "reasoning_effort_supported": reasoning_capabilities["effort_supported"],
+            "reasoning_effort_levels": reasoning_capabilities["effort_levels"],
+            "reasoning_max_tokens_supported": reasoning_capabilities["max_tokens_supported"],
+            "reasoning_can_disable": reasoning_capabilities["can_disable"],
+            "supports_verbosity": reasoning_capabilities["verbosity_supported"],
             "supported_parameters": supported_parameters,
             "context_length": model.get("context_length"),
             "max_input_tokens": model.get("context_length"),
