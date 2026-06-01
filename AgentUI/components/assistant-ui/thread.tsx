@@ -50,7 +50,7 @@ function ThreadTopBar() {
 
   return (
     <div className="animate-in slide-in-from-top-4 fade-in relative z-30 shrink-0 duration-300 ease-out">
-      <div className="flex h-11 items-center px-3">
+      <div className="@container flex h-11 items-center px-3">
         <ChatTitle />
       </div>
       <div
