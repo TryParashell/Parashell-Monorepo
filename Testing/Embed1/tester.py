@@ -1,13 +1,13 @@
 import sys
 
 from PySide6.QtWidgets import QApplication
-from qtwebengine_widget import FramelessWebEngineWindow
+from qtwebengine_widget import WebEngineWindow
 
 
 def main():
     app = QApplication(sys.argv)
 
-    window = FramelessWebEngineWindow("http://localhost:3000")
+    window = WebEngineWindow("http://localhost:3000")
     window.resize(1200, 800)
     window.show()
 
