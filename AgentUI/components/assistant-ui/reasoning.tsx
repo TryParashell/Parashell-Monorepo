@@ -76,12 +76,19 @@ function ReasoningRoot({
 
 function ReasoningTrigger({
   active,
+  duration,
   className,
   ...props
 }: React.ComponentProps<typeof CollapsibleTrigger> & {
   active?: boolean
   duration?: number
 }) {
+  const doneLabel = duration != null
+    ? duration >= 60
+      ? `Thought for ${Math.round(duration / 60)}m`
+      : `Thought for ${duration}s`
+    : "Pondering..."
+
   return (
     <CollapsibleTrigger
       data-slot="reasoning-trigger"
@@ -118,7 +125,7 @@ function ReasoningTrigger({
           data-slot="reasoning-trigger-label"
           className="text-xs text-foreground/40"
         >
-          Pondering...
+          {doneLabel}
         </span>
       )}
     </CollapsibleTrigger>
