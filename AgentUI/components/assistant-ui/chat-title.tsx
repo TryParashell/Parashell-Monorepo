@@ -1,7 +1,18 @@
 "use client"
 
 import * as React from "react"
+import { useAssistantRuntime } from "@assistant-ui/react"
+import { ArchiveIcon, InfoIcon, StarIcon, TrashIcon } from "@phosphor-icons/react"
 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { useChatTitleStore } from "@/lib/chat-title-store"
 import { resolvePhosphorIcon } from "@/lib/phosphor-icon"
 import { cn } from "@/lib/utils"
@@ -9,12 +20,18 @@ import { cn } from "@/lib/utils"
 const TEXT_CLASS = "text-sm font-medium"
 
 export function ChatTitle({ className }: { className?: string }) {
+  const runtime = useAssistantRuntime()
+
   const name = useChatTitleStore((s) => s.name)
   const icon = useChatTitleStore((s) => s.icon)
+  const starred = useChatTitleStore((s) => s.starred)
   const setName = useChatTitleStore((s) => s.setName)
+  const toggleStarred = useChatTitleStore((s) => s.toggleStarred)
+  const reset = useChatTitleStore((s) => s.reset)
 
   const [draft, setDraft] = React.useState(name ?? "")
   const [focused, setFocused] = React.useState(false)
+  const [menuOpen, setMenuOpen] = React.useState(false)
   const [textWidth, setTextWidth] = React.useState(0)
 
   const inputRef = React.useRef<HTMLInputElement>(null)
@@ -80,14 +97,71 @@ export function ChatTitle({ className }: { className?: string }) {
     }
   }
 
+  const clearChat = () => {
+    runtime.thread.reset()
+    reset()
+  }
+
   return (
     <div
       className={cn("flex min-w-0 items-center gap-2", className)}
       data-slot="chat-title"
     >
-      <span className="flex size-6 shrink-0 items-center justify-center text-foreground">
-        <Icon className="size-4.5" weight="duotone" aria-hidden />
-      </span>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="Chat options"
+            className={cn(
+              "group/title-icon relative flex size-7 shrink-0 items-center justify-center rounded-md border border-border text-foreground outline-none transition-colors duration-200",
+              "hover:border-white hover:bg-white hover:text-black",
+              "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              "data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black"
+            )}
+          >
+            <Icon
+              weight="duotone"
+              aria-hidden
+              className={cn(
+                "absolute size-4 transition-all duration-200",
+                "opacity-100 group-hover/title-icon:opacity-0 group-hover/title-icon:scale-75",
+                "group-data-[state=open]/title-icon:opacity-0 group-data-[state=open]/title-icon:scale-75"
+              )}
+            />
+            <InfoIcon
+              weight="fill"
+              aria-hidden
+              className={cn(
+                "absolute size-4 transition-all duration-200",
+                "scale-75 opacity-0 group-hover/title-icon:scale-100 group-hover/title-icon:opacity-100",
+                "group-data-[state=open]/title-icon:scale-100 group-data-[state=open]/title-icon:opacity-100"
+              )}
+            />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="w-44" align="start">
+          <DropdownMenuGroup>
+            <DropdownMenuItem onSelect={() => toggleStarred()}>
+              <StarIcon weight={starred ? "fill" : "regular"} />
+              {starred ? "Unstar" : "Star"}
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem variant="destructive" onSelect={clearChat}>
+              <TrashIcon />
+              Delete Chat
+              <DropdownMenuShortcut>⌫</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={clearChat}>
+              <ArchiveIcon />
+              Archive Chat
+              <DropdownMenuShortcut>A</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
       <input
         ref={inputRef}
         value={draft}
