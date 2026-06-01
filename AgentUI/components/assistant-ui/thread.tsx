@@ -238,7 +238,7 @@ function AssistantMessage() {
         >
           <div className="flex items-center gap-2 text-muted-foreground">
             <LoaderIcon className="size-4 animate-spin" />
-            <span className="text-sm">Thinking...</span>
+            <span className="text-sm">Pondering...</span>
           </div>
         </AuiIf>
       </div>
