@@ -142,8 +142,8 @@ config = {
         "json_logs": True,
         "drop_params": True,
         "num_retries": 2,
-        "success_callback": ["langfuse"],
-        "failure_callback": ["langfuse"]
+        "success_callback": ["langfuse_otel", "langfuse"],
+        "failure_callback": ["langfuse_otel", "langfuse"]
     },
     "router_settings": {
         "routing_strategy": "simple-shuffle"
