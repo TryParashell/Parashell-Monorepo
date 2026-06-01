@@ -216,18 +216,7 @@ export const useModelStore = create<ModelStore>((set, get) => ({
   getReasoningEffort: (id: string | null) => {
     if (!id) return DEFAULT_EFFORT
     const model = get().models.find((m) => m.id === id)
-    const options = getModelEffortOptions(model)
-    const stored = get().reasoningEfforts[id]
-
-    if (options.length === 0) {
-      return stored && isReasoningEffortChoice(stored) ? stored : DEFAULT_EFFORT
-    }
-
-    if (stored && options.includes(stored)) {
-      return stored
-    }
-
-    return pickDefaultEffort(options)
+    return resolveReasoningEffort(model, get().reasoningEfforts[id])
   },
 
   getEffortOptions: (id: string | null) => {
