@@ -125,7 +125,6 @@ except (KeyError, ValueError, RuntimeError) as exc:
 
 langfuse_public_key = os.environ.get("LANGFUSE_PUBLIC_KEY", "")
 langfuse_secret_key = os.environ.get("LANGFUSE_SECRET_KEY", "")
-langfuse_prompt_name = os.environ.get("LANGFUSE_PROMPT_NAME", "")
 
 config = {
     "model_list": model_list,
@@ -146,19 +145,6 @@ config = {
     }
 }
 
-if langfuse_public_key and langfuse_secret_key and langfuse_prompt_name:
-    config["prompts"] = [
-        {
-            "prompt_id": langfuse_prompt_name,
-            "litellm_params": {
-                "prompt_id": langfuse_prompt_name,
-                "prompt_integration": "langfuse",
-                "langfuse_public_key": "os.environ/LANGFUSE_PUBLIC_KEY",
-                "langfuse_secret_key": "os.environ/LANGFUSE_SECRET_KEY"
-            }
-        }
-    ]
-    print(f"Langfuse prompt management enabled: prompt={langfuse_prompt_name}", flush=True)
 
 try:
     with open("/app/generated_config.yaml", "w") as f:
