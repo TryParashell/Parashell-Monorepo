@@ -129,6 +129,7 @@ class QtWebEngineWidget(QWidget):
             self.channel.registerObject("mcp", self.mcp)
             self.view.page().setWebChannel(self.channel)
 
+        self._install_scroll_suppression_script()
         self._install_webchannel_script()
 
         layout = QVBoxLayout(self)
@@ -144,6 +145,21 @@ class QtWebEngineWidget(QWidget):
         if self.mcp:
             self.mcp.start()
         self.view.setUrl(QUrl(self._initial_url))
+
+    def _install_scroll_suppression_script(self):
+        script = QWebEngineScript()
+        script.setName("suppress-root-scroll")
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        script.setRunsOnSubFrames(False)
+        script.setSourceCode("""
+            (() => {
+                const style = document.createElement("style");
+                style.textContent = "html,body{overflow:hidden!important;scrollbar-width:none!important;}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none!important;}";
+                (document.head || document.documentElement).appendChild(style);
+            })();
+        """)
+        self.view.page().scripts().insert(script)
 
     def _install_webchannel_script(self):
         script = QWebEngineScript()
