@@ -50,7 +50,7 @@ function ThreadTopBar() {
 
   return (
     <div className="animate-in slide-in-from-top-4 fade-in pointer-events-none absolute inset-x-2 top-2 z-30 duration-300 ease-out">
-      <div className="@container pointer-events-auto flex h-11 items-center rounded-2xl bg-background/55 px-3 shadow-lg ring-1 ring-white/5 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/40">
+      <div className="@container pointer-events-auto flex h-11 items-center rounded-2xl bg-background/55 px-3 shadow-lg backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/40">
         <ChatTitle />
       </div>
     </div>

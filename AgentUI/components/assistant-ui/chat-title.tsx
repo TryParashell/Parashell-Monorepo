@@ -188,7 +188,7 @@ export function ChatTitle({ className }: { className?: string }) {
         style={{ width: textWidth ? `${Math.ceil(textWidth)}px` : undefined }}
         className={cn(
           TEXT_CLASS,
-          "max-w-[75cqw] rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-foreground outline-none transition-colors",
+          "max-w-[75cqw] shrink-0 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-foreground outline-none transition-colors",
           "overflow-x-auto text-ellipsis whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
           "hover:border-input focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
           "selection:bg-primary selection:text-primary-foreground"
@@ -199,7 +199,7 @@ export function ChatTitle({ className }: { className?: string }) {
         aria-hidden
         className={cn(
           TEXT_CLASS,
-          "pointer-events-none invisible absolute -left-[9999px] top-0 px-1.5 whitespace-pre"
+          "pointer-events-none invisible fixed -left-[9999px] top-0 box-content border border-transparent px-1.5 whitespace-pre"
         )}
       >
         {draft || " "}
