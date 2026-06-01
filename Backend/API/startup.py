@@ -106,13 +106,6 @@ def fetch_openrouter_models():
             "model_info": model_info
         })
 
-    langfuse_public_key = os.environ.get("LANGFUSE_PUBLIC_KEY", "")
-    langfuse_secret_key = os.environ.get("LANGFUSE_SECRET_KEY", "")
-    langfuse_prompt_name = os.environ.get("LANGFUSE_PROMPT_NAME", "")
-
-    if langfuse_public_key and langfuse_secret_key and langfuse_prompt_name:
-        print(f"Langfuse prompt management enabled: prompt={langfuse_prompt_name}", flush=True)
-
     return model_list
 try:
     model_list = fetch_openrouter_models()
