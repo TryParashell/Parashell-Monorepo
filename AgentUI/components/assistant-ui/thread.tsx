@@ -109,6 +109,15 @@ export function Thread() {
           />
         </div>
 
+        {!hasTitle && (
+          <AuiIf condition={(s) => s.thread.isRunning}>
+            <div className="mx-auto flex w-full max-w-[var(--thread-max-width)] items-center gap-2 px-2 py-3 text-muted-foreground">
+              <LoaderIcon className="size-4 animate-spin" />
+              <span className="text-sm">Waiting for network...</span>
+            </div>
+          </AuiIf>
+        )}
+
         <ThreadPrimitive.ViewportFooter className="sticky bottom-0 mx-auto mt-auto flex w-full max-w-[var(--thread-max-width)] flex-col gap-3 overflow-visible rounded-t-3xl bg-background pb-4">
           <ThreadScrollToBottom />
           <Composer />
