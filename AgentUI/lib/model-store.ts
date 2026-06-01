@@ -190,6 +190,28 @@ function normalizeModel(model: ModelInfo): ModelInfo {
   }
 }
 
+function pickCheapestMediumReasoningModel(models: ModelInfo[]): string | null {
+  const candidates = models.filter((m) => {
+    if (!m.supportsReasoning) return false
+    const options = getModelEffortOptions(m)
+    return options.includes("medium")
+  })
+
+  if (candidates.length === 0) return null
+
+  candidates.sort((a, b) => {
+    const aCost = typeof a.outputCostPerMillion === "number" && a.outputCostPerMillion > 0
+      ? a.outputCostPerMillion
+      : Infinity
+    const bCost = typeof b.outputCostPerMillion === "number" && b.outputCostPerMillion > 0
+      ? b.outputCostPerMillion
+      : Infinity
+    return aCost - bCost
+  })
+
+  return candidates[0].id
+}
+
 export const useModelStore = create<ModelStore>((set, get) => ({
   models: [],
   selectedModel: null,
@@ -254,7 +276,7 @@ export const useModelStore = create<ModelStore>((set, get) => ({
         ? stored
         : hasDefault
           ? body.defaultModel!
-          : (models[0]?.id ?? null)
+          : (pickCheapestMediumReasoningModel(models) ?? models[0]?.id ?? null)
 
       if (nextSelected && nextSelected !== stored) {
         persistModel(nextSelected)
