@@ -69,8 +69,6 @@ type ModelStore = {
   loadModels: () => Promise<void>
 }
 
-const STORAGE_KEY = "agentui:selected-model"
-const EFFORT_STORAGE_KEY = "agentui:reasoning-efforts"
 const DEFAULT_EFFORT: ReasoningEffort = "medium"
 
 export function getModelEffortOptions(
@@ -104,61 +102,13 @@ export function resolveReasoningEffort(
   stored: ReasoningEffortChoice | undefined
 ): ReasoningEffortChoice {
   const options = getModelEffortOptions(model)
-
   if (options.length === 0) {
     return stored && isReasoningEffortChoice(stored) ? stored : DEFAULT_EFFORT
   }
-
   if (stored && options.includes(stored)) {
     return stored
   }
-
   return pickDefaultEffort(options)
-}
-
-function readStoredModel(): string | null {
-  if (typeof window === "undefined") return null
-  try {
-    return window.localStorage.getItem(STORAGE_KEY)
-  } catch {
-    return null
-  }
-}
-
-function persistModel(id: string) {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(STORAGE_KEY, id)
-  } catch {
-    return
-  }
-}
-
-function readStoredEfforts(): Record<string, ReasoningEffortChoice> {
-  if (typeof window === "undefined") return {}
-  try {
-    const raw = window.localStorage.getItem(EFFORT_STORAGE_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    const result: Record<string, ReasoningEffortChoice> = {}
-    for (const [key, value] of Object.entries(parsed)) {
-      if (isReasoningEffortChoice(value)) {
-        result[key] = value
-      }
-    }
-    return result
-  } catch {
-    return {}
-  }
-}
-
-function persistEfforts(efforts: Record<string, ReasoningEffortChoice>) {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(EFFORT_STORAGE_KEY, JSON.stringify(efforts))
-  } catch {
-    return
-  }
 }
 
 function normalizeModel(model: ModelInfo): ModelInfo {
@@ -193,22 +143,20 @@ function normalizeModel(model: ModelInfo): ModelInfo {
 function pickCheapestMediumReasoningModel(models: ModelInfo[]): string | null {
   const candidates = models.filter((m) => {
     if (!m.supportsReasoning) return false
-    const options = getModelEffortOptions(m)
-    return options.includes("medium")
+    return getModelEffortOptions(m).includes("medium")
   })
-
   if (candidates.length === 0) return null
-
   candidates.sort((a, b) => {
-    const aCost = typeof a.outputCostPerMillion === "number" && a.outputCostPerMillion > 0
-      ? a.outputCostPerMillion
-      : Infinity
-    const bCost = typeof b.outputCostPerMillion === "number" && b.outputCostPerMillion > 0
-      ? b.outputCostPerMillion
-      : Infinity
+    const aCost =
+      typeof a.outputCostPerMillion === "number" && a.outputCostPerMillion > 0
+        ? a.outputCostPerMillion
+        : Infinity
+    const bCost =
+      typeof b.outputCostPerMillion === "number" && b.outputCostPerMillion > 0
+        ? b.outputCostPerMillion
+        : Infinity
     return aCost - bCost
   })
-
   return candidates[0].id
 }
 
@@ -220,19 +168,14 @@ export const useModelStore = create<ModelStore>((set, get) => ({
   error: null,
 
   setSelectedModel: (id: string) => {
-    persistModel(id)
     set({ selectedModel: id })
   },
 
   setReasoningEffort: (id: string, effort: ReasoningEffortChoice) => {
     const model = get().models.find((m) => m.id === id)
     const options = getModelEffortOptions(model)
-    if (options.length > 0 && !options.includes(effort)) {
-      return
-    }
-    const next = { ...get().reasoningEfforts, [id]: effort }
-    persistEfforts(next)
-    set({ reasoningEfforts: next })
+    if (options.length > 0 && !options.includes(effort)) return
+    set({ reasoningEfforts: { ...get().reasoningEfforts, [id]: effort } })
   },
 
   getReasoningEffort: (id: string | null) => {
@@ -248,8 +191,9 @@ export const useModelStore = create<ModelStore>((set, get) => ({
   },
 
   loadModels: async () => {
-    if (get().status === "loading") return
-    set({ status: "loading", error: null, reasoningEfforts: readStoredEfforts() })
+    const current = get().status
+    if (current === "loading" || current === "ready") return
+    set({ status: "loading", error: null })
 
     try {
       const res = await fetch("/api/models", { cache: "no-store" })
@@ -267,20 +211,12 @@ export const useModelStore = create<ModelStore>((set, get) => ({
         .filter((m) => typeof m.id === "string" && m.id.length > 0)
         .map(normalizeModel)
 
-      const stored = get().selectedModel ?? readStoredModel()
-      const hasStored = !!stored && models.some((m) => m.id === stored)
-      const hasDefault =
-        !!body.defaultModel && models.some((m) => m.id === body.defaultModel)
+      const manualSelection = get().selectedModel
+      const hasManual = !!manualSelection && models.some((m) => m.id === manualSelection)
 
-      const nextSelected = hasStored
-        ? stored
-        : hasDefault
-          ? body.defaultModel!
-          : (pickCheapestMediumReasoningModel(models) ?? models[0]?.id ?? null)
-
-      if (nextSelected && nextSelected !== stored) {
-        persistModel(nextSelected)
-      }
+      const nextSelected = hasManual
+        ? manualSelection
+        : (pickCheapestMediumReasoningModel(models) ?? models[0]?.id ?? null)
 
       set({
         models,
