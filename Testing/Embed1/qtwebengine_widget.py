@@ -1,19 +1,110 @@
-from PySide6.QtCore import QUrl, Qt
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QMainWindow, QSizePolicy
+import json
+import subprocess
+import sys
+import threading
+
+from PySide6.QtCore import QObject, QUrl, Qt, Signal, Slot
+from PySide6.QtWebChannel import QWebChannel
+from PySide6.QtWidgets import QMainWindow, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWebEngineCore import QWebEngineScript
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 
+class McpWebChannel(QObject):
+    stdout = Signal(str)
+    stderr = Signal(str)
+    exited = Signal(int)
+    ready = Signal()
+
+    def __init__(self, command, args=None, cwd=None, env=None, parent=None):
+        super().__init__(parent)
+
+        self.process = subprocess.Popen(
+            [command, *(args or [])],
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+
+        threading.Thread(target=self._read_stdout, daemon=True).start()
+        threading.Thread(target=self._read_stderr, daemon=True).start()
+        threading.Thread(target=self._wait, daemon=True).start()
+
+    @Slot(str)
+    def send(self, payload):
+        if self.process.poll() is not None:
+            self.stderr.emit("MCP process is not running")
+            return
+
+        try:
+            parsed = json.loads(payload)
+            line = json.dumps(parsed, separators=(",", ":"))
+            self.process.stdin.write(line + "\n")
+            self.process.stdin.flush()
+        except Exception as exc:
+            self.stderr.emit(str(exc))
+
+    @Slot()
+    def stop(self):
+        if self.process.poll() is not None:
+            return
+
+        try:
+            self.process.terminate()
+            self.process.wait(timeout=5)
+        except Exception:
+            try:
+                self.process.kill()
+            except Exception:
+                pass
+
+    def _read_stdout(self):
+        try:
+            self.ready.emit()
+            for line in self.process.stdout:
+                line = line.strip()
+                if line:
+                    self.stdout.emit(line)
+        except Exception as exc:
+            self.stderr.emit(str(exc))
+
+    def _read_stderr(self):
+        try:
+            for line in self.process.stderr:
+                line = line.strip()
+                if line:
+                    self.stderr.emit(line)
+        except Exception as exc:
+            self.stderr.emit(str(exc))
+
+    def _wait(self):
+        code = self.process.wait()
+        self.exited.emit(code)
+
+
 class QtWebEngineWidget(QWidget):
-    def __init__(self, url="http://localhost:3000", parent=None):
+    def __init__(self, url="http://localhost:3000", mcp_command=None, mcp_args=None, parent=None):
         super().__init__(parent)
 
         self.view = QWebEngineView(self)
         self.view.setUrl(QUrl(url))
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        self.view.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Expanding
-        )
+        self.view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+        self.channel = QWebChannel(self.view.page())
+        self.mcp = McpWebChannel(mcp_command, mcp_args or [], parent=self) if mcp_command else None
+
+        if self.mcp:
+            self.channel.registerObject("mcp", self.mcp)
+            self.view.page().setWebChannel(self.channel)
+
+        self._install_webchannel_script()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -22,10 +113,28 @@ class QtWebEngineWidget(QWidget):
 
         self.setLayout(layout)
         self.setContentsMargins(0, 0, 0, 0)
-        self.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Expanding
-        )
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def _install_webchannel_script(self):
+        script = QWebEngineScript()
+        script.setName("mcp-webchannel")
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        script.setRunsOnSubFrames(False)
+        script.setSourceCode("""
+            (() => {
+                const s = document.createElement("script");
+                s.src = "qrc:///qtwebchannel/qwebchannel.js";
+                s.onload = () => {
+                    new QWebChannel(qt.webChannelTransport, channel => {
+                        window.mcp = channel.objects.mcp;
+                        window.dispatchEvent(new Event("mcp-ready"));
+                    });
+                };
+                document.documentElement.appendChild(s);
+            })();
+        """)
+        self.view.page().scripts().insert(script)
 
     def load(self, url):
         self.view.setUrl(QUrl(url))
@@ -39,15 +148,20 @@ class QtWebEngineWidget(QWidget):
     def forward(self):
         self.view.forward()
 
+    def closeEvent(self, event):
+        if self.mcp:
+            self.mcp.stop()
+        super().closeEvent(event)
+
 
 class WebEngineWindow(QMainWindow):
-    def __init__(self, url="http://localhost:3000"):
+    def __init__(self, url="http://localhost:3000", mcp_command=None, mcp_args=None):
         super().__init__()
 
         self.setWindowTitle("")
         self.setMinimumSize(480, 320)
 
-        self.web = QtWebEngineWidget(url, self)
+        self.web = QtWebEngineWidget(url, mcp_command, mcp_args, self)
         self.setCentralWidget(self.web)
 
         self.setContentsMargins(0, 0, 0, 0)
@@ -70,3 +184,8 @@ class WebEngineWindow(QMainWindow):
                 padding: 0;
             }
         """)
+
+    def closeEvent(self, event):
+        if self.web.mcp:
+            self.web.mcp.stop()
+        super().closeEvent(event)
