@@ -1,8 +1,5 @@
 {
   "Bridge": {
     "skip_compile": ["bridge_prompts.py"]
-  },
-  "IDMSA": {
-    "skip_compile": []
   }
 }
