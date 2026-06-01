@@ -48,6 +48,7 @@ class IdentityStatusController(QtCore.QObject):
         status_bar.addPermanentWidget(self._label)
         self._render()
 
+    @QtCore.Slot()
     def _render(self):
         if self._label is None:
             return
@@ -68,6 +69,7 @@ class IdentityStatusController(QtCore.QObject):
             self._label.setToolTip("Click to sign in to Parashell")
             self._label.setStyleSheet("color: #d24433; font-weight: 600;")
 
+    @QtCore.Slot()
     def _on_clicked(self):
         if self._signing_in:
             return
@@ -115,13 +117,16 @@ class IdentityStatusController(QtCore.QObject):
         dialog_geometry.moveCenter(parent_geometry.center())
         dialog.move(dialog_geometry.topLeft())
 
+    @QtCore.Slot(int)
     def _on_dialog_finished(self, _result):
         self._dialog = None
 
+    @QtCore.Slot()
     def _on_login_started(self):
         self._signing_in = True
         self._render()
 
+    @QtCore.Slot(bool, str)
     def _on_login_finished(self, success, message):
         self._signing_in = False
         self._render()

@@ -65,6 +65,7 @@ class SignInDialog(QtWidgets.QDialog):
 
         outer.addLayout(button_row)
 
+    @QtCore.Slot()
     def _on_sign_in(self):
         self.signInRequested.emit()
         self.accept()

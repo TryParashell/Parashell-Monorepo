@@ -180,21 +180,26 @@ class ProfileDialog(QtWidgets.QDialog):
         self._status_label.setText("Loading account details\u2026")
         self._status_label.setVisible(True)
 
+    @QtCore.Slot()
     def _on_account_loading(self):
         self._refresh_button.setEnabled(False)
         self._set_loading_state()
 
+    @QtCore.Slot()
     def _on_refresh_clicked(self):
         self._controller.refresh_account()
 
+    @QtCore.Slot()
     def _on_sign_out_clicked(self):
         self.signOutRequested.emit()
         self.accept()
 
+    @QtCore.Slot(object)
     def _on_account_loaded(self, account):
         self._refresh_button.setEnabled(True)
         self._apply_account(account)
 
+    @QtCore.Slot(str, bool)
     def _on_account_error(self, message, expired):
         self._refresh_button.setEnabled(True)
         self._status_label.setText(message)
@@ -245,6 +250,7 @@ class ProfileDialog(QtWidgets.QDialog):
         else:
             self._render_initials_placeholder()
 
+    @QtCore.Slot(bytes)
     def _on_avatar_loaded(self, data):
         pixmap = QtGui.QPixmap()
         if not pixmap.loadFromData(data):
@@ -276,6 +282,7 @@ class ProfileDialog(QtWidgets.QDialog):
 
         self._avatar_label.setPixmap(rounded)
 
+    @QtCore.Slot()
     def _render_initials_placeholder(self):
         seed = getattr(self, "_initials_seed", "") or ""
         initials = self._compute_initials(seed)

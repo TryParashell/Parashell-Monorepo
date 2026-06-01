@@ -34,6 +34,7 @@ class AccountController(QtCore.QObject):
     def is_login_in_progress(self):
         return self._login_in_progress
 
+    @QtCore.Slot()
     def start_login(self):
         with self._lock:
             if self._login_in_progress:
@@ -100,6 +101,7 @@ class AccountController(QtCore.QObject):
             self._account_in_progress = False
             self.accountError.emit(f"Unexpected error: {exc}", False)
 
+    @QtCore.Slot()
     def sign_out(self):
         self._store.clear()
         self._account = None
