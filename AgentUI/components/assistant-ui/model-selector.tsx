@@ -285,7 +285,9 @@ export function ModelSelector({ className }: { className?: string }) {
                 const { company, label } = splitModelName(model)
                 const contextK =
                   typeof model.contextLength === "number" && model.contextLength > 0
-                    ? `${Math.round(model.contextLength / 1000)}k`
+                    ? model.contextLength >= 1_000_000
+                      ? `${parseFloat((model.contextLength / 1_000_000).toFixed(2))}m`
+                      : `${parseFloat((model.contextLength / 1_000).toFixed(1))}k`
                     : null
                 return (
                   <Tooltip key={model.id} delayDuration={800}>
