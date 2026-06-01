@@ -9,6 +9,8 @@ from PySide6.QtWidgets import QMainWindow, QSizePolicy, QStackedWidget, QVBoxLay
 from PySide6.QtWebEngineCore import QWebEngineScript, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
+from PySide6.QtGui import QIcon
+
 from loader import SpinnerWidget
 
 
@@ -217,7 +219,8 @@ class WebEngineWindow(QMainWindow):
     def __init__(self, url="http://localhost:3000", mcp_command=None, mcp_args=None, user_agent=None):
         super().__init__()
 
-        self.setWindowTitle("")
+        self.setWindowTitle("psembed DEVKIT")
+        self.setWindowIcon(QIcon(str(Path(__file__).parent / "icon.ico")))
         self.setMinimumSize(400, 800)
 
         self.page_loaded = False
