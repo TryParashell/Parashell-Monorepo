@@ -1,4 +1,9 @@
-export type ReasoningEffort = "low" | "medium" | "high"
+export type ReasoningEffort =
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
 
 type StreamChoiceDelta = {
   content?: string | null
