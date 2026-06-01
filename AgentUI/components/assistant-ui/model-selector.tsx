@@ -4,7 +4,6 @@ import * as React from "react"
 import { Select as SelectPrimitive } from "radix-ui"
 import { Cube } from "@phosphor-icons/react/dist/csr/Cube"
 import { Brain } from "@phosphor-icons/react/dist/csr/Brain"
-import { Check } from "@phosphor-icons/react/dist/csr/Check"
 import { CurrencyDollar } from "@phosphor-icons/react/dist/csr/CurrencyDollar"
 import { CircleNotch } from "@phosphor-icons/react/dist/csr/CircleNotch"
 import { Warning } from "@phosphor-icons/react/dist/csr/Warning"
@@ -159,6 +158,7 @@ export function ModelSelector({ className }: { className?: string }) {
                   className={cn(
                     "relative flex w-full cursor-default items-center gap-1.5 rounded-sm py-1.5 pr-2 pl-2 text-xs outline-hidden select-none",
                     "focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+                    "data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground",
                     "[&_svg]:pointer-events-none [&_svg]:shrink-0"
                   )}
                 >
@@ -184,11 +184,6 @@ export function ModelSelector({ className }: { className?: string }) {
                         <TooltipContent side="top">Reasoning</TooltipContent>
                       </Tooltip>
                     ) : null}
-                  </span>
-                  <span className="flex size-3.5 items-center justify-center">
-                    <SelectPrimitive.ItemIndicator>
-                      <Check className="size-3.5" weight="bold" />
-                    </SelectPrimitive.ItemIndicator>
                   </span>
                   <Tooltip>
                     <TooltipTrigger asChild>
