@@ -32,6 +32,7 @@ import {
   UserMessageAttachments,
 } from "@/components/assistant-ui/attachment"
 import { ModelSelector } from "@/components/assistant-ui/model-selector"
+import { SettingsCommand } from "@/components/assistant-ui/settings-command"
 import { LegalNotice } from "@/components/assistant-ui/legal-notice"
 import { KeyReturnIcon } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
@@ -110,6 +111,7 @@ function ComposerAction() {
     <div className="relative mx-2 mb-2 flex items-center justify-between gap-2">
       <div className="flex items-center gap-1.5">
         <ComposerAddAttachment />
+        <SettingsCommand />
         <ModelSelector />
       </div>
       <AuiIf condition={(s) => !s.thread.isRunning}>
