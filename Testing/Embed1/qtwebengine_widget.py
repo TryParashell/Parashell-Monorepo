@@ -3,11 +3,16 @@ import subprocess
 import sys
 import threading
 
-from PySide6.QtCore import QObject, QUrl, Qt, Signal, Slot
+from PySide6.QtCore import QObject, QTimer, QUrl, Qt, Signal, Slot
 from PySide6.QtWebChannel import QWebChannel
-from PySide6.QtWidgets import QMainWindow, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QMainWindow, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 from PySide6.QtWebEngineCore import QWebEngineScript
 from PySide6.QtWebEngineWidgets import QWebEngineView
+
+from loader import SpinnerWidget
+
+
+HOLD_AFTER_READY_MS = 3000
 
 
 class McpWebChannel(QObject):
@@ -194,10 +199,30 @@ class WebEngineWindow(QMainWindow):
         super().__init__()
 
         self.setWindowTitle("")
-        self.setMinimumSize(480, 320)
+        self.setMinimumSize(400, 800)
 
-        self.web = QtWebEngineWidget(url, mcp_command, mcp_args, user_agent, self)
-        self.setCentralWidget(self.web)
+        self.page_loaded = False
+        self.mcp_ready = False
+        self.revealed = False
+
+        self.stack = QStackedWidget(self)
+
+        self.loader = SpinnerWidget(self.stack)
+
+        self.web = QtWebEngineWidget(url, mcp_command, mcp_args, user_agent, self.stack)
+
+        self.stack.addWidget(self.loader)
+        self.stack.addWidget(self.web)
+        self.stack.setCurrentWidget(self.loader)
+
+        self.setCentralWidget(self.stack)
+
+        self.web.view.loadFinished.connect(self._on_page_loaded)
+
+        if self.web.mcp:
+            self.web.mcp.ready.connect(self._on_mcp_ready)
+        else:
+            self.mcp_ready = True
 
         self.setContentsMargins(0, 0, 0, 0)
         self.setStyleSheet("""
@@ -222,6 +247,25 @@ class WebEngineWindow(QMainWindow):
 
     def start(self):
         self.web.start()
+
+    def _on_page_loaded(self, ok):
+        self.page_loaded = True
+        self._maybe_begin_hold()
+
+    def _on_mcp_ready(self):
+        self.mcp_ready = True
+        self._maybe_begin_hold()
+
+    def _maybe_begin_hold(self):
+        if self.revealed:
+            return
+        if self.page_loaded and self.mcp_ready:
+            self.revealed = True
+            QTimer.singleShot(HOLD_AFTER_READY_MS, self._reveal)
+
+    def _reveal(self):
+        self.stack.setCurrentWidget(self.web)
+        self.loader.timer.stop()
 
     def closeEvent(self, event):
         if self.web.mcp:
