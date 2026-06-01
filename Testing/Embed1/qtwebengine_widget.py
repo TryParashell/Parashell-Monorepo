@@ -155,14 +155,14 @@ class QtWebEngineWidget(QWidget):
     def _install_scroll_suppression_script(self):
         script = QWebEngineScript()
         script.setName("suppress-root-scroll")
-        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
         script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
         script.setRunsOnSubFrames(False)
         script.setSourceCode("""
             (() => {
                 const style = document.createElement("style");
                 style.textContent = "html,body{overflow:hidden!important;scrollbar-width:none!important;}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none!important;}";
-                (document.head || document.documentElement).appendChild(style);
+                document.head.appendChild(style);
             })();
         """)
         self.view.page().scripts().insert(script)
