@@ -77,3 +77,6 @@ class LangfusePromptHook(CustomLogger):
             verbose_logger.error(f"LangfusePromptHook: failed to fetch prompt '{prompt_id}': {e}")
 
         return data
+
+
+langfuse_prompt_hook_instance = LangfusePromptHook()
