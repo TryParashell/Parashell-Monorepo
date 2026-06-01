@@ -72,7 +72,6 @@ export function ModelSelector({ className }: { className?: string }) {
           </SelectLabel>
           {models.map((model) => (
             <SelectItem key={model.id} value={model.id} className="text-xs">
-              <Cube className="size-3.5" weight="duotone" />
               <span className="truncate">{model.id}</span>
             </SelectItem>
           ))}
