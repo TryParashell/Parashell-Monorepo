@@ -172,7 +172,15 @@ function ReasoningEffortControl({ modelId }: { modelId: string }) {
                 event.preventDefault()
                 event.stopPropagation()
                 setReasoningEffort(modelId, option)
+              }}
+              onPointerUp={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
                 setOpen(false)
+              }}
+              onClick={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
               }}
               className={cn(
                 "flex cursor-pointer items-center rounded-sm px-2 py-1.5 text-xs outline-none transition-colors",
