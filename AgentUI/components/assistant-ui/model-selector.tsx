@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import Image from "next/image"
 import { Select as SelectPrimitive } from "radix-ui"
 import { Cube } from "@phosphor-icons/react/dist/csr/Cube"
 import { Brain } from "@phosphor-icons/react/dist/csr/Brain"
@@ -62,21 +63,16 @@ function CompanyLogo({
   company: string
   className?: string
 }) {
-  const src = `/api/logo?company=${encodeURIComponent(company)}&size=32`
+  const src = `/api/logo?company=${encodeURIComponent(company)}&size=48`
   return (
-    <span
+    <Image
+      src={src}
+      alt=""
       aria-hidden
-      className={cn("size-3 shrink-0 bg-white opacity-70", className)}
-      style={{
-        WebkitMaskImage: `url("${src}")`,
-        maskImage: `url("${src}")`,
-        WebkitMaskRepeat: "no-repeat",
-        maskRepeat: "no-repeat",
-        WebkitMaskPosition: "center",
-        maskPosition: "center",
-        WebkitMaskSize: "contain",
-        maskSize: "contain",
-      }}
+      width={16}
+      height={16}
+      unoptimized
+      className={cn("size-3 shrink-0 object-contain opacity-90", className)}
     />
   )
 }
@@ -120,7 +116,7 @@ export function ModelSelector({ className }: { className?: string }) {
           ) : selectedInfo?.company ? (
             <CompanyLogo
               company={selectedInfo.company}
-              className="bg-foreground"
+              className="opacity-100"
             />
           ) : (
             <Cube className="size-3.5" weight="duotone" />
