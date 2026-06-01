@@ -52,7 +52,7 @@ export function Thread() {
     >
       <ThreadPrimitive.Viewport
         turnAnchor="top"
-        className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll scroll-smooth px-4 pt-4"
+        className="relative flex flex-1 flex-col overflow-x-hidden overflow-y-auto scroll-smooth px-4 pt-4"
       >
         <ThreadPrimitive.Empty>
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
