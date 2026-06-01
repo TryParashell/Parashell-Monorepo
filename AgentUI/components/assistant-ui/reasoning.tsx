@@ -1,8 +1,6 @@
 "use client"
 
 import { memo, useCallback, useRef, useState } from "react"
-import { cva, type VariantProps } from "class-variance-authority"
-import { ChevronDownIcon } from "lucide-react"
 import Image from "next/image"
 import {
   useScrollLock,
@@ -20,32 +18,17 @@ import { cn } from "@/lib/utils"
 
 const ANIMATION_DURATION = 200
 
-const reasoningVariants = cva("aui-reasoning-root mb-4 w-full", {
-  variants: {
-    variant: {
-      outline: "rounded-lg border px-3 py-2",
-      ghost: "",
-      muted: "rounded-lg bg-muted/50 px-3 py-2",
-    },
-  },
-  defaultVariants: {
-    variant: "outline",
-  },
-})
-
 export type ReasoningRootProps = Omit<
   React.ComponentProps<typeof Collapsible>,
   "open" | "onOpenChange"
-> &
-  VariantProps<typeof reasoningVariants> & {
-    open?: boolean
-    onOpenChange?: (open: boolean) => void
-    defaultOpen?: boolean
-  }
+> & {
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  defaultOpen?: boolean
+}
 
 function ReasoningRoot({
   className,
-  variant,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
   defaultOpen = false,
@@ -76,13 +59,9 @@ function ReasoningRoot({
     <Collapsible
       ref={collapsibleRef}
       data-slot="reasoning-root"
-      data-variant={variant}
       open={isOpen}
       onOpenChange={handleOpenChange}
-      className={cn(
-        "group/reasoning-root",
-        reasoningVariants({ variant, className })
-      )}
+      className={cn("aui-reasoning-root mb-3 w-full", className)}
       style={
         {
           "--animation-duration": `${ANIMATION_DURATION}ms`,
@@ -95,44 +74,20 @@ function ReasoningRoot({
   )
 }
 
-function ReasoningFade({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="reasoning-fade"
-      className={cn(
-        "aui-reasoning-fade pointer-events-none absolute inset-x-0 bottom-0 z-10 h-8",
-        "bg-[linear-gradient(to_top,var(--color-background),transparent)]",
-        "group-data-[variant=muted]/reasoning-root:bg-[linear-gradient(to_top,hsl(var(--muted)/0.5),transparent)]",
-        "fade-in-0 animate-in",
-        "group-data-[state=open]/collapsible-content:animate-out",
-        "group-data-[state=open]/collapsible-content:fade-out-0",
-        "group-data-[state=open]/collapsible-content:delay-[calc(var(--animation-duration)*0.75)]",
-        "group-data-[state=open]/collapsible-content:fill-mode-forwards",
-        "duration-(--animation-duration)",
-        "group-data-[state=open]/collapsible-content:duration-(--animation-duration)",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
 function ReasoningTrigger({
   active,
-  duration,
   className,
   ...props
 }: React.ComponentProps<typeof CollapsibleTrigger> & {
   active?: boolean
   duration?: number
 }) {
-  const durationText = duration ? ` (${duration}s)` : ""
-
   return (
     <CollapsibleTrigger
       data-slot="reasoning-trigger"
       className={cn(
-        "aui-reasoning-trigger group/trigger flex max-w-[75%] items-center gap-2 py-1 text-sm text-muted-foreground transition-colors hover:text-foreground",
+        "aui-reasoning-trigger flex items-center gap-1.5 py-0.5 transition-opacity hover:opacity-100",
+        active ? "opacity-100" : "opacity-50",
         className
       )}
       {...props}
@@ -141,35 +96,26 @@ function ReasoningTrigger({
         src="/brainiac.svg"
         alt=""
         aria-hidden
-        width={16}
-        height={16}
+        width={14}
+        height={14}
         data-slot="reasoning-trigger-icon"
-        className="aui-reasoning-trigger-icon size-4 shrink-0"
+        className="aui-reasoning-trigger-icon size-3.5 shrink-0 opacity-60"
       />
-      <span
-        data-slot="reasoning-trigger-label"
-        className="aui-reasoning-trigger-label-wrapper relative inline-block leading-none"
-      >
-        <span>Reasoning{durationText}</span>
-        {active ? (
-          <span
-            aria-hidden
-            data-slot="reasoning-trigger-shimmer"
-            className="aui-reasoning-trigger-shimmer shimmer pointer-events-none absolute inset-0 motion-reduce:animate-none"
-          >
-            Reasoning{durationText}
-          </span>
-        ) : null}
-      </span>
-      <ChevronDownIcon
-        data-slot="reasoning-trigger-chevron"
-        className={cn(
-          "aui-reasoning-trigger-chevron mt-0.5 size-4 shrink-0",
-          "transition-transform duration-(--animation-duration) ease-out",
-          "group-data-[state=closed]/trigger:-rotate-90",
-          "group-data-[state=open]/trigger:rotate-0"
-        )}
-      />
+      {active ? (
+        <span
+          data-slot="reasoning-trigger-label"
+          className="shimmer shimmer-invert text-xs text-foreground/50"
+        >
+          Pondering...
+        </span>
+      ) : (
+        <span
+          data-slot="reasoning-trigger-label"
+          className="text-xs text-foreground/40"
+        >
+          Pondering...
+        </span>
+      )}
     </CollapsibleTrigger>
   )
 }
@@ -183,7 +129,7 @@ function ReasoningContent({
     <CollapsibleContent
       data-slot="reasoning-content"
       className={cn(
-        "aui-reasoning-content relative overflow-hidden text-sm text-muted-foreground outline-none",
+        "aui-reasoning-content overflow-hidden",
         "group/collapsible-content ease-out",
         "data-[state=closed]:animate-collapsible-up",
         "data-[state=open]:animate-collapsible-down",
@@ -196,7 +142,6 @@ function ReasoningContent({
       {...props}
     >
       {children}
-      <ReasoningFade />
     </CollapsibleContent>
   )
 }
@@ -206,14 +151,15 @@ function ReasoningText({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="reasoning-text"
       className={cn(
-        "aui-reasoning-text relative z-0 max-h-64 space-y-4 overflow-y-auto ps-6 pt-2 pb-2 leading-relaxed",
+        "aui-reasoning-text mt-1.5 max-h-48 overflow-y-auto ps-5 leading-relaxed",
+        "text-xs text-foreground/35",
         "transform-gpu transition-[transform,opacity]",
         "group-data-[state=open]/collapsible-content:animate-in",
         "group-data-[state=closed]/collapsible-content:animate-out",
         "group-data-[state=open]/collapsible-content:fade-in-0",
         "group-data-[state=closed]/collapsible-content:fade-out-0",
-        "group-data-[state=open]/collapsible-content:slide-in-from-top-4",
-        "group-data-[state=closed]/collapsible-content:slide-out-to-top-4",
+        "group-data-[state=open]/collapsible-content:slide-in-from-top-2",
+        "group-data-[state=closed]/collapsible-content:slide-out-to-top-2",
         "group-data-[state=open]/collapsible-content:duration-(--animation-duration)",
         "group-data-[state=closed]/collapsible-content:duration-(--animation-duration)",
         className
@@ -256,7 +202,6 @@ const Reasoning = memo(
   Trigger: typeof ReasoningTrigger
   Content: typeof ReasoningContent
   Text: typeof ReasoningText
-  Fade: typeof ReasoningFade
 }
 
 Reasoning.displayName = "Reasoning"
@@ -264,7 +209,6 @@ Reasoning.Root = ReasoningRoot
 Reasoning.Trigger = ReasoningTrigger
 Reasoning.Content = ReasoningContent
 Reasoning.Text = ReasoningText
-Reasoning.Fade = ReasoningFade
 
 const ReasoningGroup = memo(ReasoningGroupImpl)
 ReasoningGroup.displayName = "ReasoningGroup"
@@ -276,6 +220,4 @@ export {
   ReasoningTrigger,
   ReasoningContent,
   ReasoningText,
-  ReasoningFade,
-  reasoningVariants,
 }
