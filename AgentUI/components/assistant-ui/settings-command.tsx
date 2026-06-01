@@ -63,7 +63,7 @@ export function SettingsCommand() {
         aria-label="Settings"
         onClick={() => setOpen(true)}
       >
-        <Wrench className="size-5" weight="regular" />
+        <Wrench className="aui-attachment-add-icon size-5" weight="light" />
       </TooltipIconButton>
       <CommandDialog
         open={open}
