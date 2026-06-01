@@ -14,12 +14,25 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
   const selectedModelRef = React.useRef<string | null>(
     useModelStore.getState().selectedModel
   )
+  const reasoningRef = React.useRef<boolean>(false)
+
+  const computeReasoning = React.useCallback((modelId: string | null) => {
+    if (!modelId) return false
+    const model = useModelStore
+      .getState()
+      .models.find((m) => m.id === modelId)
+    return model?.supportsReasoning === true
+  }, [])
 
   React.useEffect(() => {
+    reasoningRef.current = computeReasoning(
+      useModelStore.getState().selectedModel
+    )
     return useModelStore.subscribe((state) => {
       selectedModelRef.current = state.selectedModel
+      reasoningRef.current = computeReasoning(state.selectedModel)
     })
-  }, [])
+  }, [computeReasoning])
 
   const transport = React.useMemo(
     () =>
@@ -43,6 +56,7 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
               messageId,
               metadata: requestMetadata,
               ...(model ? { model } : {}),
+              ...(reasoningRef.current ? { reasoning: true } : {}),
             },
           }
         },

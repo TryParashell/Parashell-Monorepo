@@ -29,11 +29,13 @@ export async function POST(req: Request) {
     system,
     tools,
     model,
+    reasoning,
   }: {
     messages: UIMessage[]
     system?: string
     tools?: Parameters<typeof frontendTools>[0]
     model?: string
+    reasoning?: boolean
   } = await req.json()
 
   const result = streamText({
@@ -44,9 +46,17 @@ export async function POST(req: Request) {
       ...frontendTools(tools ?? {}),
     },
     stopWhen: stepCountIs(10),
+    ...(reasoning
+      ? {
+          providerOptions: {
+            openai: { reasoningEffort: "medium" },
+          },
+        }
+      : {}),
   })
 
   return result.toUIMessageStreamResponse({
+    sendReasoning: true,
     messageMetadata: ({ part }) => {
       if (part.type === "finish") {
         return { usage: part.totalUsage }
