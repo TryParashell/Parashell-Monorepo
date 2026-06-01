@@ -30,6 +30,8 @@ import {
 import { cn } from "@/lib/utils"
 import {
   useModelStore,
+  getModelEffortOptions,
+  resolveReasoningEffort,
   type ModelInfo,
   type ReasoningEffortChoice,
 } from "@/lib/model-store"
