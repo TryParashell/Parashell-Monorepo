@@ -89,14 +89,16 @@ class McpWebChannel(QObject):
 
 
 class QtWebEngineWidget(QWidget):
-    def __init__(self, url="http://localhost:3000", mcp_command=None, mcp_args=None, parent=None):
+    def __init__(self, url="http://localhost:3000", mcp_command=None, mcp_args=None, user_agent=None, parent=None):
         super().__init__(parent)
 
         self.view = QWebEngineView(self)
+        self.view.page().profile().setHttpUserAgent(
+            "PS-ELoader/1.2"
+        )
         self.view.setUrl(QUrl(url))
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self.view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-
         self.channel = QWebChannel(self.view.page())
         self.mcp = McpWebChannel(mcp_command, mcp_args or [], parent=self) if mcp_command else None
 
@@ -118,20 +120,30 @@ class QtWebEngineWidget(QWidget):
     def _install_webchannel_script(self):
         script = QWebEngineScript()
         script.setName("mcp-webchannel")
-        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
         script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
         script.setRunsOnSubFrames(False)
         script.setSourceCode("""
             (() => {
-                const s = document.createElement("script");
-                s.src = "qrc:///qtwebchannel/qwebchannel.js";
-                s.onload = () => {
+                if (window.__mcpWebChannelInstalled) return;
+                window.__mcpWebChannelInstalled = true;
+
+                const bind = () => {
                     new QWebChannel(qt.webChannelTransport, channel => {
                         window.mcp = channel.objects.mcp;
                         window.dispatchEvent(new Event("mcp-ready"));
                     });
                 };
-                document.documentElement.appendChild(s);
+
+                if (window.QWebChannel) {
+                    bind();
+                    return;
+                }
+
+                const s = document.createElement("script");
+                s.src = "qrc:///qtwebchannel/qwebchannel.js";
+                s.onload = bind;
+                (document.head || document.body || document.documentElement).appendChild(s);
             })();
         """)
         self.view.page().scripts().insert(script)
@@ -155,13 +167,13 @@ class QtWebEngineWidget(QWidget):
 
 
 class WebEngineWindow(QMainWindow):
-    def __init__(self, url="http://localhost:3000", mcp_command=None, mcp_args=None):
+    def __init__(self, url="http://localhost:3000", mcp_command=None, mcp_args=None, user_agent=None):
         super().__init__()
 
         self.setWindowTitle("")
         self.setMinimumSize(480, 320)
 
-        self.web = QtWebEngineWidget(url, mcp_command, mcp_args, self)
+        self.web = QtWebEngineWidget(url, mcp_command, mcp_args, user_agent, self)
         self.setCentralWidget(self.web)
 
         self.setContentsMargins(0, 0, 0, 0)
