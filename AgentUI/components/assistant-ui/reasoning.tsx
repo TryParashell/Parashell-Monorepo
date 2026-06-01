@@ -104,7 +104,13 @@ function ReasoningTrigger({
       {active ? (
         <span
           data-slot="reasoning-trigger-label"
-          className="shimmer shimmer-invert text-xs text-foreground/50"
+          className="shimmer text-xs"
+          style={
+            {
+              color: "#BF364C",
+              "--shimmer-color": "#6647B4",
+            } as React.CSSProperties
+          }
         >
           Pondering...
         </span>
