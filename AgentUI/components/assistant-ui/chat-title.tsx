@@ -18,6 +18,7 @@ import { resolvePhosphorIcon } from "@/lib/phosphor-icon"
 import { cn } from "@/lib/utils"
 
 const TEXT_CLASS = "text-sm font-medium"
+const MAX_VISIBLE_CHARS = 17
 
 export function ChatTitle({ className }: { className?: string }) {
   const runtime = useAssistantRuntime()
@@ -32,33 +33,12 @@ export function ChatTitle({ className }: { className?: string }) {
   const [draft, setDraft] = React.useState(name ?? "")
   const [focused, setFocused] = React.useState(false)
   const [menuOpen, setMenuOpen] = React.useState(false)
-  const [textWidth, setTextWidth] = React.useState(0)
 
   const inputRef = React.useRef<HTMLInputElement>(null)
-  const mirrorRef = React.useRef<HTMLSpanElement>(null)
 
   React.useEffect(() => {
     setDraft(name ?? "")
   }, [name])
-
-  React.useEffect(() => {
-    const el = mirrorRef.current
-    if (!el) return
-    const measure = () => setTextWidth(el.getBoundingClientRect().width)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(el)
-    let cancelled = false
-    if (typeof document !== "undefined" && document.fonts?.ready) {
-      document.fonts.ready.then(() => {
-        if (!cancelled) measure()
-      })
-    }
-    return () => {
-      cancelled = true
-      observer.disconnect()
-    }
-  }, [draft])
 
   const Icon = React.useMemo(
     () => (icon ? resolvePhosphorIcon(icon) : null),
@@ -185,25 +165,16 @@ export function ChatTitle({ className }: { className?: string }) {
         onWheel={handleWheel}
         aria-label="Chat title"
         spellCheck={false}
-        style={{ width: textWidth ? `${Math.ceil(textWidth)}px` : undefined }}
+        size={Math.min(Math.max(draft.length, 1), MAX_VISIBLE_CHARS)}
         className={cn(
           TEXT_CLASS,
-          "max-w-[75cqw] shrink-0 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-foreground outline-none transition-colors",
+          "shrink-0 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-foreground outline-none transition-colors",
           "overflow-x-auto text-ellipsis whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
           "hover:border-input focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
           "selection:bg-primary selection:text-primary-foreground"
         )}
+        style={{ width: `${Math.min(draft.length, MAX_VISIBLE_CHARS) + 2}ch` }}
       />
-      <span
-        ref={mirrorRef}
-        aria-hidden
-        className={cn(
-          TEXT_CLASS,
-          "pointer-events-none invisible fixed -left-[9999px] top-0 box-content border border-transparent px-1.5 whitespace-pre"
-        )}
-      >
-        {draft || " "}
-      </span>
     </div>
   )
 }
