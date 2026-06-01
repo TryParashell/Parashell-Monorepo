@@ -4,20 +4,19 @@ import yaml
 
 def fetch_openrouter_models():
     r = requests.get(
-        "https://openrouter.ai/api/v1/auth/key",
+        "https://openrouter.ai/api/v1/models/user",
         headers={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"}
     )
     r.raise_for_status()
-    key_data = r.json()
-    allowed_models = key_data.get("data", {}).get("allowed_models", [])
+    allowed_models = [
+        m["id"]
+        for m in r.json()["data"]
+        if "~" not in m["id"]
+        and not m["id"].startswith("openrouter/")
+    ]
 
     if not allowed_models:
-        r2 = requests.get(
-            "https://openrouter.ai/api/v1/models",
-            headers={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"}
-        )
-        r2.raise_for_status()
-        allowed_models = [m["id"] for m in r2.json()["data"]]
+        raise RuntimeError("No OpenRouter models available for this key after guardrails")
 
     model_list = []
     for model_id in allowed_models:
