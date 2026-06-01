@@ -70,7 +70,7 @@ function normalizeModel(model: ModelInfo): ModelInfo {
 
 export const useModelStore = create<ModelStore>((set, get) => ({
   models: [],
-  selectedModel: readStoredModel(),
+  selectedModel: null,
   status: "idle",
   error: null,
 
@@ -99,7 +99,7 @@ export const useModelStore = create<ModelStore>((set, get) => ({
         .filter((m) => typeof m.id === "string" && m.id.length > 0)
         .map(normalizeModel)
 
-      const stored = get().selectedModel
+      const stored = get().selectedModel ?? readStoredModel()
       const hasStored = !!stored && models.some((m) => m.id === stored)
       const hasDefault =
         !!body.defaultModel && models.some((m) => m.id === body.defaultModel)
