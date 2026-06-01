@@ -36,6 +36,7 @@ import { SettingsCommand } from "@/components/assistant-ui/settings-command"
 import { LegalNotice } from "@/components/assistant-ui/legal-notice"
 import { ChatTitle } from "@/components/assistant-ui/chat-title"
 import { SET_CHAT_NAME_TOOL } from "@/lib/chat-title-tool"
+import { useChatTitleStore } from "@/lib/chat-title-store"
 import { KeyReturnIcon } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import Image from "next/image"
@@ -43,8 +44,12 @@ import Image from "next/image"
 const HiddenTool = () => null
 
 function ThreadTopBar() {
+  const hasTitle = useChatTitleStore((s) => s.name !== null && s.icon !== null)
+
+  if (!hasTitle) return null
+
   return (
-    <div className="relative z-30 shrink-0">
+    <div className="animate-in slide-in-from-top-4 fade-in relative z-30 shrink-0 duration-300 ease-out">
       <div className="flex h-11 items-center px-3">
         <ChatTitle />
       </div>
@@ -61,6 +66,8 @@ function ThreadTopBar() {
 }
 
 export function Thread() {
+  const hasTitle = useChatTitleStore((s) => s.name !== null && s.icon !== null)
+
   return (
     <ThreadPrimitive.Root
       className="flex h-full flex-col bg-background text-sm"
@@ -91,7 +98,13 @@ export function Thread() {
           </div>
         </ThreadPrimitive.Empty>
 
-        <div className="mx-auto flex w-full max-w-[var(--thread-max-width)] flex-1 flex-col">
+        <div
+          className={cn(
+            "mx-auto flex w-full max-w-[var(--thread-max-width)] flex-1 flex-col transition-opacity duration-300",
+            hasTitle ? "opacity-100" : "pointer-events-none opacity-0"
+          )}
+          aria-hidden={!hasTitle}
+        >
           <ThreadPrimitive.Messages
             components={{
               UserMessage,
