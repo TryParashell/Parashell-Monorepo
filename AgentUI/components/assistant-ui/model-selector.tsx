@@ -167,41 +167,41 @@ export function ModelSelector({ className }: { className?: string }) {
                     <SelectPrimitive.ItemText asChild>
                       <span className="min-w-0 truncate">{label}</span>
                     </SelectPrimitive.ItemText>
-                    {getSupportsReasoning(model) ? (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span
-                            className="flex size-4 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
-                            aria-label="Reasoning"
-                          >
-                            <Brain className="size-3.5" weight="duotone" />
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipContent side="top">Reasoning</TooltipContent>
-                      </Tooltip>
-                    ) : null}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span
+                          className="flex size-4 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
+                          aria-label="Pricing"
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onPointerUp={(event) => event.stopPropagation()}
+                          onClick={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                          }}
+                        >
+                          <CurrencyDollar className="size-3.5" weight="duotone" />
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent side="top">
+                        <span className="font-semibold">Per 1m:</span>{" "}
+                        {formatPerMillion(model.inputCostPerMillion)}/
+                        {formatPerMillion(model.outputCostPerMillion)}
+                      </TooltipContent>
+                    </Tooltip>
                   </span>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span
-                        className="flex size-4 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
-                        aria-label="Pricing"
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onPointerUp={(event) => event.stopPropagation()}
-                        onClick={(event) => {
-                          event.preventDefault()
-                          event.stopPropagation()
-                        }}
-                      >
-                        <CurrencyDollar className="size-3.5" weight="duotone" />
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent side="right">
-                      <span className="font-semibold">Per 1m:</span>{" "}
-                      {formatPerMillion(model.inputCostPerMillion)}/
-                      {formatPerMillion(model.outputCostPerMillion)}
-                    </TooltipContent>
-                  </Tooltip>
+                  {getSupportsReasoning(model) ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span
+                          className="flex size-4 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
+                          aria-label="Reasoning"
+                        >
+                          <Brain className="size-3.5" weight="duotone" />
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent side="right">Reasoning</TooltipContent>
+                    </Tooltip>
+                  ) : null}
                 </SelectPrimitive.Item>
               )
             })}
