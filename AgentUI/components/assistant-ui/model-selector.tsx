@@ -220,12 +220,14 @@ export function ModelSelector({ className }: { className?: string }) {
   const isError = status === "error"
   const selected = models.find((model) => model.id === selectedModel)
   const selectedInfo = selected ? splitModelName(selected) : null
-  const selectedEffort: ReasoningEffortChoice =
-    selected && reasoningEfforts
-      ? getReasoningEffort(selected.id)
-      : "medium"
+  const selectedStoredEffort = selected
+    ? reasoningEfforts[selected.id]
+    : undefined
+  const selectedEffort: ReasoningEffortChoice = selected
+    ? resolveReasoningEffort(selected, selectedStoredEffort)
+    : "medium"
   const selectedHasEffortOptions = selected
-    ? getEffortOptions(selected.id).length > 0
+    ? getModelEffortOptions(selected).length > 0
     : false
 
   return (
