@@ -205,8 +205,6 @@ export function ModelSelector({ className }: { className?: string }) {
   const models = useModelStore((s) => s.models)
   const selectedModel = useModelStore((s) => s.selectedModel)
   const reasoningEfforts = useModelStore((s) => s.reasoningEfforts)
-  const getReasoningEffort = useModelStore((s) => s.getReasoningEffort)
-  const getEffortOptions = useModelStore((s) => s.getEffortOptions)
   const status = useModelStore((s) => s.status)
   const error = useModelStore((s) => s.error)
   const setSelectedModel = useModelStore((s) => s.setSelectedModel)
