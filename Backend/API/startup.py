@@ -31,9 +31,12 @@ def parse_price(value):
     return price
 
 def fetch_openrouter_models():
+    api_key = os.environ.get("OPENROUTER_API_KEY")
+    if not api_key:
+        raise RuntimeError("OPENROUTER_API_KEY environment variable is not set")
     r = requests.get(
         "https://openrouter.ai/api/v1/models/user",
-        headers={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"}
+        headers={"Authorization": f"Bearer {api_key}"}
     )
     r.raise_for_status()
 
@@ -105,8 +108,24 @@ def fetch_openrouter_models():
 
     return model_list
 
+try:
+    model_list = fetch_openrouter_models()
+except requests.exceptions.HTTPError as exc:
+    status = exc.response.status_code if exc.response is not None else "unknown"
+    print(f"Failed to fetch models from OpenRouter: HTTP {status}", flush=True)
+    raise SystemExit(1)
+except requests.exceptions.ConnectionError:
+    print("Failed to fetch models from OpenRouter: connection error", flush=True)
+    raise SystemExit(1)
+except requests.exceptions.Timeout:
+    print("Failed to fetch models from OpenRouter: request timed out", flush=True)
+    raise SystemExit(1)
+except (KeyError, ValueError, RuntimeError) as exc:
+    print(f"Failed to process OpenRouter model list: {exc}", flush=True)
+    raise SystemExit(1)
+
 config = {
-    "model_list": fetch_openrouter_models(),
+    "model_list": model_list,
     "general_settings": {
         "master_key": "os.environ/LITELLM_MASTER_KEY"
     },
@@ -122,7 +141,11 @@ config = {
     }
 }
 
-with open("/app/generated_config.yaml", "w") as f:
-    yaml.dump(config, f)
+try:
+    with open("/app/generated_config.yaml", "w") as f:
+        yaml.dump(config, f)
+except OSError as exc:
+    print(f"Failed to write config: {exc.strerror}", flush=True)
+    raise SystemExit(1)
 
-print(f"Generated config with {len(config['model_list'])} models")
+print(f"Generated config with {len(config['model_list'])} models", flush=True)
