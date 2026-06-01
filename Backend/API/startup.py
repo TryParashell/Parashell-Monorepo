@@ -109,12 +109,13 @@ def fetch_openrouter_models():
     langfuse_public_key = os.environ.get("LANGFUSE_PUBLIC_KEY", "")
     langfuse_secret_key = os.environ.get("LANGFUSE_SECRET_KEY", "")
     langfuse_host = os.environ.get("LANGFUSE_HOST", "https://us.cloud.langfuse.com")
+    langfuse_prompt_name = os.environ.get("LANGFUSE_PROMPT_NAME", "")
 
-    if langfuse_public_key and langfuse_secret_key:
+    if langfuse_public_key and langfuse_secret_key and langfuse_prompt_name:
         model_list.append({
-            "model_name": "langfuse/system",
+            "model_name": f"langfuse/{langfuse_prompt_name}",
             "litellm_params": {
-                "model": "langfuse/system",
+                "model": f"langfuse/{langfuse_prompt_name}",
                 "langfuse_public_key": langfuse_public_key,
                 "langfuse_secret_key": langfuse_secret_key,
                 "langfuse_host": langfuse_host
