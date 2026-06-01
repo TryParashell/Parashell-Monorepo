@@ -49,18 +49,10 @@ function ThreadTopBar() {
   if (!hasTitle) return null
 
   return (
-    <div className="animate-in slide-in-from-top-4 fade-in relative z-30 shrink-0 duration-300 ease-out">
-      <div className="@container flex h-11 items-center px-3">
+    <div className="animate-in slide-in-from-top-4 fade-in pointer-events-none absolute inset-x-2 top-2 z-30 duration-300 ease-out">
+      <div className="@container pointer-events-auto flex h-11 items-center rounded-2xl bg-background/55 px-3 shadow-lg ring-1 ring-white/5 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/40">
         <ChatTitle />
       </div>
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 -bottom-px h-px bg-gradient-to-r from-transparent via-border to-transparent"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 -bottom-2 h-2 bg-gradient-to-b from-background/80 to-transparent backdrop-blur-sm"
-      />
     </div>
   )
 }
@@ -70,7 +62,7 @@ export function Thread() {
 
   return (
     <ThreadPrimitive.Root
-      className="flex h-full flex-col bg-background text-sm"
+      className="relative flex h-full flex-col bg-background text-sm"
       style={
         {
           "--thread-max-width": "44rem",
@@ -82,7 +74,10 @@ export function Thread() {
       <ThreadTopBar />
       <ThreadPrimitive.Viewport
         turnAnchor="top"
-        className="relative flex flex-1 flex-col overflow-x-hidden overflow-y-auto scroll-smooth px-4 pt-4"
+        className={cn(
+          "relative flex flex-1 flex-col overflow-x-hidden overflow-y-auto scroll-smooth px-4 pt-4 transition-[padding] duration-300",
+          hasTitle && "pt-16"
+        )}
       >
         <ThreadPrimitive.Empty>
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">

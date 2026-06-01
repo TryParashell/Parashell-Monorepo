@@ -41,9 +41,22 @@ export function ChatTitle({ className }: { className?: string }) {
     setDraft(name ?? "")
   }, [name])
 
-  React.useLayoutEffect(() => {
-    if (mirrorRef.current) {
-      setTextWidth(mirrorRef.current.getBoundingClientRect().width)
+  React.useEffect(() => {
+    const el = mirrorRef.current
+    if (!el) return
+    const measure = () => setTextWidth(el.getBoundingClientRect().width)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    let cancelled = false
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (!cancelled) measure()
+      })
+    }
+    return () => {
+      cancelled = true
+      observer.disconnect()
     }
   }, [draft])
 
