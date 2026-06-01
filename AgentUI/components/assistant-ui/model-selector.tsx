@@ -312,7 +312,7 @@ export function ModelSelector({ className }: { className?: string }) {
                         </span>
                       </SelectPrimitive.Item>
                     </TooltipTrigger>
-                    <TooltipContent side="right" sideOffset={8}>
+                    <TooltipContent side="top" sideOffset={8}>
                       <div className="flex flex-col gap-0.5">
                         <span>
                           <span className="font-semibold">Per 1m:</span>{" "}
