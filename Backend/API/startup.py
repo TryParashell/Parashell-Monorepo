@@ -123,9 +123,6 @@ except (KeyError, ValueError, RuntimeError) as exc:
     print(f"Failed to process OpenRouter model list: {exc}", flush=True)
     raise SystemExit(1)
 
-langfuse_public_key = os.environ.get("LANGFUSE_PUBLIC_KEY", "")
-langfuse_secret_key = os.environ.get("LANGFUSE_SECRET_KEY", "")
-
 config = {
     "model_list": model_list,
     "general_settings": {
@@ -138,7 +135,8 @@ config = {
         "drop_params": True,
         "num_retries": 2,
         "success_callback": ["langfuse_otel", "langfuse"],
-        "failure_callback": ["langfuse_otel", "langfuse"]
+        "failure_callback": ["langfuse_otel", "langfuse"],
+        "callbacks": ["langfuse_prompt_hook.LangfusePromptHook"]
     },
     "router_settings": {
         "routing_strategy": "simple-shuffle"

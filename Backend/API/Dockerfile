@@ -13,6 +13,7 @@ ENV LANGFUSE_HOST="https://us.cloud.langfuse.com"
 ENV LANGFUSE_OTEL_HOST="https://us.cloud.langfuse.com"
 
 COPY startup.py /app/startup.py
+COPY langfuse_prompt_hook.py /app/langfuse_prompt_hook.py
 
 EXPOSE 4000
 
