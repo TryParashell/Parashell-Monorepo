@@ -151,6 +151,13 @@ export async function GET() {
         info.name ??
         m.id
 
+      const supportsReasoning = info.supports_reasoning === true
+      const reasoningEffortLevels = supportsReasoning
+        ? normalizeEffortLevels(info.reasoning_effort_levels)
+        : []
+      const reasoningCanDisable =
+        supportsReasoning && info.reasoning_can_disable === true
+
       return {
         id: m.id,
         ownedBy: m.owned_by,
@@ -158,7 +165,9 @@ export async function GET() {
         friendlyName,
         displayName: info.display_name,
         name: info.name,
-        supportsReasoning: info.supports_reasoning === true,
+        supportsReasoning,
+        reasoningEffortLevels,
+        reasoningCanDisable,
         contextLength: info.context_length ?? info.max_input_tokens,
         maxOutputTokens: info.max_output_tokens,
         inputCostPerMillion:
