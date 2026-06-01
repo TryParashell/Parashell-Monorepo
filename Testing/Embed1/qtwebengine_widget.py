@@ -19,26 +19,44 @@ class McpWebChannel(QObject):
     def __init__(self, command, args=None, cwd=None, env=None, parent=None):
         super().__init__(parent)
 
-        self.process = subprocess.Popen(
-            [command, *(args or [])],
-            cwd=cwd,
-            env=env,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            bufsize=1,
-        )
+        self.command = command
+        self.args = list(args or [])
+        self.cwd = cwd
+        self.env = env
+        self.process = None
+
+    def start(self):
+        if self.process is not None:
+            return
+
+        try:
+            self.process = subprocess.Popen(
+                [self.command, *self.args],
+                cwd=self.cwd,
+                env=self.env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+            )
+        except Exception as exc:
+            self.process = None
+            self.stderr.emit(str(exc))
+            self.exited.emit(-1)
+            return
 
         threading.Thread(target=self._read_stdout, daemon=True).start()
         threading.Thread(target=self._read_stderr, daemon=True).start()
         threading.Thread(target=self._wait, daemon=True).start()
 
+        self.ready.emit()
+
     @Slot(str)
     def send(self, payload):
-        if self.process.poll() is not None:
+        if self.process is None or self.process.poll() is not None:
             self.stderr.emit("MCP process is not running")
             return
 
@@ -52,7 +70,7 @@ class McpWebChannel(QObject):
 
     @Slot()
     def stop(self):
-        if self.process.poll() is not None:
+        if self.process is None or self.process.poll() is not None:
             return
 
         try:
@@ -66,7 +84,6 @@ class McpWebChannel(QObject):
 
     def _read_stdout(self):
         try:
-            self.ready.emit()
             for line in self.process.stdout:
                 line = line.strip()
                 if line:
@@ -92,11 +109,12 @@ class QtWebEngineWidget(QWidget):
     def __init__(self, url="http://localhost:3000", mcp_command=None, mcp_args=None, user_agent=None, parent=None):
         super().__init__(parent)
 
+        self._initial_url = url
+
         self.view = QWebEngineView(self)
         self.view.page().profile().setHttpUserAgent(
-            "PS-ELoader/1.2"
+            user_agent or "PS-ELoader/1.2"
         )
-        self.view.setUrl(QUrl(url))
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self.view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.channel = QWebChannel(self.view.page())
@@ -116,6 +134,11 @@ class QtWebEngineWidget(QWidget):
         self.setLayout(layout)
         self.setContentsMargins(0, 0, 0, 0)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def start(self):
+        if self.mcp:
+            self.mcp.start()
+        self.view.setUrl(QUrl(self._initial_url))
 
     def _install_webchannel_script(self):
         script = QWebEngineScript()
@@ -196,6 +219,9 @@ class WebEngineWindow(QMainWindow):
                 padding: 0;
             }
         """)
+
+    def start(self):
+        self.web.start()
 
     def closeEvent(self, event):
         if self.web.mcp:
