@@ -42,6 +42,46 @@ function getSupportsReasoning(model: ModelInfo) {
   return model.supportsReasoning === true
 }
 
+function splitModelName(model: ModelInfo): {
+  company: string | null
+  label: string
+} {
+  const full = getModelName(model)
+  const colon = full.indexOf(":")
+  if (colon > 0) {
+    const company = full.slice(0, colon).trim()
+    const label = full.slice(colon + 1).trim()
+    if (company && label) return { company, label }
+  }
+  return { company: model.ownedBy ?? null, label: full }
+}
+
+function CompanyLogo({
+  company,
+  className,
+}: {
+  company: string
+  className?: string
+}) {
+  const src = `/api/logo?company=${encodeURIComponent(company)}&size=32`
+  return (
+    <span
+      aria-hidden
+      className={cn("size-3 shrink-0 bg-white opacity-70", className)}
+      style={{
+        WebkitMaskImage: `url("${src}")`,
+        maskImage: `url("${src}")`,
+        WebkitMaskRepeat: "no-repeat",
+        maskRepeat: "no-repeat",
+        WebkitMaskPosition: "center",
+        maskPosition: "center",
+        WebkitMaskSize: "contain",
+        maskSize: "contain",
+      }}
+    />
+  )
+}
+
 export function ModelSelector({ className }: { className?: string }) {
   const models = useModelStore((s) => s.models)
   const selectedModel = useModelStore((s) => s.selectedModel)
@@ -57,6 +97,7 @@ export function ModelSelector({ className }: { className?: string }) {
   const isLoading = status === "loading" || status === "idle"
   const isError = status === "error"
   const selected = models.find((model) => model.id === selectedModel)
+  const selectedInfo = selected ? splitModelName(selected) : null
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -77,12 +118,17 @@ export function ModelSelector({ className }: { className?: string }) {
             <CircleNotch className="size-3.5 animate-spin" />
           ) : isError ? (
             <Warning className="size-3.5 text-[var(--ps-warning)]" />
+          ) : selectedInfo?.company ? (
+            <CompanyLogo
+              company={selectedInfo.company}
+              className="bg-foreground"
+            />
           ) : (
             <Cube className="size-3.5" weight="duotone" />
           )}
-          {selected ? (
+          {selected && selectedInfo ? (
             <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate">{getModelName(selected)}</span>
+              <span className="truncate">{selectedInfo.label}</span>
               {getSupportsReasoning(selected) ? (
                 <Brain className="size-3.5 shrink-0" weight="duotone" />
               ) : null}
@@ -104,64 +150,70 @@ export function ModelSelector({ className }: { className?: string }) {
             {isError ? (
               <SelectLabel>{error ?? "Failed to load models"}</SelectLabel>
             ) : null}
-            {models.map((model) => (
-              <SelectPrimitive.Item
-                key={model.id}
-                value={model.id}
-                className={cn(
-                  "relative flex w-full cursor-default items-center gap-1.5 rounded-sm py-1.5 pr-2 pl-2 text-xs outline-hidden select-none",
-                  "focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
-                  "[&_svg]:pointer-events-none [&_svg]:shrink-0"
-                )}
-              >
-                <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <SelectPrimitive.ItemText asChild>
-                    <span className="min-w-0 truncate">
-                      {getModelName(model)}
-                    </span>
-                  </SelectPrimitive.ItemText>
-                  {getSupportsReasoning(model) ? (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span
-                          className="flex size-4 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
-                          aria-label="Reasoning"
-                        >
-                          <Brain className="size-3.5" weight="duotone" />
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent side="top">Reasoning</TooltipContent>
-                    </Tooltip>
-                  ) : null}
-                </span>
-                <span className="flex size-3.5 items-center justify-center">
-                  <SelectPrimitive.ItemIndicator>
-                    <Check className="size-3.5" weight="bold" />
-                  </SelectPrimitive.ItemIndicator>
-                </span>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span
-                      className="flex size-4 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
-                      aria-label="Pricing"
-                      onPointerDown={(event) => event.stopPropagation()}
-                      onPointerUp={(event) => event.stopPropagation()}
-                      onClick={(event) => {
-                        event.preventDefault()
-                        event.stopPropagation()
-                      }}
-                    >
-                      <CurrencyDollar className="size-3.5" weight="duotone" />
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent side="right">
-                    <span className="font-semibold">Per 1m:</span>{" "}
-                    {formatPerMillion(model.inputCostPerMillion)}/
-                    {formatPerMillion(model.outputCostPerMillion)}
-                  </TooltipContent>
-                </Tooltip>
-              </SelectPrimitive.Item>
-            ))}
+            {models.map((model) => {
+              const { company, label } = splitModelName(model)
+              return (
+                <SelectPrimitive.Item
+                  key={model.id}
+                  value={model.id}
+                  className={cn(
+                    "relative flex w-full cursor-default items-center gap-1.5 rounded-sm py-1.5 pr-2 pl-2 text-xs outline-hidden select-none",
+                    "focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+                    "[&_svg]:pointer-events-none [&_svg]:shrink-0"
+                  )}
+                >
+                  {company ? (
+                    <CompanyLogo company={company} />
+                  ) : (
+                    <Cube className="size-4 text-muted-foreground" weight="duotone" />
+                  )}
+                  <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <SelectPrimitive.ItemText asChild>
+                      <span className="min-w-0 truncate">{label}</span>
+                    </SelectPrimitive.ItemText>
+                    {getSupportsReasoning(model) ? (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span
+                            className="flex size-4 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
+                            aria-label="Reasoning"
+                          >
+                            <Brain className="size-3.5" weight="duotone" />
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">Reasoning</TooltipContent>
+                      </Tooltip>
+                    ) : null}
+                  </span>
+                  <span className="flex size-3.5 items-center justify-center">
+                    <SelectPrimitive.ItemIndicator>
+                      <Check className="size-3.5" weight="bold" />
+                    </SelectPrimitive.ItemIndicator>
+                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        className="flex size-4 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
+                        aria-label="Pricing"
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onPointerUp={(event) => event.stopPropagation()}
+                        onClick={(event) => {
+                          event.preventDefault()
+                          event.stopPropagation()
+                        }}
+                      >
+                        <CurrencyDollar className="size-3.5" weight="duotone" />
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent side="right">
+                      <span className="font-semibold">Per 1m:</span>{" "}
+                      {formatPerMillion(model.inputCostPerMillion)}/
+                      {formatPerMillion(model.outputCostPerMillion)}
+                    </TooltipContent>
+                  </Tooltip>
+                </SelectPrimitive.Item>
+              )
+            })}
           </SelectGroup>
         </SelectContent>
       </Select>
