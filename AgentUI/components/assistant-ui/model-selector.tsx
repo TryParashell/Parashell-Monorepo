@@ -5,7 +5,7 @@ import { Select as SelectPrimitive } from "radix-ui"
 import { Cube } from "@phosphor-icons/react/dist/csr/Cube"
 import { Brain } from "@phosphor-icons/react/dist/csr/Brain"
 import { Check } from "@phosphor-icons/react/dist/csr/Check"
-import { Question } from "@phosphor-icons/react/dist/csr/Question"
+import { CurrencyDollar } from "@phosphor-icons/react/dist/csr/CurrencyDollar"
 import { CircleNotch } from "@phosphor-icons/react/dist/csr/CircleNotch"
 import { Warning } from "@phosphor-icons/react/dist/csr/Warning"
 
@@ -27,8 +27,9 @@ import { cn } from "@/lib/utils"
 import { useModelStore, type ModelInfo } from "@/lib/model-store"
 
 function formatPerMillion(value: number | null | undefined): string {
-  if (typeof value !== "number" || Number.isNaN(value)) return "—"
-  if (value === 0) return "$0"
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return "?"
+  }
   const decimals = value < 1 ? 3 : 2
   return `$${value.toFixed(decimals)}`
 }
@@ -39,13 +40,6 @@ function getModelName(model: ModelInfo) {
 
 function getSupportsReasoning(model: ModelInfo) {
   return model.supportsReasoning === true
-}
-
-function hasPricing(model: ModelInfo) {
-  return (
-    typeof model.inputCostPerMillion === "number" ||
-    typeof model.outputCostPerMillion === "number"
-  )
 }
 
 export function ModelSelector({ className }: { className?: string }) {
@@ -115,7 +109,7 @@ export function ModelSelector({ className }: { className?: string }) {
                 key={model.id}
                 value={model.id}
                 className={cn(
-                  "relative flex w-full cursor-default items-center gap-1.5 rounded-sm py-1.5 pr-8 pl-2 text-xs outline-hidden select-none",
+                  "relative flex w-full cursor-default items-center gap-1.5 rounded-sm py-1.5 pr-2 pl-2 text-xs outline-hidden select-none",
                   "focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
                   "[&_svg]:pointer-events-none [&_svg]:shrink-0"
                 )}
@@ -126,39 +120,44 @@ export function ModelSelector({ className }: { className?: string }) {
                   </span>
                 </SelectPrimitive.ItemText>
                 {getSupportsReasoning(model) ? (
-                  <Brain
-                    className="size-3.5 text-muted-foreground"
-                    weight="duotone"
-                  />
-                ) : null}
-                {hasPricing(model) ? (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <span
-                        className="flex size-4 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
-                        aria-label="Pricing"
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onPointerUp={(event) => event.stopPropagation()}
-                        onClick={(event) => {
-                          event.preventDefault()
-                          event.stopPropagation()
-                        }}
+                        className="flex size-4 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
+                        aria-label="Reasoning"
                       >
-                        <Question className="size-3.5" weight="duotone" />
+                        <Brain className="size-3.5" weight="duotone" />
                       </span>
                     </TooltipTrigger>
-                    <TooltipContent side="right">
-                      <span className="font-semibold">Per 1m:</span>{" "}
-                      {formatPerMillion(model.inputCostPerMillion)}/
-                      {formatPerMillion(model.outputCostPerMillion)}
-                    </TooltipContent>
+                    <TooltipContent side="top">Reasoning</TooltipContent>
                   </Tooltip>
                 ) : null}
-                <span className="absolute right-2 flex size-3.5 items-center justify-center">
+                <span className="flex size-3.5 items-center justify-center">
                   <SelectPrimitive.ItemIndicator>
                     <Check className="size-3.5" weight="bold" />
                   </SelectPrimitive.ItemIndicator>
                 </span>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      className="flex size-4 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
+                      aria-label="Pricing"
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onPointerUp={(event) => event.stopPropagation()}
+                      onClick={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                      }}
+                    >
+                      <CurrencyDollar className="size-3.5" weight="duotone" />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">
+                    <span className="font-semibold">Per 1m:</span>{" "}
+                    {formatPerMillion(model.inputCostPerMillion)}/
+                    {formatPerMillion(model.outputCostPerMillion)}
+                  </TooltipContent>
+                </Tooltip>
               </SelectPrimitive.Item>
             ))}
           </SelectGroup>
