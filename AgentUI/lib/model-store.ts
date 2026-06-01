@@ -183,7 +183,12 @@ export const useModelStore = create<ModelStore>((set, get) => ({
     set({ selectedModel: id })
   },
 
-  setReasoningEffort: (id: string, effort: ReasoningEffort) => {
+  setReasoningEffort: (id: string, effort: ReasoningEffortChoice) => {
+    const model = get().models.find((m) => m.id === id)
+    const options = getModelEffortOptions(model)
+    if (options.length > 0 && !options.includes(effort)) {
+      return
+    }
     const next = { ...get().reasoningEfforts, [id]: effort }
     persistEfforts(next)
     set({ reasoningEfforts: next })
@@ -191,7 +196,25 @@ export const useModelStore = create<ModelStore>((set, get) => ({
 
   getReasoningEffort: (id: string | null) => {
     if (!id) return DEFAULT_EFFORT
-    return get().reasoningEfforts[id] ?? DEFAULT_EFFORT
+    const model = get().models.find((m) => m.id === id)
+    const options = getModelEffortOptions(model)
+    const stored = get().reasoningEfforts[id]
+
+    if (options.length === 0) {
+      return stored && isReasoningEffortChoice(stored) ? stored : DEFAULT_EFFORT
+    }
+
+    if (stored && options.includes(stored)) {
+      return stored
+    }
+
+    return pickDefaultEffort(options)
+  },
+
+  getEffortOptions: (id: string | null) => {
+    if (!id) return []
+    const model = get().models.find((m) => m.id === id)
+    return getModelEffortOptions(model)
   },
 
   loadModels: async () => {
