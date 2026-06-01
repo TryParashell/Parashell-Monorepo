@@ -53,6 +53,19 @@ export function Thread() {
         turnAnchor="top"
         className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll scroll-smooth px-4 pt-4"
       >
+        <ThreadPrimitive.Empty>
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <Image
+              src="/logo.svg"
+              alt=""
+              aria-hidden
+              width={500}
+              height={500}
+              priority
+              className="h-auto w-[min(55%,360px)] opacity-20 select-none"
+            />
+          </div>
+        </ThreadPrimitive.Empty>
 
         <div className="mx-auto flex w-full max-w-[var(--thread-max-width)] flex-1 flex-col">
           <ThreadPrimitive.Messages
