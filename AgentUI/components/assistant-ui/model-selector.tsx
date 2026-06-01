@@ -114,24 +114,26 @@ export function ModelSelector({ className }: { className?: string }) {
                   "[&_svg]:pointer-events-none [&_svg]:shrink-0"
                 )}
               >
-                <SelectPrimitive.ItemText asChild>
-                  <span className="min-w-0 flex-1 truncate">
-                    {getModelName(model)}
-                  </span>
-                </SelectPrimitive.ItemText>
-                {getSupportsReasoning(model) ? (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span
-                        className="flex size-4 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
-                        aria-label="Reasoning"
-                      >
-                        <Brain className="size-3.5" weight="duotone" />
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">Reasoning</TooltipContent>
-                  </Tooltip>
-                ) : null}
+                <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <SelectPrimitive.ItemText asChild>
+                    <span className="min-w-0 truncate">
+                      {getModelName(model)}
+                    </span>
+                  </SelectPrimitive.ItemText>
+                  {getSupportsReasoning(model) ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span
+                          className="flex size-4 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
+                          aria-label="Reasoning"
+                        >
+                          <Brain className="size-3.5" weight="duotone" />
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent side="top">Reasoning</TooltipContent>
+                    </Tooltip>
+                  ) : null}
+                </span>
                 <span className="flex size-3.5 items-center justify-center">
                   <SelectPrimitive.ItemIndicator>
                     <Check className="size-3.5" weight="bold" />
