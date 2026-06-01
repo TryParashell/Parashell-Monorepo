@@ -31,15 +31,16 @@ import { cn } from "@/lib/utils"
 import {
   useModelStore,
   type ModelInfo,
-  type ReasoningEffort,
+  type ReasoningEffortChoice,
 } from "@/lib/model-store"
 
-const EFFORT_OPTIONS: ReasoningEffort[] = ["low", "medium", "high"]
-
-const EFFORT_META: Record<ReasoningEffort, { label: string }> = {
-  high: { label: "High" },
-  medium: { label: "Medium" },
+const EFFORT_META: Record<ReasoningEffortChoice, { label: string }> = {
+  off: { label: "Off" },
+  minimal: { label: "Minimal" },
   low: { label: "Low" },
+  medium: { label: "Medium" },
+  high: { label: "High" },
+  xhigh: { label: "X-High" },
 }
 
 function formatPerMillion(value: number | null | undefined): string {
@@ -52,10 +53,6 @@ function formatPerMillion(value: number | null | undefined): string {
 
 function getModelName(model: ModelInfo) {
   return model.friendlyName ?? model.displayName ?? model.name ?? model.id
-}
-
-function getSupportsReasoning(model: ModelInfo) {
-  return model.supportsReasoning === true
 }
 
 function splitModelName(model: ModelInfo): {
@@ -97,7 +94,7 @@ function EffortBadge({
   effort,
   className,
 }: {
-  effort: ReasoningEffort
+  effort: ReasoningEffortChoice
   className?: string
 }) {
   const meta = EFFORT_META[effort]
@@ -116,8 +113,11 @@ function EffortBadge({
 
 function ReasoningEffortControl({ modelId }: { modelId: string }) {
   const [open, setOpen] = React.useState(false)
-  const effort = useModelStore((s) => s.reasoningEfforts[modelId] ?? "medium")
+  const effort = useModelStore((s) => s.getReasoningEffort(modelId))
+  const options = useModelStore((s) => s.getEffortOptions(modelId))
   const setReasoningEffort = useModelStore((s) => s.setReasoningEffort)
+
+  if (options.length === 0) return null
 
   return (
     <Popover open={open} onOpenChange={setOpen} modal={false}>
@@ -161,7 +161,7 @@ function ReasoningEffortControl({ modelId }: { modelId: string }) {
         <span className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
           Reasoning effort
         </span>
-        {EFFORT_OPTIONS.map((option) => {
+        {options.map((option) => {
           const meta = EFFORT_META[option]
           const active = option === effort
           return (
@@ -194,6 +194,8 @@ export function ModelSelector({ className }: { className?: string }) {
   const models = useModelStore((s) => s.models)
   const selectedModel = useModelStore((s) => s.selectedModel)
   const reasoningEfforts = useModelStore((s) => s.reasoningEfforts)
+  const getReasoningEffort = useModelStore((s) => s.getReasoningEffort)
+  const getEffortOptions = useModelStore((s) => s.getEffortOptions)
   const status = useModelStore((s) => s.status)
   const error = useModelStore((s) => s.error)
   const setSelectedModel = useModelStore((s) => s.setSelectedModel)
@@ -207,9 +209,13 @@ export function ModelSelector({ className }: { className?: string }) {
   const isError = status === "error"
   const selected = models.find((model) => model.id === selectedModel)
   const selectedInfo = selected ? splitModelName(selected) : null
-  const selectedEffort: ReasoningEffort = selected
-    ? reasoningEfforts[selected.id] ?? "medium"
-    : "medium"
+  const selectedEffort: ReasoningEffortChoice =
+    selected && reasoningEfforts
+      ? getReasoningEffort(selected.id)
+      : "medium"
+  const selectedHasEffortOptions = selected
+    ? getEffortOptions(selected.id).length > 0
+    : false
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -241,7 +247,7 @@ export function ModelSelector({ className }: { className?: string }) {
           {selected && selectedInfo ? (
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="truncate opacity-90">{selectedInfo.label}</span>
-              {getSupportsReasoning(selected) ? (
+              {selectedHasEffortOptions ? (
                 <EffortBadge effort={selectedEffort} className="shrink-0" />
               ) : null}
             </span>
@@ -316,9 +322,7 @@ export function ModelSelector({ className }: { className?: string }) {
                       </TooltipContent>
                     </Tooltip>
                   </span>
-                  {getSupportsReasoning(model) ? (
-                    <ReasoningEffortControl modelId={model.id} />
-                  ) : null}
+                  <ReasoningEffortControl modelId={model.id} />
                 </SelectPrimitive.Item>
               )
             })}
