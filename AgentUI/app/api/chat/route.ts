@@ -49,7 +49,9 @@ export async function POST(req: Request) {
     ...(reasoning
       ? {
           providerOptions: {
-            openai: { reasoningEffort: "medium" },
+            openai: {
+              reasoningEffort: "medium",
+            },
           },
         }
       : {}),
