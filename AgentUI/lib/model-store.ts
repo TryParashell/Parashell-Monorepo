@@ -21,18 +21,25 @@ type ModelsApiResponse = {
   detail?: string
 }
 
+export type ReasoningEffort = "low" | "medium" | "high"
+
 type ModelStatus = "idle" | "loading" | "ready" | "error"
 
 type ModelStore = {
   models: ModelInfo[]
   selectedModel: string | null
+  reasoningEfforts: Record<string, ReasoningEffort>
   status: ModelStatus
   error: string | null
   setSelectedModel: (id: string) => void
+  setReasoningEffort: (id: string, effort: ReasoningEffort) => void
+  getReasoningEffort: (id: string | null) => ReasoningEffort
   loadModels: () => Promise<void>
 }
 
 const STORAGE_KEY = "agentui:selected-model"
+const EFFORT_STORAGE_KEY = "agentui:reasoning-efforts"
+const DEFAULT_EFFORT: ReasoningEffort = "medium"
 
 function readStoredModel(): string | null {
   if (typeof window === "undefined") return null
@@ -47,6 +54,33 @@ function persistModel(id: string) {
   if (typeof window === "undefined") return
   try {
     window.localStorage.setItem(STORAGE_KEY, id)
+  } catch {
+    return
+  }
+}
+
+function readStoredEfforts(): Record<string, ReasoningEffort> {
+  if (typeof window === "undefined") return {}
+  try {
+    const raw = window.localStorage.getItem(EFFORT_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const result: Record<string, ReasoningEffort> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      if (value === "low" || value === "medium" || value === "high") {
+        result[key] = value
+      }
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+function persistEfforts(efforts: Record<string, ReasoningEffort>) {
+  if (typeof window === "undefined") return
+  try {
+    window.localStorage.setItem(EFFORT_STORAGE_KEY, JSON.stringify(efforts))
   } catch {
     return
   }
@@ -75,6 +109,7 @@ function normalizeModel(model: ModelInfo): ModelInfo {
 export const useModelStore = create<ModelStore>((set, get) => ({
   models: [],
   selectedModel: null,
+  reasoningEfforts: {},
   status: "idle",
   error: null,
 
@@ -83,9 +118,20 @@ export const useModelStore = create<ModelStore>((set, get) => ({
     set({ selectedModel: id })
   },
 
+  setReasoningEffort: (id: string, effort: ReasoningEffort) => {
+    const next = { ...get().reasoningEfforts, [id]: effort }
+    persistEfforts(next)
+    set({ reasoningEfforts: next })
+  },
+
+  getReasoningEffort: (id: string | null) => {
+    if (!id) return DEFAULT_EFFORT
+    return get().reasoningEfforts[id] ?? DEFAULT_EFFORT
+  },
+
   loadModels: async () => {
     if (get().status === "loading") return
-    set({ status: "loading", error: null })
+    set({ status: "loading", error: null, reasoningEfforts: readStoredEfforts() })
 
     try {
       const res = await fetch("/api/models", { cache: "no-store" })

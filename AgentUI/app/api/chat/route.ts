@@ -30,13 +30,20 @@ export async function POST(req: Request) {
     tools,
     model,
     reasoning,
+    reasoningEffort,
   }: {
     messages: UIMessage[]
     system?: string
     tools?: Parameters<typeof frontendTools>[0]
     model?: string
     reasoning?: boolean
+    reasoningEffort?: "low" | "medium" | "high"
   } = await req.json()
+
+  const effort: "low" | "medium" | "high" =
+    reasoningEffort === "low" || reasoningEffort === "high"
+      ? reasoningEffort
+      : "medium"
 
   const result = streamText({
     model: openai(model ?? MODEL),
@@ -50,7 +57,7 @@ export async function POST(req: Request) {
       ? {
           providerOptions: {
             openai: {
-              reasoningEffort: "medium",
+              reasoningEffort: effort,
             },
           },
         }

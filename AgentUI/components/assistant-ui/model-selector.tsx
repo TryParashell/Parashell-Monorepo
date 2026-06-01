@@ -4,7 +4,6 @@ import * as React from "react"
 import Image from "next/image"
 import { Select as SelectPrimitive } from "radix-ui"
 import { Cube } from "@phosphor-icons/react/dist/csr/Cube"
-import { Brain } from "@phosphor-icons/react/dist/csr/Brain"
 import { CurrencyDollar } from "@phosphor-icons/react/dist/csr/CurrencyDollar"
 import { CircleNotch } from "@phosphor-icons/react/dist/csr/CircleNotch"
 import { Warning } from "@phosphor-icons/react/dist/csr/Warning"
@@ -18,13 +17,30 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import { useModelStore, type ModelInfo } from "@/lib/model-store"
+import {
+  useModelStore,
+  type ModelInfo,
+  type ReasoningEffort,
+} from "@/lib/model-store"
+
+const EFFORT_OPTIONS: ReasoningEffort[] = ["low", "medium", "high"]
+
+const EFFORT_META: Record<ReasoningEffort, { label: string }> = {
+  high: { label: "High" },
+  medium: { label: "Medium" },
+  low: { label: "Low" },
+}
 
 function formatPerMillion(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
@@ -77,9 +93,107 @@ function CompanyLogo({
   )
 }
 
+function EffortBadge({
+  effort,
+  className,
+}: {
+  effort: ReasoningEffort
+  className?: string
+}) {
+  const meta = EFFORT_META[effort]
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "text-[10px] leading-none text-white opacity-50",
+        className
+      )}
+    >
+      {meta.label}
+    </span>
+  )
+}
+
+function ReasoningEffortControl({ modelId }: { modelId: string }) {
+  const [open, setOpen] = React.useState(false)
+  const effort = useModelStore((s) => s.reasoningEfforts[modelId] ?? "medium")
+  const setReasoningEffort = useModelStore((s) => s.setReasoningEffort)
+
+  return (
+    <Popover open={open} onOpenChange={setOpen} modal={false}>
+      <PopoverTrigger asChild>
+        <span
+          role="button"
+          tabIndex={-1}
+          aria-label={`Reasoning effort: ${EFFORT_META[effort].label}`}
+          className="flex size-4 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
+          onPointerDown={(event) => event.stopPropagation()}
+          onPointerUp={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <Image
+            src="/brainiac.svg"
+            alt=""
+            aria-hidden
+            width={14}
+            height={14}
+            className="size-3.5 opacity-80"
+          />
+        </span>
+      </PopoverTrigger>
+      <PopoverContent
+        side="right"
+        align="center"
+        sideOffset={8}
+        data-reasoning-effort-popover=""
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        onFocusOutside={(event) => event.preventDefault()}
+        onInteractOutside={(event) => {
+          const target = event.target as Element | null
+          if (target?.closest("[data-slot=select-content]")) {
+            event.preventDefault()
+          }
+        }}
+        className="pointer-events-auto flex w-auto min-w-32 flex-col gap-0.5 p-1"
+      >
+        <span className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
+          Reasoning effort
+        </span>
+        {EFFORT_OPTIONS.map((option) => {
+          const meta = EFFORT_META[option]
+          const active = option === effort
+          return (
+            <button
+              key={option}
+              type="button"
+              onPointerDown={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                setReasoningEffort(modelId, option)
+                setOpen(false)
+              }}
+              className={cn(
+                "flex cursor-pointer items-center rounded-sm px-2 py-1.5 text-xs outline-none transition-colors",
+                active
+                  ? "bg-accent text-accent-foreground"
+                  : "text-foreground hover:bg-accent/60"
+              )}
+            >
+              <span>{meta.label}</span>
+            </button>
+          )
+        })}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 export function ModelSelector({ className }: { className?: string }) {
   const models = useModelStore((s) => s.models)
   const selectedModel = useModelStore((s) => s.selectedModel)
+  const reasoningEfforts = useModelStore((s) => s.reasoningEfforts)
   const status = useModelStore((s) => s.status)
   const error = useModelStore((s) => s.error)
   const setSelectedModel = useModelStore((s) => s.setSelectedModel)
@@ -93,11 +207,14 @@ export function ModelSelector({ className }: { className?: string }) {
   const isError = status === "error"
   const selected = models.find((model) => model.id === selectedModel)
   const selectedInfo = selected ? splitModelName(selected) : null
+  const selectedEffort: ReasoningEffort = selected
+    ? reasoningEfforts[selected.id] ?? "medium"
+    : "medium"
 
   return (
     <TooltipProvider delayDuration={200}>
       <Select
-        value={selectedModel ?? undefined}
+        value={selectedModel ?? ""}
         onValueChange={setSelectedModel}
         disabled={isLoading || isError || models.length === 0}
       >
@@ -123,9 +240,9 @@ export function ModelSelector({ className }: { className?: string }) {
           )}
           {selected && selectedInfo ? (
             <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate">{selectedInfo.label}</span>
+              <span className="truncate opacity-90">{selectedInfo.label}</span>
               {getSupportsReasoning(selected) ? (
-                <Brain className="size-3.5 shrink-0" weight="duotone" />
+                <EffortBadge effort={selectedEffort} className="shrink-0" />
               ) : null}
             </span>
           ) : (
@@ -140,7 +257,17 @@ export function ModelSelector({ className }: { className?: string }) {
             />
           )}
         </SelectTrigger>
-        <SelectContent position="popper" align="start" className="max-h-72">
+        <SelectContent
+          position="popper"
+          align="start"
+          className="max-h-72"
+          onPointerDownOutside={(event) => {
+            const target = event.target as Element | null
+            if (target?.closest("[data-reasoning-effort-popover]")) {
+              event.preventDefault()
+            }
+          }}
+        >
           <SelectGroup>
             {isError ? (
               <SelectLabel>{error ?? "Failed to load models"}</SelectLabel>
@@ -190,17 +317,7 @@ export function ModelSelector({ className }: { className?: string }) {
                     </Tooltip>
                   </span>
                   {getSupportsReasoning(model) ? (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span
-                          className="flex size-4 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
-                          aria-label="Reasoning"
-                        >
-                          <Brain className="size-3.5" weight="duotone" />
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent side="right">Reasoning</TooltipContent>
-                    </Tooltip>
+                    <ReasoningEffortControl modelId={model.id} />
                   ) : null}
                 </SelectPrimitive.Item>
               )

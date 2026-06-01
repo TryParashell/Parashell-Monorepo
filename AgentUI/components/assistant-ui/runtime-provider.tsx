@@ -15,6 +15,7 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
     useModelStore.getState().selectedModel
   )
   const reasoningRef = React.useRef<boolean>(false)
+  const reasoningEffortRef = React.useRef<string>("medium")
 
   const computeReasoning = React.useCallback((modelId: string | null) => {
     if (!modelId) return false
@@ -25,13 +26,15 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   React.useEffect(() => {
-    reasoningRef.current = computeReasoning(
-      useModelStore.getState().selectedModel
-    )
-    return useModelStore.subscribe((state) => {
-      selectedModelRef.current = state.selectedModel
-      reasoningRef.current = computeReasoning(state.selectedModel)
-    })
+    const sync = (modelId: string | null) => {
+      selectedModelRef.current = modelId
+      reasoningRef.current = computeReasoning(modelId)
+      reasoningEffortRef.current = useModelStore
+        .getState()
+        .getReasoningEffort(modelId)
+    }
+    sync(useModelStore.getState().selectedModel)
+    return useModelStore.subscribe((state) => sync(state.selectedModel))
   }, [computeReasoning])
 
   const transport = React.useMemo(
@@ -56,7 +59,12 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
               messageId,
               metadata: requestMetadata,
               ...(model ? { model } : {}),
-              ...(reasoningRef.current ? { reasoning: true } : {}),
+              ...(reasoningRef.current
+                ? {
+                    reasoning: true,
+                    reasoningEffort: reasoningEffortRef.current,
+                  }
+                : {}),
             },
           }
         },
