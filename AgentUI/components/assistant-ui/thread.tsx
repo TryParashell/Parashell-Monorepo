@@ -89,34 +89,6 @@ function ThreadWelcome() {
         </div>
       </div>
       <div className="grid w-full gap-2 pb-4 md:grid-cols-2">
-        <ThreadPrimitive.Suggestion
-          prompt="What can you help me build today?"
-          send
-          asChild
-        >
-          <Button
-            variant="ghost"
-            className="h-auto w-full flex-col items-start justify-start gap-1 rounded-2xl border bg-background px-5 py-4 text-left text-sm hover:bg-muted"
-          >
-            <span className="font-medium">What can you help me</span>
-            <span className="text-muted-foreground">build today?</span>
-          </Button>
-        </ThreadPrimitive.Suggestion>
-        <ThreadPrimitive.Suggestion
-          prompt="Explain how React Server Components work"
-          send
-          asChild
-        >
-          <Button
-            variant="ghost"
-            className="h-auto w-full flex-col items-start justify-start gap-1 rounded-2xl border bg-background px-5 py-4 text-left text-sm hover:bg-muted"
-          >
-            <span className="font-medium">Explain how React</span>
-            <span className="text-muted-foreground">
-              Server Components work
-            </span>
-          </Button>
-        </ThreadPrimitive.Suggestion>
       </div>
     </div>
   )
