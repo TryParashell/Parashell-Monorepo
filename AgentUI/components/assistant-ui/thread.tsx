@@ -35,6 +35,7 @@ import {
 } from "@/components/assistant-ui/attachment"
 import { ModelSelector } from "@/components/assistant-ui/model-selector"
 import { cn } from "@/lib/utils"
+import Image from "next/image"
 
 export function Thread() {
   return (
