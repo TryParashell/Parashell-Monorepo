@@ -43,8 +43,15 @@ export async function POST(req: Request) {
     reasoningEffort?: ReasoningEffort
   } = await req.json()
 
+  const VALID_EFFORTS: ReasoningEffort[] = [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+  ]
   const effort: ReasoningEffort =
-    reasoningEffort === "low" || reasoningEffort === "high"
+    reasoningEffort && VALID_EFFORTS.includes(reasoningEffort)
       ? reasoningEffort
       : "medium"
 
