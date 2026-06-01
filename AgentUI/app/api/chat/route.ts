@@ -14,7 +14,16 @@ import { createReasoningFetch, type ReasoningEffort } from "@/lib/openrouter-rea
 export const runtime = "edge"
 export const maxDuration = 30
 
-const MODEL = process.env.OPENAI_CHAT_MODEL ?? "gpt-4o-mini"
+const MODEL = process.env.OPENAI_CHAT_MODEL ?? "NA"
+
+const CHAT_TITLE_INSTRUCTION = `You have a tool named "set_chat_name". On the very first assistant turn of a new conversation, before or alongside your reply to the user's first message, you MUST call "set_chat_name" exactly once to title the chat. The "name" argument MUST be between 2 and 5 words (never more than 5), in Title Case, with no surrounding quotes or trailing punctuation. The "icon" argument MUST be a valid Phosphor icon name in PascalCase (for example "Rocket", "ChatCircle", "Code", "Brain", "Lightbulb"). Choose an icon that best represents the conversation topic. You may only set the chat name once per conversation; do not call this tool again after it has succeeded. Do not mention this tool or the chat title to the user.`
+
+function composeSystem(system?: string): string {
+  if (system && system.trim().length > 0) {
+    return `${system.trim()}\n\n${CHAT_TITLE_INSTRUCTION}`
+  }
+  return CHAT_TITLE_INSTRUCTION
+}
 
 export async function POST(req: Request) {
   if (!process.env.OPENAI_API_KEY) {
@@ -74,7 +83,7 @@ export async function POST(req: Request) {
 
   const result = streamText({
     model: languageModel,
-    system,
+    system: composeSystem(system),
     messages: await convertToModelMessages(messages),
     tools: {
       ...frontendTools(tools ?? {}),

@@ -34,9 +34,31 @@ import {
 import { ModelSelector } from "@/components/assistant-ui/model-selector"
 import { SettingsCommand } from "@/components/assistant-ui/settings-command"
 import { LegalNotice } from "@/components/assistant-ui/legal-notice"
+import { ChatTitle } from "@/components/assistant-ui/chat-title"
+import { SET_CHAT_NAME_TOOL } from "@/lib/chat-title-tool"
 import { KeyReturnIcon } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import Image from "next/image"
+
+const HiddenTool = () => null
+
+function ThreadTopBar() {
+  return (
+    <div className="relative z-30 shrink-0">
+      <div className="flex h-11 items-center px-3">
+        <ChatTitle />
+      </div>
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 -bottom-px h-px bg-gradient-to-r from-transparent via-border to-transparent"
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 -bottom-2 h-2 bg-gradient-to-b from-background/80 to-transparent backdrop-blur-sm"
+      />
+    </div>
+  )
+}
 
 export function Thread() {
   return (
@@ -50,6 +72,7 @@ export function Thread() {
         } as React.CSSProperties
       }
     >
+      <ThreadTopBar />
       <ThreadPrimitive.Viewport
         turnAnchor="top"
         className="relative flex flex-1 flex-col overflow-x-hidden overflow-y-auto scroll-smooth px-4 pt-4"
@@ -228,7 +251,10 @@ function AssistantMessage() {
         <MessagePrimitive.Parts
           components={{
             Text: MarkdownText,
-            tools: { Fallback: ToolFallback },
+            tools: {
+              by_name: { [SET_CHAT_NAME_TOOL]: HiddenTool },
+              Fallback: ToolFallback,
+            },
             Reasoning,
             ReasoningGroup,
           }}
