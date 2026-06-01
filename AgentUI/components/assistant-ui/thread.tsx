@@ -52,9 +52,6 @@ export function Thread() {
         turnAnchor="top"
         className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll scroll-smooth px-4 pt-4"
       >
-        <AuiIf condition={(s) => s.thread.isEmpty}>
-          <ThreadWelcome />
-        </AuiIf>
 
         <div className="mx-auto flex w-full max-w-[var(--thread-max-width)] flex-1 flex-col">
           <ThreadPrimitive.Messages
@@ -72,25 +69,6 @@ export function Thread() {
         </ThreadPrimitive.ViewportFooter>
       </ThreadPrimitive.Viewport>
     </ThreadPrimitive.Root>
-  )
-}
-
-function ThreadWelcome() {
-  return (
-    <div className="mx-auto my-auto flex w-full max-w-[var(--thread-max-width)] flex-grow flex-col">
-      <div className="flex w-full flex-grow flex-col items-center justify-center">
-        <div className="flex size-full flex-col justify-center px-4">
-          <div className="fade-in slide-in-from-bottom-1 animate-in text-2xl font-semibold duration-200">
-            Hello there!
-          </div>
-          <div className="fade-in slide-in-from-bottom-1 animate-in text-2xl text-muted-foreground delay-75 duration-200">
-            How can I help you today?
-          </div>
-        </div>
-      </div>
-      <div className="grid w-full gap-2 pb-4 md:grid-cols-2">
-      </div>
-    </div>
   )
 }
 
