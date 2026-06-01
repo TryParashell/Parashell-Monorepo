@@ -230,110 +230,111 @@ export function ModelSelector({ className }: { className?: string }) {
 
   return (
     <TooltipProvider delayDuration={200}>
-      <Select
-        value={selectedModel ?? ""}
-        onValueChange={setSelectedModel}
-        disabled={isLoading || isError || models.length === 0}
-      >
-        <SelectTrigger
-          size="sm"
-          className={cn(
-            "h-8 max-w-[200px] gap-1.5 rounded-md border-0 bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-accent hover:text-foreground focus-visible:ring-0 data-[state=open]:bg-accent dark:bg-transparent dark:hover:bg-accent",
-            className
-          )}
-          aria-label="Select model"
+      {isLoading ? (
+        <div className={cn("flex h-8 items-center px-2", className)}>
+          <Skeleton className="h-3.5 w-24 rounded" />
+        </div>
+      ) : isError ? (
+        <div className={cn("flex h-8 items-center gap-1.5 px-2 text-xs text-muted-foreground", className)}>
+          <Warning className="size-3.5 shrink-0 text-[var(--ps-warning)]" />
+          <span className="truncate">Unavailable</span>
+        </div>
+      ) : (
+        <Select
+          value={selectedModel ?? ""}
+          onValueChange={setSelectedModel}
+          disabled={models.length === 0}
         >
-          {isLoading ? (
-            <Skeleton className="h-3.5 w-24 rounded" />
-          ) : isError ? (
-            <>
-              <Warning className="size-3.5 shrink-0 text-[var(--ps-warning)]" />
-              <span className="truncate text-xs text-muted-foreground">Unavailable</span>
-            </>
-          ) : selected && selectedInfo ? (
-            <>
-              {selectedInfo.company ? (
-                <CompanyLogo company={selectedInfo.company} className="opacity-100" />
-              ) : (
-                <Cube className="size-3.5 shrink-0" weight="duotone" />
-              )}
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate opacity-90">{selectedInfo.label}</span>
-                {selectedHasEffortOptions ? (
-                  <EffortBadge effort={selectedEffort} className="shrink-0" />
-                ) : null}
-              </span>
-            </>
-          ) : (
-            <SelectValue placeholder="Select a model" />
-          )}
-        </SelectTrigger>
-        <SelectContent
-          position="popper"
-          align="start"
-          className="max-h-72"
-          onPointerDownOutside={(event) => {
-            const target = event.target as Element | null
-            if (target?.closest("[data-reasoning-effort-popover]")) {
-              event.preventDefault()
-            }
-          }}
-        >
-          <SelectGroup>
-            {isError ? (
-              <SelectLabel>{error ?? "Failed to load models"}</SelectLabel>
-            ) : null}
-            {models.map((model) => {
-              const { company, label } = splitModelName(model)
-              return (
-                <SelectPrimitive.Item
-                  key={model.id}
-                  value={model.id}
-                  className={cn(
-                    "relative flex w-full cursor-default items-center gap-1.5 rounded-sm py-1.5 pr-2 pl-2 text-xs outline-hidden select-none",
-                    "focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
-                    "data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground",
-                    "[&_svg]:pointer-events-none [&_svg]:shrink-0"
-                  )}
-                >
-                  {company ? (
-                    <CompanyLogo company={company} />
-                  ) : (
-                    <Cube className="size-4 text-muted-foreground" weight="duotone" />
-                  )}
-                  <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                    <SelectPrimitive.ItemText asChild>
-                      <span className="min-w-0 truncate">{label}</span>
-                    </SelectPrimitive.ItemText>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span
-                          className="flex size-4 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
-                          aria-label="Pricing"
-                          onPointerDown={(event) => event.stopPropagation()}
-                          onPointerUp={(event) => event.stopPropagation()}
-                          onClick={(event) => {
-                            event.preventDefault()
-                            event.stopPropagation()
-                          }}
-                        >
-                          <CurrencyDollar className="size-3.5" weight="duotone" />
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent side="top">
-                        <span className="font-semibold">Per 1m:</span>{" "}
-                        {formatPerMillion(model.inputCostPerMillion)}/
-                        {formatPerMillion(model.outputCostPerMillion)}
-                      </TooltipContent>
-                    </Tooltip>
-                  </span>
-                  <ReasoningEffortControl modelId={model.id} />
-                </SelectPrimitive.Item>
-              )
-            })}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+          <SelectTrigger
+            size="sm"
+            className={cn(
+              "h-8 max-w-[200px] gap-1.5 rounded-md border-0 bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-accent hover:text-foreground focus-visible:ring-0 data-[state=open]:bg-accent dark:bg-transparent dark:hover:bg-accent",
+              className
+            )}
+            aria-label="Select model"
+          >
+            {selected && selectedInfo ? (
+              <>
+                {selectedInfo.company ? (
+                  <CompanyLogo company={selectedInfo.company} className="opacity-100" />
+                ) : (
+                  <Cube className="size-3.5 shrink-0" weight="duotone" />
+                )}
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate opacity-90">{selectedInfo.label}</span>
+                  {selectedHasEffortOptions ? (
+                    <EffortBadge effort={selectedEffort} className="shrink-0" />
+                  ) : null}
+                </span>
+              </>
+            ) : (
+              <SelectValue placeholder="Select a model" />
+            )}
+          </SelectTrigger>
+          <SelectContent
+            position="popper"
+            align="start"
+            className="max-h-72"
+            onPointerDownOutside={(event) => {
+              const target = event.target as Element | null
+              if (target?.closest("[data-reasoning-effort-popover]")) {
+                event.preventDefault()
+              }
+            }}
+          >
+            <SelectGroup>
+              {models.map((model) => {
+                const { company, label } = splitModelName(model)
+                return (
+                  <SelectPrimitive.Item
+                    key={model.id}
+                    value={model.id}
+                    className={cn(
+                      "relative flex w-full cursor-default items-center gap-1.5 rounded-sm py-1.5 pr-2 pl-2 text-xs outline-hidden select-none",
+                      "focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+                      "data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground",
+                      "[&_svg]:pointer-events-none [&_svg]:shrink-0"
+                    )}
+                  >
+                    {company ? (
+                      <CompanyLogo company={company} />
+                    ) : (
+                      <Cube className="size-4 text-muted-foreground" weight="duotone" />
+                    )}
+                    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <SelectPrimitive.ItemText asChild>
+                        <span className="min-w-0 truncate">{label}</span>
+                      </SelectPrimitive.ItemText>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span
+                            className="flex size-4 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
+                            aria-label="Pricing"
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onPointerUp={(event) => event.stopPropagation()}
+                            onClick={(event) => {
+                              event.preventDefault()
+                              event.stopPropagation()
+                            }}
+                          >
+                            <CurrencyDollar className="size-3.5" weight="duotone" />
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          <span className="font-semibold">Per 1m:</span>{" "}
+                          {formatPerMillion(model.inputCostPerMillion)}/
+                          {formatPerMillion(model.outputCostPerMillion)}
+                        </TooltipContent>
+                      </Tooltip>
+                    </span>
+                    <ReasoningEffortControl modelId={model.id} />
+                  </SelectPrimitive.Item>
+                )
+              })}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      )}
     </TooltipProvider>
   )
 }
