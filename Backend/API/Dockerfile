@@ -10,6 +10,7 @@ ENV OR_APP_CATEGORIES=""
 ENV LANGFUSE_PUBLIC_KEY=""
 ENV LANGFUSE_SECRET_KEY=""
 ENV LANGFUSE_HOST="https://us.cloud.langfuse.com"
+ENV LANGFUSE_PROMPT_NAME=""
 
 COPY startup.py /app/startup.py
 
