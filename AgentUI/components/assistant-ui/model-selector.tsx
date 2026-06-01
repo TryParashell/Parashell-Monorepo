@@ -304,12 +304,12 @@ export function ModelSelector({ className }: { className?: string }) {
                         ) : (
                           <Cube className="size-4 text-muted-foreground" weight="duotone" />
                         )}
-                        <span className="flex min-w-0 flex-1 items-center">
+                        <span className="flex min-w-0 flex-1 items-center gap-1.5">
                           <SelectPrimitive.ItemText asChild>
                             <span className="min-w-0 truncate">{label}</span>
                           </SelectPrimitive.ItemText>
+                          <ReasoningEffortControl modelId={model.id} />
                         </span>
-                        <ReasoningEffortControl modelId={model.id} />
                       </SelectPrimitive.Item>
                     </TooltipTrigger>
                     <TooltipContent side="right" sideOffset={8}>
