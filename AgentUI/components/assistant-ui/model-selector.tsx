@@ -5,8 +5,6 @@ import Image from "next/image"
 import { Select as SelectPrimitive } from "radix-ui"
 import { Cube } from "@phosphor-icons/react/dist/csr/Cube"
 import { CurrencyDollar } from "@phosphor-icons/react/dist/csr/CurrencyDollar"
-import { CircleNotch } from "@phosphor-icons/react/dist/csr/CircleNotch"
-import { Warning } from "@phosphor-icons/react/dist/csr/Warning"
 
 import {
   Select,
@@ -28,6 +26,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   useModelStore,
   getModelEffortOptions,
