@@ -106,6 +106,21 @@ def fetch_openrouter_models():
             "model_info": model_info
         })
 
+    langfuse_public_key = os.environ.get("LANGFUSE_PUBLIC_KEY", "")
+    langfuse_secret_key = os.environ.get("LANGFUSE_SECRET_KEY", "")
+    langfuse_host = os.environ.get("LANGFUSE_HOST", "https://us.cloud.langfuse.com")
+
+    if langfuse_public_key and langfuse_secret_key:
+        model_list.append({
+            "model_name": "langfuse/system",
+            "litellm_params": {
+                "model": "langfuse/system",
+                "langfuse_public_key": langfuse_public_key,
+                "langfuse_secret_key": langfuse_secret_key,
+                "langfuse_host": langfuse_host
+            }
+        })
+
     return model_list
 
 try:
@@ -140,19 +155,7 @@ config = {
     },
     "router_settings": {
         "routing_strategy": "simple-shuffle"
-    },
-    "prompts": [
-        {
-            "prompt_id": "system",
-            "litellm_params": {
-                "prompt_id": "system",
-                "prompt_integration": "langfuse",
-                "langfuse_public_key": "os.environ/LANGFUSE_PUBLIC_KEY",
-                "langfuse_secret_key": "os.environ/LANGFUSE_SECRET_KEY",
-                "langfuse_host": "os.environ/LANGFUSE_HOST"
-            }
-        }
-    ]
+    }
 }
 
 try:
