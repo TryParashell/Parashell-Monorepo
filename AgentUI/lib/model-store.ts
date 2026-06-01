@@ -8,6 +8,8 @@ export type ModelInfo = {
   displayName?: string
   name?: string
   supportsReasoning?: boolean
+  reasoningEffortLevels?: ReasoningEffort[]
+  reasoningCanDisable?: boolean
   contextLength?: number
   maxOutputTokens?: number
   inputCostPerMillion?: number | null
