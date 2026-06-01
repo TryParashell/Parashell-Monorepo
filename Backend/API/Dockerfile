@@ -7,6 +7,9 @@ ENV MAX_REQUESTS_BEFORE_RESTART="2000000"
 ENV OR_SITE_URL="https://www.parashell.cloud"
 ENV OR_APP_NAME="Parashell"
 ENV OR_APP_CATEGORIES=""
+ENV LANGFUSE_PUBLIC_KEY=""
+ENV LANGFUSE_SECRET_KEY=""
+ENV LANGFUSE_HOST="https://us.cloud.langfuse.com"
 
 COPY startup.py /app/startup.py
 
