@@ -134,11 +134,25 @@ config = {
         "set_verbose": False,
         "json_logs": True,
         "drop_params": True,
-        "num_retries": 2
+        "num_retries": 2,
+        "success_callback": ["langfuse"],
+        "failure_callback": ["langfuse"]
     },
     "router_settings": {
         "routing_strategy": "simple-shuffle"
-    }
+    },
+    "prompts": [
+        {
+            "prompt_id": "system",
+            "litellm_params": {
+                "prompt_id": "system",
+                "prompt_integration": "langfuse",
+                "langfuse_public_key": "os.environ/LANGFUSE_PUBLIC_KEY",
+                "langfuse_secret_key": "os.environ/LANGFUSE_SECRET_KEY",
+                "langfuse_host": "os.environ/LANGFUSE_HOST"
+            }
+        }
+    ]
 }
 
 try:
