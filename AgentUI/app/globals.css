@@ -49,6 +49,7 @@
   --ps-border-subtle: #3c3c3c;
   --ps-border-strong: #646464;
   --ps-text: #ffffff;
+  --ps-text-body: #d6d6d6;
   --ps-text-muted: #737373;
   --ps-link: #0095ff;
   --ps-accent: #4aa5ff;
@@ -157,6 +158,13 @@
     background-color: var(--background);
     color: var(--foreground);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-synthesis-weight: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  .aui-md {
+    color: var(--ps-text-body);
   }
 
   ::selection {
