@@ -16,6 +16,9 @@ type LiteLLMModelInfo = {
   display_name?: string
   name?: string
   supports_reasoning?: boolean
+  reasoning_effort_supported?: boolean
+  reasoning_effort_levels?: string[]
+  reasoning_can_disable?: boolean
   context_length?: number
   max_input_tokens?: number
   max_output_tokens?: number
@@ -30,6 +33,26 @@ type LiteLLMModelInfoRow = {
 
 type ModelInfoResponse = {
   data?: LiteLLMModelInfoRow[]
+}
+
+const EFFORT_TIER_ORDER = [
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+] as const
+
+function normalizeEffortLevels(levels: string[] | undefined): string[] {
+  if (!Array.isArray(levels)) return []
+  const allowed = new Set<string>(EFFORT_TIER_ORDER)
+  const seen = new Set<string>()
+  for (const level of levels) {
+    if (typeof level === "string" && allowed.has(level)) {
+      seen.add(level)
+    }
+  }
+  return EFFORT_TIER_ORDER.filter((tier) => seen.has(tier))
 }
 
 function stripTrailingSlash(value: string) {
