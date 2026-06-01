@@ -73,7 +73,9 @@ const STORAGE_KEY = "agentui:selected-model"
 const EFFORT_STORAGE_KEY = "agentui:reasoning-efforts"
 const DEFAULT_EFFORT: ReasoningEffort = "medium"
 
-function getModelEffortOptions(model: ModelInfo | undefined): ReasoningEffortChoice[] {
+export function getModelEffortOptions(
+  model: ModelInfo | undefined
+): ReasoningEffortChoice[] {
   if (!model || model.supportsReasoning !== true) return []
   const levels =
     model.reasoningEffortLevels && model.reasoningEffortLevels.length > 0
@@ -95,6 +97,23 @@ function pickDefaultEffort(
   if (options.includes(DEFAULT_EFFORT)) return DEFAULT_EFFORT
   const firstTier = options.find((option) => option !== "off")
   return firstTier ?? options[0]
+}
+
+export function resolveReasoningEffort(
+  model: ModelInfo | undefined,
+  stored: ReasoningEffortChoice | undefined
+): ReasoningEffortChoice {
+  const options = getModelEffortOptions(model)
+
+  if (options.length === 0) {
+    return stored && isReasoningEffortChoice(stored) ? stored : DEFAULT_EFFORT
+  }
+
+  if (stored && options.includes(stored)) {
+    return stored
+  }
+
+  return pickDefaultEffort(options)
 }
 
 function readStoredModel(): string | null {
