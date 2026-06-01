@@ -113,9 +113,18 @@ function EffortBadge({
 
 function ReasoningEffortControl({ modelId }: { modelId: string }) {
   const [open, setOpen] = React.useState(false)
-  const effort = useModelStore((s) => s.getReasoningEffort(modelId))
-  const options = useModelStore((s) => s.getEffortOptions(modelId))
+  const model = useModelStore((s) => s.models.find((m) => m.id === modelId))
+  const storedEffort = useModelStore((s) => s.reasoningEfforts[modelId])
   const setReasoningEffort = useModelStore((s) => s.setReasoningEffort)
+
+  const options = React.useMemo(
+    () => getModelEffortOptions(model),
+    [model]
+  )
+  const effort = React.useMemo(
+    () => resolveReasoningEffort(model, storedEffort),
+    [model, storedEffort]
+  )
 
   if (options.length === 0) return null
 
