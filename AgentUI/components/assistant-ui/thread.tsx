@@ -6,7 +6,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
-  DownloadIcon,
   LoaderIcon,
   PencilIcon,
   RefreshCwIcon,
