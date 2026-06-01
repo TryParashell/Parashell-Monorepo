@@ -1,4 +1,4 @@
-FROM ghcr.io/berriai/litellm:v1.86.2
+FROM ghcr.io/berriai/litellm:main-latest
 
 ENV LITELLM_MODE="PRODUCTION"
 ENV LITELLM_LOG="ERROR"
