@@ -33,6 +33,19 @@ function injectReasoningParam(
     const parsed = JSON.parse(bodyText) as Record<string, unknown>
     parsed.reasoning = { effort }
     delete parsed.reasoning_effort
+    delete parsed.prompt_id
+    parsed.prompt_id = "agent-prompt"
+    return JSON.stringify(parsed)
+  } catch {
+    return bodyText
+  }
+}
+
+function injectPromptId(bodyText: string): string {
+  try {
+    const parsed = JSON.parse(bodyText) as Record<string, unknown>
+    delete parsed.prompt_id
+    parsed.prompt_id = "agent-prompt"
     return JSON.stringify(parsed)
   } catch {
     return bodyText
@@ -145,8 +158,12 @@ export function createReasoningFetch(
   return async (input, init) => {
     let nextInit = init
 
-    if (reasoning && init && typeof init.body === "string") {
-      nextInit = { ...init, body: injectReasoningParam(init.body, effort) }
+    if (init && typeof init.body === "string") {
+      if (reasoning) {
+        nextInit = { ...init, body: injectReasoningParam(init.body, effort) }
+      } else {
+        nextInit = { ...init, body: injectPromptId(init.body) }
+      }
     }
 
     const response = await fetch(input as RequestInfo, nextInit)
