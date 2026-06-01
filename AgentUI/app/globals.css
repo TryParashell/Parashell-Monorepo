@@ -152,6 +152,7 @@
 
   html {
     color-scheme: dark;
+    overflow: hidden;
   }
 
   body {
@@ -161,6 +162,7 @@
     -moz-osx-font-smoothing: grayscale;
     font-synthesis-weight: none;
     text-rendering: optimizeLegibility;
+    overflow: hidden;
   }
 
   .aui-md {
@@ -170,6 +172,11 @@
   ::selection {
     background-color: var(--ps-selection-text);
     color: var(--ps-text);
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar {
+    display: none;
   }
 
   ::-webkit-scrollbar {
