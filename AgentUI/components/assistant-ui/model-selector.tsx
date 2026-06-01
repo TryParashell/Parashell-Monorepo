@@ -4,14 +4,12 @@ import * as React from "react"
 import Image from "next/image"
 import { Select as SelectPrimitive } from "radix-ui"
 import { Cube } from "@phosphor-icons/react/dist/csr/Cube"
-import { CurrencyDollar } from "@phosphor-icons/react/dist/csr/CurrencyDollar"
 import { Warning } from "@phosphor-icons/react/dist/csr/Warning"
 
 import {
   Select,
   SelectContent,
   SelectGroup,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
@@ -285,50 +283,48 @@ export function ModelSelector({ className }: { className?: string }) {
             <SelectGroup>
               {models.map((model) => {
                 const { company, label } = splitModelName(model)
+                const contextK =
+                  typeof model.contextLength === "number" && model.contextLength > 0
+                    ? `${Math.round(model.contextLength / 1000)}k`
+                    : null
                 return (
-                  <SelectPrimitive.Item
-                    key={model.id}
-                    value={model.id}
-                    className={cn(
-                      "relative flex w-full cursor-default items-center gap-1.5 rounded-sm py-1.5 pr-2 pl-2 text-xs outline-hidden select-none",
-                      "focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
-                      "data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground",
-                      "[&_svg]:pointer-events-none [&_svg]:shrink-0"
-                    )}
-                  >
-                    {company ? (
-                      <CompanyLogo company={company} />
-                    ) : (
-                      <Cube className="size-4 text-muted-foreground" weight="duotone" />
-                    )}
-                    <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                      <SelectPrimitive.ItemText asChild>
-                        <span className="min-w-0 truncate">{label}</span>
-                      </SelectPrimitive.ItemText>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span
-                            className="flex size-4 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground [&_svg]:pointer-events-auto"
-                            aria-label="Pricing"
-                            onPointerDown={(event) => event.stopPropagation()}
-                            onPointerUp={(event) => event.stopPropagation()}
-                            onClick={(event) => {
-                              event.preventDefault()
-                              event.stopPropagation()
-                            }}
-                          >
-                            <CurrencyDollar className="size-3.5" weight="duotone" />
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipContent side="top">
+                  <Tooltip key={model.id} delayDuration={800}>
+                    <TooltipTrigger asChild>
+                      <SelectPrimitive.Item
+                        value={model.id}
+                        className={cn(
+                          "relative flex w-full cursor-default items-center gap-1.5 rounded-sm py-1.5 pr-2 pl-2 text-xs outline-hidden select-none",
+                          "focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+                          "data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground",
+                          "[&_svg]:pointer-events-none [&_svg]:shrink-0"
+                        )}
+                      >
+                        {company ? (
+                          <CompanyLogo company={company} />
+                        ) : (
+                          <Cube className="size-4 text-muted-foreground" weight="duotone" />
+                        )}
+                        <span className="flex min-w-0 flex-1 items-center">
+                          <SelectPrimitive.ItemText asChild>
+                            <span className="min-w-0 truncate">{label}</span>
+                          </SelectPrimitive.ItemText>
+                        </span>
+                        <ReasoningEffortControl modelId={model.id} />
+                      </SelectPrimitive.Item>
+                    </TooltipTrigger>
+                    <TooltipContent side="right" sideOffset={8}>
+                      <div className="flex flex-col gap-0.5">
+                        <span>
                           <span className="font-semibold">Per 1m:</span>{" "}
-                          {formatPerMillion(model.inputCostPerMillion)}/
-                          {formatPerMillion(model.outputCostPerMillion)}
-                        </TooltipContent>
-                      </Tooltip>
-                    </span>
-                    <ReasoningEffortControl modelId={model.id} />
-                  </SelectPrimitive.Item>
+                          {formatPerMillion(model.inputCostPerMillion)} in /{" "}
+                          {formatPerMillion(model.outputCostPerMillion)} out
+                        </span>
+                        {contextK ? (
+                          <span className="text-muted-foreground">Context: {contextK}</span>
+                        ) : null}
+                      </div>
+                    </TooltipContent>
+                  </Tooltip>
                 )
               })}
             </SelectGroup>
