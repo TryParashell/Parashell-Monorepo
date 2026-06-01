@@ -120,6 +120,9 @@ class QtWebEngineWidget(QWidget):
         self.view.page().profile().setHttpUserAgent(
             user_agent or "PS-ELoader/1.2"
         )
+        self.view.page().settings().setAttribute(
+            QWebEngineSettings.WebAttribute.ShowScrollBars, False
+        )
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self.view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.channel = QWebChannel(self.view.page())
