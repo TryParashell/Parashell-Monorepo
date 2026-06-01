@@ -8,15 +8,16 @@ def fetch_openrouter_models():
         headers={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"}
     )
     r.raise_for_status()
+
     allowed_models = [
-        m["id"]
+        m
         for m in r.json()["data"]
         if "~" not in m["id"]
         and not m["id"].startswith("openrouter/")
     ]
 
     if not allowed_models:
-        raise RuntimeError("No OpenRouter models available for this key after guardrails")
+        raise RuntimeError("No concrete OpenRouter models left after stripping aliases and routers")
 
     model_list = []
     for model in allowed_models:
@@ -44,6 +45,7 @@ def fetch_openrouter_models():
                 "max_output_tokens": top_provider.get("max_completion_tokens")
             }
         })
+
     return model_list
 
 config = {
