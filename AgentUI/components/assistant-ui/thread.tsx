@@ -2,7 +2,6 @@
 
 import {
   ArrowDownIcon,
-  ArrowUpIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -35,6 +34,7 @@ import {
 } from "@/components/assistant-ui/attachment"
 import { ModelSelector } from "@/components/assistant-ui/model-selector"
 import { LegalNotice } from "@/components/assistant-ui/legal-notice"
+import { KeyReturnIcon } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import Image from "next/image"
 
@@ -123,7 +123,7 @@ function ComposerAction() {
             className="size-8 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
             aria-label="Send message"
           >
-            <ArrowUpIcon className="size-4" />
+            <KeyReturnIcon className="size-4" weight="bold" />
           </TooltipIconButton>
         </ComposerPrimitive.Send>
       </AuiIf>
