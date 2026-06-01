@@ -34,6 +34,7 @@ import {
   UserMessageAttachments,
 } from "@/components/assistant-ui/attachment"
 import { ModelSelector } from "@/components/assistant-ui/model-selector"
+import { LegalNotice } from "@/components/assistant-ui/legal-notice"
 import { cn } from "@/lib/utils"
 import Image from "next/image"
 
@@ -80,6 +81,7 @@ export function Thread() {
         <ThreadPrimitive.ViewportFooter className="sticky bottom-0 mx-auto mt-auto flex w-full max-w-[var(--thread-max-width)] flex-col gap-3 overflow-visible rounded-t-3xl bg-background pb-4">
           <ThreadScrollToBottom />
           <Composer />
+          <LegalNotice />
         </ThreadPrimitive.ViewportFooter>
       </ThreadPrimitive.Viewport>
     </ThreadPrimitive.Root>
