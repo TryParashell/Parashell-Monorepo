@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { Cube } from "@phosphor-icons/react/dist/csr/Cube"
+import { Brain } from "@phosphor-icons/react/dist/csr/Brain"
 import { CircleNotch } from "@phosphor-icons/react/dist/csr/CircleNotch"
 import { Warning } from "@phosphor-icons/react/dist/csr/Warning"
 
@@ -31,6 +32,18 @@ export function ModelSelector({ className }: { className?: string }) {
 
   const isLoading = status === "loading" || status === "idle"
   const isError = status === "error"
+  const selected = models.find((model) => model.id === selectedModel)
+
+  const getModelName = (model: {
+    id: string
+    friendlyName?: string
+    displayName?: string
+    name?: string
+  }) => model.friendlyName ?? model.displayName ?? model.name ?? model.id
+
+  const getSupportsReasoning = (model: {
+    supportsReasoning?: boolean
+  }) => model.supportsReasoning === true
 
   return (
     <Select
@@ -53,26 +66,38 @@ export function ModelSelector({ className }: { className?: string }) {
         ) : (
           <Cube className="size-3.5" weight="duotone" />
         )}
-        <SelectValue
-          placeholder={
-            isLoading
-              ? "Loading models…"
-              : isError
-                ? "Models unavailable"
-                : "Select a model"
-          }
-        />
+        {selected ? (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate">{getModelName(selected)}</span>
+            {getSupportsReasoning(selected) ? (
+              <Brain className="size-3.5 shrink-0" weight="duotone" />
+            ) : null}
+          </span>
+        ) : (
+          <SelectValue
+            placeholder={
+              isLoading
+                ? "Loading models…"
+                : isError
+                  ? "Models unavailable"
+                  : "Select a model"
+            }
+          />
+        )}
       </SelectTrigger>
       <SelectContent position="popper" align="start" className="max-h-72">
         <SelectGroup>
-          <SelectLabel>
-            {isError
-              ? (error ?? "Failed to load models")
-              : `${models.length} model${models.length === 1 ? "" : "s"} available`}
-          </SelectLabel>
+          {isError ? (
+            <SelectLabel>{error ?? "Failed to load models"}</SelectLabel>
+          ) : null}
           {models.map((model) => (
             <SelectItem key={model.id} value={model.id} className="text-xs">
-              <span className="truncate">{model.id}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate">{getModelName(model)}</span>
+                {getSupportsReasoning(model) ? (
+                  <Brain className="size-3.5 shrink-0 text-muted-foreground" weight="duotone" />
+                ) : null}
+              </span>
             </SelectItem>
           ))}
         </SelectGroup>

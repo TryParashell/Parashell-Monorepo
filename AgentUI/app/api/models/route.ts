@@ -11,6 +11,33 @@ type ModelsResponse = {
   data?: OpenAIModel[]
 }
 
+type LiteLLMModelInfo = {
+  friendly_name?: string
+  display_name?: string
+  name?: string
+  supports_reasoning?: boolean
+  context_length?: number
+  max_input_tokens?: number
+  max_output_tokens?: number
+}
+
+type LiteLLMModelInfoRow = {
+  model_name?: string
+  model_info?: LiteLLMModelInfo
+}
+
+type ModelInfoResponse = {
+  data?: LiteLLMModelInfoRow[]
+}
+
+function stripTrailingSlash(value: string) {
+  return value.replace(/\/+$/, "")
+}
+
+function getProxyRoot(baseURL: string) {
+  return stripTrailingSlash(baseURL).replace(/\/v1$/, "")
+}
+
 export async function GET() {
   const apiKey = process.env.OPENAI_API_KEY
   const baseURL = process.env.OPENAI_BASE_URL
@@ -22,11 +49,20 @@ export async function GET() {
     )
   }
 
-  const endpoint = `${baseURL.replace(/\/+$/, "")}/models`
+  if (!baseURL) {
+    return Response.json(
+      { error: "OPENAI_BASE_URL is not set." },
+      { status: 500 }
+    )
+  }
 
-  let upstream: Response
+  const cleanBaseURL = stripTrailingSlash(baseURL)
+  const modelsEndpoint = `${cleanBaseURL}/models`
+  const modelInfoEndpoint = `${getProxyRoot(baseURL)}/model/info`
+
+  let modelsUpstream: Response
   try {
-    upstream = await fetch(endpoint, {
+    modelsUpstream = await fetch(modelsEndpoint, {
       headers: {
         authorization: `Bearer ${apiKey}`,
         "content-type": "application/json",
@@ -36,7 +72,7 @@ export async function GET() {
   } catch (err) {
     return Response.json(
       {
-        error: `Failed to reach models endpoint at ${endpoint}: ${
+        error: `Failed to reach models endpoint at ${modelsEndpoint}: ${
           err instanceof Error ? err.message : String(err)
         }`,
       },
@@ -44,26 +80,66 @@ export async function GET() {
     )
   }
 
-  if (!upstream.ok) {
-    const detail = await upstream.text().catch(() => "")
+  if (!modelsUpstream.ok) {
+    const detail = await modelsUpstream.text().catch(() => "")
     return Response.json(
       {
-        error: `Models endpoint returned ${upstream.status} ${upstream.statusText}.`,
+        error: `Models endpoint returned ${modelsUpstream.status} ${modelsUpstream.statusText}.`,
         detail: detail.slice(0, 500),
       },
       { status: 502 }
     )
   }
 
-  const payload = (await upstream.json()) as ModelsResponse
+  let infoByModel = new Map<string, LiteLLMModelInfo>()
+
+  try {
+    const infoUpstream = await fetch(modelInfoEndpoint, {
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        "content-type": "application/json",
+      },
+      cache: "no-store",
+    })
+
+    if (infoUpstream.ok) {
+      const infoPayload = (await infoUpstream.json()) as ModelInfoResponse
+
+      infoByModel = new Map(
+        (infoPayload.data ?? [])
+          .filter((row) => typeof row.model_name === "string")
+          .map((row) => [row.model_name!, row.model_info ?? {}])
+      )
+    }
+  } catch {
+    infoByModel = new Map()
+  }
+
+  const payload = (await modelsUpstream.json()) as ModelsResponse
+
   const models = (payload.data ?? [])
-    .map((m) => ({
-      id: m.id,
-      ownedBy: m.owned_by,
-      created: m.created,
-    }))
+    .map((m) => {
+      const info = infoByModel.get(m.id) ?? {}
+      const friendlyName =
+        info.friendly_name ??
+        info.display_name ??
+        info.name ??
+        m.id
+
+      return {
+        id: m.id,
+        ownedBy: m.owned_by,
+        created: m.created,
+        friendlyName,
+        displayName: info.display_name,
+        name: info.name,
+        supportsReasoning: info.supports_reasoning === true,
+        contextLength: info.context_length ?? info.max_input_tokens,
+        maxOutputTokens: info.max_output_tokens,
+      }
+    })
     .filter((m) => typeof m.id === "string" && m.id.length > 0)
-    .sort((a, b) => a.id.localeCompare(b.id))
+    .sort((a, b) => a.friendlyName.localeCompare(b.friendlyName))
 
   const defaultModel = process.env.OPENAI_CHAT_MODEL ?? models[0]?.id ?? null
 

@@ -4,6 +4,12 @@ export type ModelInfo = {
   id: string
   ownedBy?: string
   created?: number
+  friendlyName?: string
+  displayName?: string
+  name?: string
+  supportsReasoning?: boolean
+  contextLength?: number
+  maxOutputTokens?: number
 }
 
 type ModelsApiResponse = {
@@ -44,6 +50,24 @@ function persistModel(id: string) {
   }
 }
 
+function normalizeModel(model: ModelInfo): ModelInfo {
+  return {
+    id: model.id,
+    ownedBy: model.ownedBy,
+    created: model.created,
+    friendlyName:
+      model.friendlyName ??
+      model.displayName ??
+      model.name ??
+      model.id,
+    displayName: model.displayName,
+    name: model.name,
+    supportsReasoning: model.supportsReasoning === true,
+    contextLength: model.contextLength,
+    maxOutputTokens: model.maxOutputTokens,
+  }
+}
+
 export const useModelStore = create<ModelStore>((set, get) => ({
   models: [],
   selectedModel: readStoredModel(),
@@ -71,14 +95,20 @@ export const useModelStore = create<ModelStore>((set, get) => ({
         return
       }
 
-      const models = body.models ?? []
+      const models = (body.models ?? [])
+        .filter((m) => typeof m.id === "string" && m.id.length > 0)
+        .map(normalizeModel)
+
       const stored = get().selectedModel
       const hasStored = !!stored && models.some((m) => m.id === stored)
+      const hasDefault =
+        !!body.defaultModel && models.some((m) => m.id === body.defaultModel)
+
       const nextSelected = hasStored
         ? stored
-        : (body.defaultModel && models.some((m) => m.id === body.defaultModel)
-            ? body.defaultModel
-            : (models[0]?.id ?? null))
+        : hasDefault
+          ? body.defaultModel!
+          : (models[0]?.id ?? null)
 
       if (nextSelected && nextSelected !== stored) {
         persistModel(nextSelected)
