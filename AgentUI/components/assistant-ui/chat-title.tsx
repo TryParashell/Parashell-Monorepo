@@ -106,7 +106,7 @@ export function ChatTitle({ className }: { className?: string }) {
             type="button"
             aria-label="Chat options"
             className={cn(
-              "group/title-icon relative flex size-7 shrink-0 items-center justify-center rounded-md border border-border text-foreground outline-none transition-colors duration-200",
+              "group/title-icon relative flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border text-foreground outline-none transition-colors duration-200",
               "hover:border-white hover:bg-white hover:text-black",
               "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
               "data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black"
