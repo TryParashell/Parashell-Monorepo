@@ -6,6 +6,7 @@ import {
   AssistantChatTransport,
   useChatRuntime,
 } from "@assistant-ui/react-ai-sdk"
+import { lastAssistantMessageIsCompleteWithToolCalls } from "ai"
 
 import { FileUploadAttachmentAdapter } from "@/lib/attachment-adapter"
 import { useModelStore } from "@/lib/model-store"
@@ -75,6 +76,7 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
 
   const runtime = useChatRuntime({
     transport,
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
     adapters: {
       attachments: new FileUploadAttachmentAdapter(),
     },
