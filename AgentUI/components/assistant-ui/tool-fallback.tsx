@@ -1,6 +1,7 @@
 "use client"
 
 import { memo, useCallback, useRef, useState } from "react"
+import Image from "next/image"
 import {
   AlertCircleIcon,
   CheckIcon,
@@ -205,6 +206,105 @@ function ToolFallbackArgs({
   )
 }
 
+type McpResultPart =
+  | { kind: "text"; text: string }
+  | { kind: "image"; dataUrl: string }
+  | { kind: "json"; value: unknown }
+
+function toDataUrl(data: string, mimeType: string | undefined): string {
+  const safeMime = mimeType && mimeType.length > 0 ? mimeType : "image/png"
+  if (data.startsWith("data:")) return data
+  return `data:${safeMime};base64,${data}`
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null
+}
+
+function extractMcpParts(result: unknown): McpResultPart[] | null {
+  if (!isRecord(result)) return null
+  const content = result.content
+  if (!Array.isArray(content)) return null
+
+  const parts: McpResultPart[] = []
+
+  for (const item of content) {
+    if (!isRecord(item)) {
+      parts.push({ kind: "json", value: item })
+      continue
+    }
+
+    if (item.type === "text" && typeof item.text === "string") {
+      parts.push({ kind: "text", text: item.text })
+      continue
+    }
+
+    if (
+      item.type === "image" &&
+      typeof item.data === "string" &&
+      item.data.length > 0
+    ) {
+      const mimeType =
+        typeof item.mimeType === "string" ? item.mimeType : undefined
+      parts.push({ kind: "image", dataUrl: toDataUrl(item.data, mimeType) })
+      continue
+    }
+
+    if (item.type === "resource" && isRecord(item.resource)) {
+      const resource = item.resource
+      if (typeof resource.text === "string") {
+        parts.push({ kind: "text", text: resource.text })
+        continue
+      }
+      if (
+        typeof resource.blob === "string" &&
+        typeof resource.mimeType === "string" &&
+        resource.mimeType.startsWith("image/")
+      ) {
+        parts.push({
+          kind: "image",
+          dataUrl: toDataUrl(resource.blob, resource.mimeType),
+        })
+        continue
+      }
+    }
+
+    parts.push({ kind: "json", value: item })
+  }
+
+  if (parts.length === 0) return null
+  return parts
+}
+
+function McpResultPartView({ part }: { part: McpResultPart }) {
+  if (part.kind === "image") {
+    return (
+      <Image
+        src={part.dataUrl}
+        alt="Tool result image"
+        width={512}
+        height={512}
+        unoptimized
+        className="aui-tool-fallback-result-image h-auto w-full max-w-sm rounded-md border"
+      />
+    )
+  }
+
+  if (part.kind === "text") {
+    return (
+      <pre className="aui-tool-fallback-result-content whitespace-pre-wrap">
+        {part.text}
+      </pre>
+    )
+  }
+
+  return (
+    <pre className="aui-tool-fallback-result-content whitespace-pre-wrap">
+      {JSON.stringify(part.value, null, 2)}
+    </pre>
+  )
+}
+
 function ToolFallbackResult({
   result,
   className,
@@ -213,6 +313,8 @@ function ToolFallbackResult({
   result?: unknown
 }) {
   if (result === undefined) return null
+
+  const mcpParts = extractMcpParts(result)
 
   return (
     <div
@@ -224,9 +326,19 @@ function ToolFallbackResult({
       {...props}
     >
       <p className="aui-tool-fallback-result-header font-semibold">Result:</p>
-      <pre className="aui-tool-fallback-result-content whitespace-pre-wrap">
-        {typeof result === "string" ? result : JSON.stringify(result, null, 2)}
-      </pre>
+      {mcpParts ? (
+        <div className="aui-tool-fallback-result-parts flex flex-col gap-2">
+          {mcpParts.map((part, index) => (
+            <McpResultPartView key={index} part={part} />
+          ))}
+        </div>
+      ) : (
+        <pre className="aui-tool-fallback-result-content whitespace-pre-wrap">
+          {typeof result === "string"
+            ? result
+            : JSON.stringify(result, null, 2)}
+        </pre>
+      )}
     </div>
   )
 }
