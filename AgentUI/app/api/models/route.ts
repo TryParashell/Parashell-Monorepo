@@ -19,6 +19,8 @@ type LiteLLMModelInfo = {
   context_length?: number
   max_input_tokens?: number
   max_output_tokens?: number
+  input_cost_per_token?: number | null
+  output_cost_per_token?: number | null
 }
 
 type LiteLLMModelInfoRow = {
@@ -136,6 +138,14 @@ export async function GET() {
         supportsReasoning: info.supports_reasoning === true,
         contextLength: info.context_length ?? info.max_input_tokens,
         maxOutputTokens: info.max_output_tokens,
+        inputCostPerMillion:
+          typeof info.input_cost_per_token === "number"
+            ? info.input_cost_per_token * 1_000_000
+            : null,
+        outputCostPerMillion:
+          typeof info.output_cost_per_token === "number"
+            ? info.output_cost_per_token * 1_000_000
+            : null,
       }
     })
     .filter((m) => typeof m.id === "string" && m.id.length > 0)

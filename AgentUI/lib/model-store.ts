@@ -10,6 +10,8 @@ export type ModelInfo = {
   supportsReasoning?: boolean
   contextLength?: number
   maxOutputTokens?: number
+  inputCostPerMillion?: number | null
+  outputCostPerMillion?: number | null
 }
 
 type ModelsApiResponse = {
@@ -65,6 +67,8 @@ function normalizeModel(model: ModelInfo): ModelInfo {
     supportsReasoning: model.supportsReasoning === true,
     contextLength: model.contextLength,
     maxOutputTokens: model.maxOutputTokens,
+    inputCostPerMillion: model.inputCostPerMillion ?? null,
+    outputCostPerMillion: model.outputCostPerMillion ?? null,
   }
 }
 
