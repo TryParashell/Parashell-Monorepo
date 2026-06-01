@@ -1,17 +1,16 @@
-"use client"
+import { headers } from "next/headers"
 
-import { TooltipProvider } from "@/components/ui/tooltip"
-import { RuntimeProvider } from "@/components/assistant-ui/runtime-provider"
-import { Thread } from "@/components/assistant-ui/thread"
+import { HomeClient } from "@/app/home-client"
+import { ClientRejected } from "@/components/client-rejected"
+import { isAcceptedUserAgent } from "@/lib/client-gate"
 
-export default function Home() {
-  return (
-    <RuntimeProvider>
-      <TooltipProvider delayDuration={0}>
-        <div className="h-svh overflow-hidden bg-background">
-          <Thread />
-        </div>
-      </TooltipProvider>
-    </RuntimeProvider>
-  )
+export default async function Home() {
+  const headerList = await headers()
+  const userAgent = headerList.get("user-agent")
+
+  if (!isAcceptedUserAgent(userAgent)) {
+    return <ClientRejected />
+  }
+
+  return <HomeClient />
 }

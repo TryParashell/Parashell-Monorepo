@@ -9,6 +9,7 @@ import {
 
 import { FileUploadAttachmentAdapter } from "@/lib/attachment-adapter"
 import { useModelStore } from "@/lib/model-store"
+import { useMcp } from "@/lib/mcp/use-mcp"
 
 export function RuntimeProvider({ children }: { children: React.ReactNode }) {
   const selectedModelRef = React.useRef<string | null>(
@@ -78,6 +79,8 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
       attachments: new FileUploadAttachmentAdapter(),
     },
   })
+
+  useMcp(runtime)
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
