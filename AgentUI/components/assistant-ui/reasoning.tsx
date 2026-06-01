@@ -86,8 +86,7 @@ function ReasoningTrigger({
     <CollapsibleTrigger
       data-slot="reasoning-trigger"
       className={cn(
-        "aui-reasoning-trigger flex items-center gap-1.5 py-0.5 transition-opacity hover:opacity-100",
-        active ? "opacity-100" : "opacity-50",
+        "aui-reasoning-trigger flex items-center gap-1.5 py-0.5 opacity-50 transition-opacity hover:opacity-70",
         className
       )}
       {...props}
@@ -99,7 +98,7 @@ function ReasoningTrigger({
         width={14}
         height={14}
         data-slot="reasoning-trigger-icon"
-        className="aui-reasoning-trigger-icon size-3.5 shrink-0 opacity-60"
+        className="aui-reasoning-trigger-icon size-3.5 shrink-0"
       />
       {active ? (
         <span
