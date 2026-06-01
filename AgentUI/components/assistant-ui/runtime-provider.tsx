@@ -21,10 +21,10 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
 
   const computeReasoning = React.useCallback((modelId: string | null) => {
     if (!modelId) return false
-    const model = useModelStore
-      .getState()
-      .models.find((m) => m.id === modelId)
-    return model?.supportsReasoning === true
+    const state = useModelStore.getState()
+    const model = state.models.find((m) => m.id === modelId)
+    if (model?.supportsReasoning !== true) return false
+    return state.getReasoningEffort(modelId) !== "off"
   }, [])
 
   React.useEffect(() => {
