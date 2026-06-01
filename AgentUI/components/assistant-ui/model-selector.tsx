@@ -138,7 +138,7 @@ function ReasoningEffortControl({ modelId }: { modelId: string }) {
             aria-hidden
             width={14}
             height={14}
-            className="size-3.5 opacity-75"
+            className="size-3.5 opacity-65"
           />
         </span>
       </PopoverTrigger>
