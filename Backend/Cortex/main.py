@@ -29,6 +29,8 @@ class Settings:
         self.openrouter_base_url = os.environ.get(
             "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"
         ).rstrip("/")
+        self.openrouter_site_url = os.environ.get("OR_SITE_URL", "").strip()
+        self.openrouter_app_name = os.environ.get("OR_APP_NAME", "").strip()
         self.request_timeout_seconds = float(
             os.environ.get("OPENROUTER_TIMEOUT_SECONDS", "60")
         )
@@ -59,6 +61,10 @@ async def _run_inference(http_client: httpx.AsyncClient, settings: Settings, mes
         "Authorization": "Bearer " + settings.openrouter_api_key,
         "Content-Type": "application/json",
     }
+    if settings.openrouter_site_url:
+        headers["HTTP-Referer"] = settings.openrouter_site_url
+    if settings.openrouter_app_name:
+        headers["X-Title"] = settings.openrouter_app_name
     try:
         response = await http_client.post(
             settings.openrouter_base_url + "/chat/completions",
