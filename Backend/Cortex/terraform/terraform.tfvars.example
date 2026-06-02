@@ -1,0 +1,15 @@
+project_id          = "parashell-prod"
+region              = "us-central1"
+service_name        = "cortex"
+image               = "us-central1-docker.pkg.dev/parashell-prod/cortex/cortex:latest"
+langfuse_host       = "https://cloud.langfuse.com"
+cortex_preset       = "cortex"
+cortex_prompt_name  = "Cortex"
+cortex_prompt_label = "production"
+min_instances       = 0
+max_instances       = 10
+
+allow_unauthenticated = false
+invoker_members = [
+  "serviceAccount:caller@parashell-prod.iam.gserviceaccount.com",
+]
