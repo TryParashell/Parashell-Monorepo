@@ -35,8 +35,9 @@ import { ModelSelector } from "@/components/assistant-ui/model-selector"
 import { SettingsCommand } from "@/components/assistant-ui/settings-command"
 import { LegalNotice } from "@/components/assistant-ui/legal-notice"
 import { ChatTitle } from "@/components/assistant-ui/chat-title"
+import { ChatsCommand } from "@/components/assistant-ui/chats-command"
 import { SET_CHAT_NAME_TOOL } from "@/lib/chat-title-tool"
-import { useChatTitleStore } from "@/lib/chat-title-store"
+import { useChatSessionStore } from "@/lib/chat-session-store"
 import { KeyReturnIcon } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import Image from "next/image"
@@ -44,21 +45,24 @@ import Image from "next/image"
 const HiddenTool = () => null
 
 function ThreadTopBar() {
-  const hasTitle = useChatTitleStore((s) => s.name !== null && s.icon !== null)
+  const hasTitle = useChatSessionStore((s) => s.activeId !== null)
 
   if (!hasTitle) return null
 
   return (
     <div className="animate-in slide-in-from-top-4 fade-in pointer-events-none absolute inset-x-2 top-2 z-30 duration-300 ease-out">
-      <div className="@container pointer-events-auto flex h-11 items-center rounded-2xl bg-background/55 px-3 shadow-lg backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/40">
+      <div className="@container pointer-events-auto flex h-11 items-center gap-2 rounded-2xl bg-background/55 px-3 shadow-lg backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/40">
         <ChatTitle />
+        <div className="ml-auto flex shrink-0 items-center">
+          <ChatsCommand />
+        </div>
       </div>
     </div>
   )
 }
 
 export function Thread() {
-  const hasTitle = useChatTitleStore((s) => s.name !== null && s.icon !== null)
+  const hasTitle = useChatSessionStore((s) => s.activeId !== null)
 
   return (
     <ThreadPrimitive.Root

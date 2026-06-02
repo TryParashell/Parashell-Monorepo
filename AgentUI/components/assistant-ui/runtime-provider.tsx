@@ -12,6 +12,7 @@ import { FileUploadAttachmentAdapter } from "@/lib/attachment-adapter"
 import { useModelStore } from "@/lib/model-store"
 import { useMcp } from "@/lib/mcp/use-mcp"
 import { useChatTitleTool } from "@/lib/chat-title-tool"
+import { useChatSessionSaver } from "@/lib/chat-session-sync"
 
 export function RuntimeProvider({ children }: { children: React.ReactNode }) {
   const selectedModelRef = React.useRef<string | null>(
@@ -85,6 +86,7 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
 
   useMcp(runtime)
   useChatTitleTool(runtime)
+  useChatSessionSaver(runtime)
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>

@@ -3,7 +3,7 @@
 import * as React from "react"
 import type { AssistantRuntime, Tool } from "@assistant-ui/react"
 
-import { useChatTitleStore } from "./chat-title-store"
+import { useChatSessionStore } from "./chat-session-store"
 import { resolvePhosphorIcon } from "./phosphor-icon"
 
 export const SET_CHAT_NAME_TOOL = "set_chat_name"
@@ -53,9 +53,9 @@ function createSetChatNameTool(): Tool {
       "Set the title and icon for the current chat. Call this exactly once, immediately after the user's first message, to summarize the conversation. The name MUST be 2-5 words. The icon MUST be a valid Phosphor icon name. This can only be set one time per chat.",
     parameters,
     execute: async (rawArgs: SetChatNameArgs): Promise<SetChatNameResult> => {
-      const store = useChatTitleStore.getState()
+      const store = useChatSessionStore.getState()
 
-      if (store.name !== null) {
+      if (store.activeId !== null) {
         return {
           success: false,
           error:
@@ -88,7 +88,7 @@ function createSetChatNameTool(): Tool {
         }
       }
 
-      store.setTitle({ name, icon })
+      store.createSession({ name, icon })
 
       return { success: true, name, icon }
     },

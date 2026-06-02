@@ -13,7 +13,11 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { useChatTitleStore } from "@/lib/chat-title-store"
+import { useChatSessionStore } from "@/lib/chat-session-store"
+import {
+  archiveChatSession,
+  deleteChatSession,
+} from "@/lib/chat-session-sync"
 import { resolvePhosphorIcon } from "@/lib/phosphor-icon"
 import { cn } from "@/lib/utils"
 
@@ -23,12 +27,16 @@ const MAX_VISIBLE_CHARS = 17
 export function ChatTitle({ className }: { className?: string }) {
   const runtime = useAssistantRuntime()
 
-  const name = useChatTitleStore((s) => s.name)
-  const icon = useChatTitleStore((s) => s.icon)
-  const starred = useChatTitleStore((s) => s.starred)
-  const setName = useChatTitleStore((s) => s.setName)
-  const toggleStarred = useChatTitleStore((s) => s.toggleStarred)
-  const reset = useChatTitleStore((s) => s.reset)
+  const activeId = useChatSessionStore((s) => s.activeId)
+  const session = useChatSessionStore((s) =>
+    s.activeId ? (s.sessions[s.activeId] ?? null) : null
+  )
+  const renameSession = useChatSessionStore((s) => s.renameSession)
+  const toggleStarred = useChatSessionStore((s) => s.toggleStarred)
+
+  const name = session?.name ?? null
+  const icon = session?.icon ?? null
+  const starred = session?.starred ?? false
 
   const [draft, setDraft] = React.useState(name ?? "")
   const [focused, setFocused] = React.useState(false)
@@ -45,7 +53,7 @@ export function ChatTitle({ className }: { className?: string }) {
     [icon]
   )
 
-  if (!name || !Icon) return null
+  if (!activeId || !name || !Icon) return null
 
   const commit = () => {
     setFocused(false)
@@ -55,7 +63,7 @@ export function ChatTitle({ className }: { className?: string }) {
       return
     }
     if (next !== name) {
-      setName(next)
+      renameSession(activeId, next)
     } else {
       setDraft(name)
     }
@@ -88,11 +96,6 @@ export function ChatTitle({ className }: { className?: string }) {
       event.preventDefault()
       el.scrollLeft += delta
     }
-  }
-
-  const clearChat = () => {
-    runtime.thread.reset()
-    reset()
   }
 
   return (
@@ -134,19 +137,24 @@ export function ChatTitle({ className }: { className?: string }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-44" align="start">
           <DropdownMenuGroup>
-            <DropdownMenuItem onSelect={() => toggleStarred()}>
+            <DropdownMenuItem onSelect={() => toggleStarred(activeId)}>
               <StarIcon weight={starred ? "fill" : "regular"} />
               {starred ? "Unstar" : "Star"}
             </DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuItem variant="destructive" onSelect={clearChat}>
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => deleteChatSession(runtime, activeId)}
+            >
               <TrashIcon />
               Delete Chat
               <DropdownMenuShortcut>⌫</DropdownMenuShortcut>
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={clearChat}>
+            <DropdownMenuItem
+              onSelect={() => archiveChatSession(runtime, activeId)}
+            >
               <ArchiveIcon />
               Archive Chat
               <DropdownMenuShortcut>A</DropdownMenuShortcut>
