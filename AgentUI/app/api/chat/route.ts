@@ -10,6 +10,7 @@ import type { UIMessage } from "ai"
 import { frontendTools } from "@assistant-ui/react-ai-sdk"
 
 import { createReasoningFetch, type ReasoningEffort } from "@/lib/openrouter-reasoning"
+import { applyImageContextWindow, isOpenAiModel } from "@/lib/image-context"
 
 export const runtime = "edge"
 export const maxDuration = 30
@@ -81,10 +82,15 @@ export async function POST(req: Request) {
       })
     : baseModel
 
+  const modelMessages = applyImageContextWindow(
+    await convertToModelMessages(messages),
+    { openAiDetail: isOpenAiModel(model ?? MODEL) }
+  )
+
   const result = streamText({
     model: languageModel,
     system: composeSystem(system),
-    messages: await convertToModelMessages(messages),
+    messages: modelMessages,
     tools: {
       ...frontendTools(tools ?? {}),
     },
