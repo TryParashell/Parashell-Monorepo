@@ -1,0 +1,148 @@
+import os
+from contextlib import asynccontextmanager
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from langfuse import get_client
+from pydantic import BaseModel, Field
+
+from core import CodePayloadError, decode_code, generate_agent_token, verdict_response
+
+
+def _require_env(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise RuntimeError("missing required environment variable: " + name)
+    return value
+
+
+class Settings:
+    def __init__(self) -> None:
+        self.openrouter_api_key = _require_env("OPENROUTER_API_KEY")
+        self.cortex_preset = _require_env("CORTEX_PRESET")
+        _require_env("LANGFUSE_PUBLIC_KEY")
+        _require_env("LANGFUSE_SECRET_KEY")
+        _require_env("LANGFUSE_HOST")
+        self.prompt_name = os.environ.get("CORTEX_PROMPT_NAME", "Cortex")
+        self.prompt_label = os.environ.get("CORTEX_PROMPT_LABEL", "production")
+        self.openrouter_base_url = os.environ.get(
+            "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"
+        ).rstrip("/")
+        self.request_timeout_seconds = float(
+            os.environ.get("OPENROUTER_TIMEOUT_SECONDS", "60")
+        )
+
+
+class ScanRequest(BaseModel):
+    c: str = Field(min_length=1)
+
+
+def _compile_messages(langfuse_client, settings: Settings, agent_token: str, code: str):
+    try:
+        prompt = langfuse_client.get_prompt(settings.prompt_name, label=settings.prompt_label)
+        compiled = prompt.compile(agent_token=agent_token, code=code)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="failed to load prompt") from exc
+    if isinstance(compiled, str):
+        messages = [{"role": "user", "content": compiled}]
+    elif isinstance(compiled, list) and compiled:
+        messages = compiled
+    else:
+        raise HTTPException(status_code=502, detail="prompt produced no messages")
+    return prompt, messages
+
+
+async def _run_inference(http_client: httpx.AsyncClient, settings: Settings, messages):
+    body = {"model": "@preset/" + settings.cortex_preset, "messages": messages}
+    headers = {
+        "Authorization": "Bearer " + settings.openrouter_api_key,
+        "Content-Type": "application/json",
+    }
+    try:
+        response = await http_client.post(
+            settings.openrouter_base_url + "/chat/completions",
+            json=body,
+            headers=headers,
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="inference request failed") from exc
+    if response.status_code >= 400:
+        raise HTTPException(status_code=502, detail="inference provider returned an error")
+    try:
+        data = response.json()
+        content = data["choices"][0]["message"]["content"]
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise HTTPException(status_code=502, detail="malformed inference response") from exc
+    if not isinstance(content, str) or not content.strip():
+        raise HTTPException(status_code=502, detail="empty inference response")
+    return content, data
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = Settings()
+    app.state.settings = settings
+    app.state.http_client = httpx.AsyncClient(timeout=settings.request_timeout_seconds)
+    app.state.langfuse = get_client()
+    try:
+        yield
+    finally:
+        await app.state.http_client.aclose()
+        app.state.langfuse.shutdown()
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True}
+
+
+def _extract_usage(data: dict) -> dict | None:
+    usage = data.get("usage") if isinstance(data, dict) else None
+    if not isinstance(usage, dict):
+        return None
+    return {
+        "input": usage.get("prompt_tokens"),
+        "output": usage.get("completion_tokens"),
+        "total": usage.get("total_tokens"),
+    }
+
+
+@app.post("/")
+async def scan(payload: ScanRequest, request: Request):
+    settings: Settings = request.app.state.settings
+    langfuse = request.app.state.langfuse
+    try:
+        code = decode_code(payload.c)
+    except CodePayloadError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    agent_token = generate_agent_token()
+
+    with langfuse.start_as_current_span(name="cortex-scan") as span:
+        span.update_trace(
+            input={"agent_token": agent_token, "code": code},
+            metadata={"agent_token": agent_token},
+            tags=["cortex"],
+        )
+        prompt, messages = await run_in_threadpool(
+            _compile_messages, langfuse, settings, agent_token, code
+        )
+        model = "@preset/" + settings.cortex_preset
+        with langfuse.start_as_current_generation(
+            name="cortex-inference",
+            model=model,
+            input=messages,
+            prompt=prompt,
+        ) as generation:
+            content, data = await _run_inference(
+                request.app.state.http_client, settings, messages
+            )
+            generation.update(output=content, usage_details=_extract_usage(data))
+
+        result = verdict_response(content)
+        span.update_trace(output=result)
+
+    return result
