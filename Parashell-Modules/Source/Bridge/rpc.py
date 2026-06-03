@@ -3241,7 +3241,6 @@ class FreeCADRPC:
                 FreeCAD.Console.PrintMessage("Python code executed successfully.\n")
                 return True
             except Exception as e:
-                FreeCAD.Console.PrintError(f"Error executing Python code: {e}\n")
                 return f"Error executing Python code: {e}\n"
 
         rpc_request_queue.put(task)

@@ -1200,7 +1200,6 @@ def execute_code(ctx: Context, code: str) -> list[TextContent | ImageContent]:
             response, screenshot, state.only_text_feedback
         )
     except Exception as e:
-        logger.error(f"Failed to execute code: {str(e)}")
         return text_response(f"Failed to execute code: {str(e)}")
 
 
