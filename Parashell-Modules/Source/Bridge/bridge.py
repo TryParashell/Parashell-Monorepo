@@ -572,8 +572,12 @@ class ParashellConnection:
     def execute_code(self, code: str) -> dict[str, Any]:
         return self.server.execute_code(code)
 
-    def request_code_approval(self, code: str, tag: str = "") -> dict[str, Any]:
-        return self.server.request_code_approval(code, tag)
+    def request_code_approval(
+        self, code: str, tag: str = "", reason: str = "", expected_action: str = ""
+    ) -> dict[str, Any]:
+        return self.server.request_code_approval(
+            code, tag, reason, expected_action
+        )
 
     def autosave(
         self, doc_name: str | None = None, fallback_dir: str | None = None
@@ -1141,6 +1145,20 @@ def delete_object(
         return text_response(f"Failed to delete object: {str(e)}")
 
 
+def _validate_word_count(
+    text: str, field_name: str, min_words: int, max_words: int
+) -> str | None:
+    if not isinstance(text, str) or not text.strip():
+        return f"The '{field_name}' field is required and cannot be empty."
+    count = len(text.split())
+    if count < min_words or count > max_words:
+        return (
+            f"The '{field_name}' field must be between {min_words} and "
+            f"{max_words} words, but got {count}. Rewrite it and try again."
+        )
+    return None
+
+
 def _run_approved_code(code: str, tag: str) -> list[TextContent | ImageContent]:
     try:
         parashell = get_parashell_connection()
@@ -1169,7 +1187,9 @@ def _run_approved_code(code: str, tag: str) -> list[TextContent | ImageContent]:
 
 
 @mcp.tool()
-def execute_code(ctx: Context, code: str) -> list[TextContent | ImageContent]:
+def execute_code(
+    ctx: Context, code: str, reason: str, expected_action: str
+) -> list[TextContent | ImageContent]:
     """Execute arbitrary Python code in Parashell.
 
     Parashell is a fork of FreeCAD with an identical Python API. Import the API
@@ -1179,7 +1199,20 @@ def execute_code(ctx: Context, code: str) -> list[TextContent | ImageContent]:
 
     Args:
         code: The Python code to execute inside Parashell's interpreter.
+        reason: A non-technical, straight-to-the-point explanation of why you
+            are running this code. Must be between 10 and 25 words.
+        expected_action: A non-technical, straight-to-the-point description of
+            the expected output and logic. Must be between 5 and 15 words.
     """
+    reason_error = _validate_word_count(reason, "reason", 10, 25)
+    if reason_error:
+        return text_response(reason_error)
+    expected_error = _validate_word_count(
+        expected_action, "expected_action", 5, 15
+    )
+    if expected_error:
+        return text_response(expected_error)
+
     encoded = base64.b64encode(code.encode("utf-8")).decode("ascii")
     payload = json.dumps({"c": encoded}).encode("utf-8")
     cortex_req = urllib.request.Request(
@@ -1201,7 +1234,9 @@ def execute_code(ctx: Context, code: str) -> list[TextContent | ImageContent]:
     if not verdict.get("s"):
         tag = verdict.get("t") or ""
         try:
-            decision = get_parashell_connection().request_code_approval(code, tag)
+            decision = get_parashell_connection().request_code_approval(
+                code, tag, reason, expected_action
+            )
         except Exception as e:
             logger.error(f"Approval request failed: {e}")
             return text_response("Cortex flagged this code as potentially unsafe")

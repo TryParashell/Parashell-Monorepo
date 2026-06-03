@@ -99,7 +99,9 @@ def _resolve_qtwidgets():
 _approval_state = {"auto_approve_session": False}
 
 
-def _show_code_approval_dialog(code: str, tag: str = "") -> str:
+def _show_code_approval_dialog(
+    code: str, tag: str = "", reason: str = "", expected_action: str = ""
+) -> str:
     QtCore = _resolve_qtcore()
     QtGui = _resolve_qtgui()
     QtWidgets = _resolve_qtwidgets()
@@ -135,6 +137,33 @@ def _show_code_approval_dialog(code: str, tag: str = "") -> str:
             "QLabel { color: #e0a030; font-weight: bold; }"
         )
         layout.addWidget(tag_label)
+
+    if reason or expected_action:
+        info_box = QtWidgets.QFrame()
+        info_box.setStyleSheet(
+            "QFrame { background-color: #252525; border: 1px solid #3c3c3c;"
+            " border-radius: 4px; }"
+        )
+        info_layout = QtWidgets.QVBoxLayout(info_box)
+        info_layout.setContentsMargins(10, 8, 10, 8)
+        info_layout.setSpacing(6)
+        if reason:
+            reason_label = QtWidgets.QLabel(f"Why: {reason}")
+            reason_label.setWordWrap(True)
+            reason_label.setTextInteractionFlags(
+                QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+            reason_label.setStyleSheet("QLabel { color: #e6e6e6; }")
+            info_layout.addWidget(reason_label)
+        if expected_action:
+            expected_label = QtWidgets.QLabel(f"Expected: {expected_action}")
+            expected_label.setWordWrap(True)
+            expected_label.setTextInteractionFlags(
+                QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+            expected_label.setStyleSheet("QLabel { color: #e6e6e6; }")
+            info_layout.addWidget(expected_label)
+        layout.addWidget(info_box)
 
     code_box = QtWidgets.QPlainTextEdit()
     code_box.setPlainText(code)
@@ -3218,13 +3247,17 @@ class FreeCADRPC:
             return {"success": True, "object_name": obj_name}
         return {"success": False, "error": res}
 
-    def request_code_approval(self, code: str, tag: str = "") -> dict[str, Any]:
+    def request_code_approval(
+        self, code: str, tag: str = "", reason: str = "", expected_action: str = ""
+    ) -> dict[str, Any]:
         if _approval_state["auto_approve_session"]:
             return {"approved": True, "auto": True}
 
         def task():
             try:
-                decision = _show_code_approval_dialog(code, tag)
+                decision = _show_code_approval_dialog(
+                    code, tag, reason, expected_action
+                )
                 return {"decision": decision}
             except Exception as e:
                 return f"Approval dialog error: {e}"
