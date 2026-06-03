@@ -209,6 +209,10 @@ def _show_code_approval_dialog(
     auto_button.clicked.connect(lambda: choose("auto"))
 
     dialog.adjustSize()
+    dialog.setFixedSize(dialog.size())
+    dialog.setSizeGripEnabled(False)
+    dialog.setWindowFlag(QtCore.Qt.WindowType.MSWindowsFixedSizeDialogHint, True)
+    dialog.setWindowFlag(QtCore.Qt.WindowType.WindowMaximizeButtonHint, False)
     anchor = main_window.mapToGlobal(
         QtCore.QPoint(main_window.width(), main_window.height())
     )
