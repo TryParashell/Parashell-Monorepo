@@ -572,8 +572,8 @@ class ParashellConnection:
     def execute_code(self, code: str) -> dict[str, Any]:
         return self.server.execute_code(code)
 
-    def request_code_approval(self, code: str) -> dict[str, Any]:
-        return self.server.request_code_approval(code)
+    def request_code_approval(self, code: str, tag: str = "") -> dict[str, Any]:
+        return self.server.request_code_approval(code, tag)
 
     def autosave(
         self, doc_name: str | None = None, fallback_dir: str | None = None
@@ -1141,6 +1141,33 @@ def delete_object(
         return text_response(f"Failed to delete object: {str(e)}")
 
 
+def _run_approved_code(code: str, tag: str) -> list[TextContent | ImageContent]:
+    try:
+        parashell = get_parashell_connection()
+        autosave_res = parashell.autosave()
+        autosave_summary = _format_autosave_summary(autosave_res)
+        res = parashell.execute_code(code)
+        screenshot = parashell.get_active_screenshot()
+        if res["success"]:
+            prefix = (
+                f"Cortex flagged this and the user acknowledged with APPROVE, {tag}\n"
+                if tag
+                else ""
+            )
+            response = text_response(
+                f"{prefix}{autosave_summary}\nCode executed successfully: {res['message']}"
+            )
+        else:
+            response = text_response(
+                f"{autosave_summary}\nFailed to execute code: {res['error']}"
+            )
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
+    except Exception as e:
+        return text_response(f"Failed to execute code: {str(e)}")
+
+
 @mcp.tool()
 def execute_code(ctx: Context, code: str) -> list[TextContent | ImageContent]:
     """Execute arbitrary Python code in Parashell.
@@ -1172,35 +1199,20 @@ def execute_code(ctx: Context, code: str) -> list[TextContent | ImageContent]:
         return text_response("Cortex flagged this code as potentially unsafe")
 
     if not verdict.get("s"):
+        tag = verdict.get("t") or ""
         try:
-            decision = get_parashell_connection().request_code_approval(code)
+            decision = get_parashell_connection().request_code_approval(code, tag)
         except Exception as e:
             logger.error(f"Approval request failed: {e}")
             return text_response("Cortex flagged this code as potentially unsafe")
+        tag_suffix = f", {tag}" if tag else ""
         if not decision.get("approved"):
             return text_response(
-                "Cortex flagged this code as potentially unsafe and the user denied it"
+                f"Cortex flagged this and the user acknowledged with DENY{tag_suffix}"
             )
+        return _run_approved_code(code, tag)
 
-    try:
-        parashell = get_parashell_connection()
-        autosave_res = parashell.autosave()
-        autosave_summary = _format_autosave_summary(autosave_res)
-        res = parashell.execute_code(code)
-        screenshot = parashell.get_active_screenshot()
-        if res["success"]:
-            response = text_response(
-                f"{autosave_summary}\nCode executed successfully: {res['message']}"
-            )
-        else:
-            response = text_response(
-                f"{autosave_summary}\nFailed to execute code: {res['error']}"
-            )
-        return add_screenshot_if_available(
-            response, screenshot, state.only_text_feedback
-        )
-    except Exception as e:
-        return text_response(f"Failed to execute code: {str(e)}")
+    return _run_approved_code(code, "")
 
 
 @mcp.tool()
