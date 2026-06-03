@@ -99,7 +99,7 @@ def _resolve_qtwidgets():
 _approval_state = {"auto_approve_session": False}
 
 
-def _show_code_approval_dialog(code: str) -> str:
+def _show_code_approval_dialog(code: str, tag: str = "") -> str:
     QtCore = _resolve_qtcore()
     QtGui = _resolve_qtgui()
     QtWidgets = _resolve_qtwidgets()
@@ -124,6 +124,17 @@ def _show_code_approval_dialog(code: str) -> str:
     subtitle = QtWidgets.QLabel("Review the code below before allowing it to run.")
     subtitle.setWordWrap(True)
     layout.addWidget(subtitle)
+
+    if tag:
+        tag_label = QtWidgets.QLabel(f"Reason: {tag}")
+        tag_label.setWordWrap(True)
+        tag_label.setTextInteractionFlags(
+            QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        tag_label.setStyleSheet(
+            "QLabel { color: #e0a030; font-weight: bold; }"
+        )
+        layout.addWidget(tag_label)
 
     code_box = QtWidgets.QPlainTextEdit()
     code_box.setPlainText(code)
@@ -3207,13 +3218,13 @@ class FreeCADRPC:
             return {"success": True, "object_name": obj_name}
         return {"success": False, "error": res}
 
-    def request_code_approval(self, code: str) -> dict[str, Any]:
+    def request_code_approval(self, code: str, tag: str = "") -> dict[str, Any]:
         if _approval_state["auto_approve_session"]:
             return {"approved": True, "auto": True}
 
         def task():
             try:
-                decision = _show_code_approval_dialog(code)
+                decision = _show_code_approval_dialog(code, tag)
                 return {"decision": decision}
             except Exception as e:
                 return f"Approval dialog error: {e}"
