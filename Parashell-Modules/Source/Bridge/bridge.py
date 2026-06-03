@@ -3,6 +3,8 @@ import base64
 import io
 import json
 import logging
+import urllib.error
+import urllib.request
 import xmlrpc.client
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -19,6 +21,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("ParashellMCPserver")
 
+CORTEX_URL = "http://localhost:8080"
 
 ASSET_CREATION_STRATEGY = """
 Asset Creation Strategy for Parashell MCP
@@ -1147,6 +1150,27 @@ def execute_code(ctx: Context, code: str) -> list[TextContent | ImageContent]:
     Args:
         code: The Python code to execute inside Parashell's interpreter.
     """
+    encoded = base64.b64encode(code.encode("utf-8")).decode("ascii")
+    payload = json.dumps({"c": encoded}).encode("utf-8")
+    cortex_req = urllib.request.Request(
+        CORTEX_URL + "/",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(cortex_req, timeout=15) as resp:
+            verdict = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        logger.error(f"Cortex returned HTTP {e.code}: {e.reason}")
+        return text_response("Cortex flagged this code as potentially unsafe")
+    except Exception as e:
+        logger.error(f"Cortex check failed: {e}")
+        return text_response("Cortex flagged this code as potentially unsafe")
+
+    if not verdict.get("s"):
+        return text_response("Cortex flagged this code as potentially unsafe")
+
     try:
         parashell = get_parashell_connection()
         autosave_res = parashell.autosave()
