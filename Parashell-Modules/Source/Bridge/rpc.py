@@ -52,6 +52,134 @@ def _resolve_qtcore():
     raise RuntimeError("Cannot import QtCore from PySide6, PySide2, or PySide")
 
 
+def _resolve_qtgui():
+    try:
+        from PySide6 import QtGui as _qg
+
+        return _qg
+    except Exception:
+        pass
+    try:
+        from PySide2 import QtGui as _qg
+
+        return _qg
+    except Exception:
+        pass
+    try:
+        from PySide import QtGui as _qg
+
+        return _qg
+    except Exception:
+        pass
+    raise RuntimeError("Cannot import QtGui from PySide6, PySide2, or PySide")
+
+
+def _resolve_qtwidgets():
+    try:
+        from PySide6 import QtWidgets as _qw
+
+        return _qw
+    except Exception:
+        pass
+    try:
+        from PySide2 import QtWidgets as _qw
+
+        return _qw
+    except Exception:
+        pass
+    try:
+        from PySide import QtGui as _qw
+
+        return _qw
+    except Exception:
+        pass
+    raise RuntimeError("Cannot import QtWidgets from PySide6, PySide2, or PySide")
+
+
+_approval_state = {"auto_approve_session": False}
+
+
+def _show_code_approval_dialog(code: str) -> str:
+    QtCore = _resolve_qtcore()
+    QtGui = _resolve_qtgui()
+    QtWidgets = _resolve_qtwidgets()
+
+    main_window = FreeCADGui.getMainWindow()
+    dialog = QtWidgets.QDialog(main_window)
+    dialog.setWindowTitle("Cortex Safety Review")
+    dialog.setWindowFlags(
+        QtCore.Qt.WindowType.Dialog | QtCore.Qt.WindowType.WindowStaysOnTopHint
+    )
+
+    layout = QtWidgets.QVBoxLayout(dialog)
+    layout.setContentsMargins(14, 14, 14, 14)
+    layout.setSpacing(10)
+
+    heading = QtWidgets.QLabel("Cortex flagged this code as potentially unsafe")
+    heading_font = heading.font()
+    heading_font.setBold(True)
+    heading.setFont(heading_font)
+    layout.addWidget(heading)
+
+    subtitle = QtWidgets.QLabel("Review the code below before allowing it to run.")
+    subtitle.setWordWrap(True)
+    layout.addWidget(subtitle)
+
+    code_box = QtWidgets.QPlainTextEdit()
+    code_box.setPlainText(code)
+    code_box.setReadOnly(True)
+    code_box.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
+    mono = QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont)
+    if mono.pointSize() < 10:
+        mono.setPointSize(10)
+    code_box.setFont(mono)
+    code_box.setFixedHeight(170)
+    code_box.setMinimumWidth(480)
+    code_box.setHorizontalScrollBarPolicy(
+        QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    )
+    code_box.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+    code_box.setStyleSheet(
+        "QPlainTextEdit { background-color: #1e1e1e; color: #e6e6e6;"
+        " border: 1px solid #3c3c3c; border-radius: 4px; padding: 6px; }"
+    )
+    layout.addWidget(code_box)
+
+    button_row = QtWidgets.QHBoxLayout()
+    button_row.setSpacing(8)
+    auto_button = QtWidgets.QPushButton("Auto-approve for this session")
+    button_row.addWidget(auto_button)
+    button_row.addStretch(1)
+    deny_button = QtWidgets.QPushButton("DENY")
+    approve_button = QtWidgets.QPushButton("APPROVE")
+    approve_button.setDefault(True)
+    button_row.addWidget(deny_button)
+    button_row.addWidget(approve_button)
+    layout.addLayout(button_row)
+
+    outcome = {"decision": "deny"}
+
+    def choose(decision):
+        outcome["decision"] = decision
+        dialog.accept()
+
+    approve_button.clicked.connect(lambda: choose("approve"))
+    deny_button.clicked.connect(lambda: choose("deny"))
+    auto_button.clicked.connect(lambda: choose("auto"))
+
+    dialog.adjustSize()
+    anchor = main_window.mapToGlobal(
+        QtCore.QPoint(main_window.width(), main_window.height())
+    )
+    margin = 24
+    x = anchor.x() - dialog.width() - margin
+    y = anchor.y() - dialog.height() - margin
+    dialog.move(max(x, 0), max(y, 0))
+
+    dialog.exec()
+    return outcome["decision"]
+
+
 def _get_optional_app_type(name: str) -> type | tuple[type, ...] | None:
     value = getattr(FreeCAD, name, None)
     if isinstance(value, type):
@@ -3078,6 +3206,30 @@ class FreeCADRPC:
         if res is True:
             return {"success": True, "object_name": obj_name}
         return {"success": False, "error": res}
+
+    def request_code_approval(self, code: str) -> dict[str, Any]:
+        if _approval_state["auto_approve_session"]:
+            return {"approved": True, "auto": True}
+
+        def task():
+            try:
+                decision = _show_code_approval_dialog(code)
+                return {"decision": decision}
+            except Exception as e:
+                return f"Approval dialog error: {e}"
+
+        rpc_request_queue.put(task)
+        try:
+            res = rpc_response_queue.get(timeout=600)
+        except queue.Empty:
+            return {"approved": False, "auto": False, "error": "approval timed out"}
+        if isinstance(res, dict):
+            decision = res.get("decision", "deny")
+            if decision == "auto":
+                _approval_state["auto_approve_session"] = True
+                return {"approved": True, "auto": True}
+            return {"approved": decision == "approve", "auto": False}
+        return {"approved": False, "auto": False, "error": str(res)}
 
     def execute_code(self, code: str) -> dict[str, Any]:
         output_buffer = io.StringIO()

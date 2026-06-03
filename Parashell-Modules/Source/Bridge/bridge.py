@@ -572,6 +572,9 @@ class ParashellConnection:
     def execute_code(self, code: str) -> dict[str, Any]:
         return self.server.execute_code(code)
 
+    def request_code_approval(self, code: str) -> dict[str, Any]:
+        return self.server.request_code_approval(code)
+
     def autosave(
         self, doc_name: str | None = None, fallback_dir: str | None = None
     ) -> dict[str, Any]:
@@ -1169,7 +1172,15 @@ def execute_code(ctx: Context, code: str) -> list[TextContent | ImageContent]:
         return text_response("Cortex flagged this code as potentially unsafe")
 
     if not verdict.get("s"):
-        return text_response("Cortex flagged this code as potentially unsafe")
+        try:
+            decision = get_parashell_connection().request_code_approval(code)
+        except Exception as e:
+            logger.error(f"Approval request failed: {e}")
+            return text_response("Cortex flagged this code as potentially unsafe")
+        if not decision.get("approved"):
+            return text_response(
+                "Cortex flagged this code as potentially unsafe and the user denied it"
+            )
 
     try:
         parashell = get_parashell_connection()
