@@ -26,6 +26,16 @@ def decode_code(raw: str) -> str:
 
 
 def verdict_response(raw_verdict: str) -> dict:
-    if raw_verdict.strip() == "0":
+    stripped = raw_verdict.strip()
+    parts = stripped.split(",", 1)
+    flag = parts[0].strip()
+    if flag == "0":
         return {"s": True}
-    return {"v": False}
+    tag = ""
+    if len(parts) > 1:
+        remainder = parts[1].strip()
+        if remainder.lower().startswith("tag:"):
+            tag = remainder[4:].strip()
+        else:
+            tag = remainder
+    return {"s": False, "t": tag}
