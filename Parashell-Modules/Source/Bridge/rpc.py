@@ -106,7 +106,7 @@ def _show_code_approval_dialog(code: str) -> str:
 
     main_window = FreeCADGui.getMainWindow()
     dialog = QtWidgets.QDialog(main_window)
-    dialog.setWindowTitle("Cortex Safety Review")
+    dialog.setWindowTitle("Cortex XCS")
     dialog.setWindowFlags(
         QtCore.Qt.WindowType.Dialog | QtCore.Qt.WindowType.WindowStaysOnTopHint
     )
