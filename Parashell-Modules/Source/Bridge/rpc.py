@@ -11,6 +11,7 @@ import os
 import queue
 import tempfile
 import threading
+import time
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Any
@@ -1804,6 +1805,65 @@ _VIEW_PRESETS = {
     "Dimetric": lambda v: v.viewDimetric(),
     "Trimetric": lambda v: v.viewTrimetric(),
 }
+
+
+_CAMERA_MODES = {
+    "perspective": "Perspective",
+    "orthographic": "Orthographic",
+    "ortho": "Orthographic",
+}
+
+
+def _get_camera_type(view) -> str | None:
+    try:
+        return view.getCameraType()
+    except Exception:
+        return None
+
+
+def _set_camera_type(view, camera_type: str) -> bool:
+    try:
+        view.setCameraType(camera_type)
+        return True
+    except Exception:
+        return False
+
+
+def _disable_view_animation(view) -> bool | None:
+    try:
+        was_enabled = bool(view.isAnimationEnabled())
+    except Exception:
+        return None
+    if was_enabled:
+        try:
+            view.setAnimationEnabled(False)
+        except Exception:
+            return None
+    return was_enabled
+
+
+def _restore_view_animation(view, previous: bool | None) -> None:
+    if previous is None:
+        return
+    try:
+        view.setAnimationEnabled(previous)
+    except Exception:
+        pass
+
+
+def _settle_view(view) -> None:
+    try:
+        view.stopAnimating()
+    except Exception:
+        pass
+    for _ in range(3):
+        FreeCADGui.updateGui()
+        try:
+            view.redraw()
+        except Exception:
+            pass
+        time.sleep(0.03)
+    FreeCADGui.updateGui()
 
 
 _VALID_DISPLAY_MODES = (
@@ -5664,6 +5724,7 @@ class FreeCADRPC:
         show_only: list[str] | None = None,
         highlight: list[str] | None = None,
         highlight_color: tuple | None = None,
+        camera_mode: str | None = None,
     ) -> str | None:
         def check_view():
             try:
@@ -5698,6 +5759,7 @@ class FreeCADRPC:
                 show_only,
                 highlight,
                 highlight_color,
+                camera_mode,
             )
         )
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
@@ -5725,6 +5787,7 @@ class FreeCADRPC:
         show_only: list[str] | None = None,
         highlight: list[str] | None = None,
         highlight_color: tuple | None = None,
+        camera_mode: str | None = None,
     ) -> dict[str, str]:
         if views is None:
             views = ["Front", "Right", "Top", "Back", "Left", "Bottom", "Isometric"]
@@ -5758,6 +5821,7 @@ class FreeCADRPC:
                     show_only,
                     highlight,
                     highlight_color,
+                    camera_mode,
                 )
             )
             res = rpc_response_queue.get(timeout=self.TIMEOUT)
@@ -6113,12 +6177,30 @@ class FreeCADRPC:
         show_only: list[str] | None = None,
         highlight: list[str] | None = None,
         highlight_color: tuple | None = None,
+        camera_mode: str | None = None,
     ):
         saved_state: dict[str, dict[str, Any]] = {}
+        view = None
+        previous_animation: bool | None = None
+        previous_camera_type: str | None = None
+        requested_camera: str | None = None
         try:
             view = FreeCADGui.ActiveDocument.ActiveView
             if not hasattr(view, "saveImage"):
                 return "Current view does not support screenshots"
+
+            previous_animation = _disable_view_animation(view)
+
+            if camera_mode:
+                requested_camera = _CAMERA_MODES.get(camera_mode.strip().lower())
+                if requested_camera is None:
+                    raise ValueError(f"Invalid camera mode: {camera_mode}")
+                previous_camera_type = _get_camera_type(view)
+                if (
+                    previous_camera_type is None
+                    or previous_camera_type != requested_camera
+                ):
+                    _set_camera_type(view, requested_camera)
 
             doc = FreeCAD.ActiveDocument
             color_tuple = None
@@ -6153,7 +6235,7 @@ class FreeCADRPC:
             else:
                 view.fitAll()
 
-            FreeCADGui.updateGui()
+            _settle_view(view)
 
             if width is not None and height is not None:
                 view.saveImage(save_path, width, height)
@@ -6165,6 +6247,14 @@ class FreeCADRPC:
         finally:
             try:
                 _restore_view_overrides(FreeCAD.ActiveDocument, saved_state)
+                if view is not None:
+                    if (
+                        previous_camera_type is not None
+                        and requested_camera is not None
+                        and previous_camera_type != requested_camera
+                    ):
+                        _set_camera_type(view, previous_camera_type)
+                    _restore_view_animation(view, previous_animation)
                 FreeCADGui.updateGui()
             except Exception:
                 pass

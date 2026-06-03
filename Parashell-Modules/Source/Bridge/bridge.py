@@ -595,6 +595,7 @@ class ParashellConnection:
         show_only: list[str] | None = None,
         highlight: list[str] | None = None,
         highlight_color: tuple | None = None,
+        camera_mode: str | None = None,
     ) -> str | None:
         try:
             result = self.server.execute_code(_SCREENSHOT_SUPPORT_CHECK)
@@ -615,6 +616,7 @@ class ParashellConnection:
                 show_only,
                 highlight,
                 highlight_color,
+                camera_mode,
             )
         except Exception as e:
             logger.error(f"Error getting screenshot: {e}")
@@ -631,6 +633,7 @@ class ParashellConnection:
         show_only: list[str] | None = None,
         highlight: list[str] | None = None,
         highlight_color: tuple | None = None,
+        camera_mode: str | None = None,
     ) -> dict[str, str]:
         try:
             return self.server.get_ortho_views(
@@ -643,6 +646,7 @@ class ParashellConnection:
                 show_only,
                 highlight,
                 highlight_color,
+                camera_mode,
             )
         except Exception as e:
             logger.error(f"Error getting ortho views: {e}")
@@ -1305,6 +1309,7 @@ def get_view(
     show_only: list[str] | None = None,
     highlight: list[str] | None = None,
     highlight_color: list[float] | None = None,
+    camera_mode: Literal["Perspective", "Orthographic"] | None = None,
 ) -> list[ImageContent | TextContent]:
     """Get a screenshot of the Parashell viewport from a named standard view.
 
@@ -1313,6 +1318,10 @@ def get_view(
     LineColor / LineWidth. Targets accept either a stable uid from take_snapshot
     (e.g. "obj_a1b2c3...") or a plain object name. Subelements use either a
     sub_ uid or "ObjectName#Face3" notation.
+
+    The viewport is fully settled before the image is captured, so the screenshot
+    never shows a mid-transition camera. Any animation is disabled during the
+    capture and re-enabled afterward.
 
     Args:
         view_name: Standard view name — Isometric, Front, Top, Right, Back, Left, Bottom, Dimetric, or Trimetric.
@@ -1331,6 +1340,10 @@ def get_view(
                    Useful for tracing feature outlines on top of the model.
         highlight_color: Optional RGB triple in [0,1] for the highlight outline.
                          Defaults to bright orange (1.0, 0.4, 0.0).
+        camera_mode: Force the camera projection to "Perspective" or "Orthographic"
+                     for this screenshot. The viewport reverts to whatever projection
+                     the user had set once the capture finishes. Defaults to the
+                     current projection if omitted.
     """
     color_arg = tuple(highlight_color) if highlight_color else None
     screenshot = get_parashell_connection().get_active_screenshot(
@@ -1343,6 +1356,7 @@ def get_view(
         show_only,
         highlight,
         color_arg,
+        camera_mode,
     )
     if screenshot is not None:
         size_kb = len(screenshot) * 3 / 4 / 1024
@@ -1386,6 +1400,7 @@ def get_ortho(
     show_only: list[str] | None = None,
     highlight: list[str] | None = None,
     highlight_color: list[float] | None = None,
+    camera_mode: Literal["Perspective", "Orthographic"] | None = None,
 ) -> list[ImageContent | TextContent]:
     """Get all orthographic views composited into a single labeled grid image.
 
@@ -1397,6 +1412,10 @@ def get_ortho(
     Visual overrides (display_mode, hide, show_only, highlight) follow the same
     rules as get_view — applied per tile, restored after each capture, and
     accept either object names or take_snapshot uids.
+
+    Each tile is fully settled before it is captured, so no tile shows a
+    mid-transition camera. Camera animation is disabled during the capture and
+    re-enabled afterward.
 
     Args:
         views: List of view names to include. Defaults to all six orthographic views
@@ -1414,6 +1433,10 @@ def get_ortho(
         show_only: Objects to isolate; everything else is hidden.
         highlight: Objects or subelement refs to outline + select for the capture.
         highlight_color: Optional RGB triple in [0,1].
+        camera_mode: Force the camera projection to "Perspective" or "Orthographic"
+                     for every tile. The viewport reverts to the user's original
+                     projection once the capture finishes. Defaults to the current
+                     projection if omitted.
     """
     if views is None:
         views = ["Front", "Right", "Top", "Back", "Left", "Bottom"]
@@ -1435,6 +1458,7 @@ def get_ortho(
             show_only,
             highlight,
             color_arg,
+            camera_mode,
         )
 
         if not views_data:
