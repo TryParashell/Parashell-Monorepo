@@ -1628,7 +1628,7 @@ def _set_object_property(doc, obj, properties: dict[str, Any]):
 _VIEW_PRESETS = {
     "Isometric": lambda v: v.viewIsometric(),
     "Front": lambda v: v.viewFront(),
-    "Back": lambda v: v.viewBack(),
+    "Back": lambda v: v.viewRear(),
     "Top": lambda v: v.viewTop(),
     "Bottom": lambda v: v.viewBottom(),
     "Right": lambda v: v.viewRight(),
