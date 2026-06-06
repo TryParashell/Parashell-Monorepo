@@ -100,6 +100,206 @@ def _resolve_qtwidgets():
 _approval_state = {"auto_approve_session": False}
 
 
+_viewport_lock_state: dict[str, Any] = {
+    "label": None,
+    "host": None,
+    "input_filter": None,
+    "release_timer": None,
+    "active": False,
+}
+
+
+def _find_active_3d_widget():
+    try:
+        main_window = FreeCADGui.getMainWindow()
+    except Exception:
+        return None
+    if main_window is None:
+        return None
+    QtWidgets = _resolve_qtwidgets()
+    mdi = main_window.findChild(QtWidgets.QMdiArea)
+    if mdi is None:
+        return None
+    sub = mdi.activeSubWindow()
+    if sub is None:
+        return None
+    inner = sub.widget()
+    return inner if inner is not None else sub
+
+
+def _build_status_label():
+    QtCore = _resolve_qtcore()
+    QtWidgets = _resolve_qtwidgets()
+    label = QtWidgets.QLabel("VIEWPORT ENGAGED")
+    font = label.font()
+    font.setBold(True)
+    font.setPointSize(max(font.pointSize(), 9))
+    label.setFont(font)
+    label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+    label.setStyleSheet(
+        "QLabel { color: #ffffff; background-color: #b03030;"
+        " padding: 2px 12px; border-radius: 3px; letter-spacing: 1px; }"
+    )
+    return label
+
+
+class _ViewportInputFilter:
+    def __init__(self, host):
+        QtCore = _resolve_qtcore()
+        self._QtCore = QtCore
+        self._host = host
+
+        blocked_types = {
+            QtCore.QEvent.Type.MouseButtonPress,
+            QtCore.QEvent.Type.MouseButtonRelease,
+            QtCore.QEvent.Type.MouseButtonDblClick,
+            QtCore.QEvent.Type.MouseMove,
+            QtCore.QEvent.Type.Wheel,
+            QtCore.QEvent.Type.KeyPress,
+            QtCore.QEvent.Type.KeyRelease,
+            QtCore.QEvent.Type.ContextMenu,
+            QtCore.QEvent.Type.TabletPress,
+            QtCore.QEvent.Type.TabletRelease,
+            QtCore.QEvent.Type.TabletMove,
+            QtCore.QEvent.Type.TouchBegin,
+            QtCore.QEvent.Type.TouchUpdate,
+            QtCore.QEvent.Type.TouchEnd,
+            QtCore.QEvent.Type.Gesture,
+        }
+        host_ref = host
+        QtWidgets = _resolve_qtwidgets()
+
+        class _Filter(QtCore.QObject):
+            def eventFilter(self, obj, event):
+                if event.type() not in blocked_types:
+                    return False
+                if not isinstance(obj, QtWidgets.QWidget):
+                    return False
+                if host_ref is None:
+                    return False
+                if obj is host_ref or host_ref.isAncestorOf(obj):
+                    return True
+                return False
+
+        self._filter = _Filter()
+
+    def install(self):
+        QtWidgets = _resolve_qtwidgets()
+        app = QtWidgets.QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self._filter)
+
+    def uninstall(self):
+        QtWidgets = _resolve_qtwidgets()
+        app = QtWidgets.QApplication.instance()
+        if app is not None:
+            try:
+                app.removeEventFilter(self._filter)
+            except Exception:
+                pass
+
+
+def _wait_qt(milliseconds: int) -> None:
+    QtCore = _resolve_qtcore()
+    QtWidgets = _resolve_qtwidgets()
+    app = QtWidgets.QApplication.instance()
+    deadline = time.monotonic() + (milliseconds / 1000.0)
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        if app is not None:
+            app.processEvents(
+                QtCore.QEventLoop.ProcessEventsFlag.ExcludeSocketNotifiers,
+                min(50, int(remaining * 1000)),
+            )
+        else:
+            time.sleep(min(0.05, remaining))
+
+
+def _engage_viewport_lock(notice_ms: int = 2000) -> None:
+    state = _viewport_lock_state
+
+    if state["release_timer"] is not None:
+        try:
+            state["release_timer"].stop()
+        except Exception:
+            pass
+        state["release_timer"] = None
+
+    if state["active"]:
+        return
+
+    host = _find_active_3d_widget()
+    main_window = None
+    try:
+        main_window = FreeCADGui.getMainWindow()
+    except Exception:
+        main_window = None
+
+    label = None
+    if main_window is not None:
+        try:
+            status_bar = main_window.statusBar()
+            label = _build_status_label()
+            status_bar.addWidget(label, 1)
+        except Exception:
+            label = None
+
+    input_filter = None
+    if host is not None:
+        input_filter = _ViewportInputFilter(host)
+        input_filter.install()
+
+    state["host"] = host
+    state["label"] = label
+    state["input_filter"] = input_filter
+    state["active"] = True
+
+    FreeCADGui.updateGui()
+    _wait_qt(notice_ms)
+
+
+def _release_viewport_lock(linger_ms: int = 600) -> None:
+    state = _viewport_lock_state
+    if not state["active"]:
+        return
+    QtCore = _resolve_qtcore()
+
+    def _do_release():
+        if state["input_filter"] is not None:
+            state["input_filter"].uninstall()
+        label = state["label"]
+        if label is not None:
+            try:
+                main_window = FreeCADGui.getMainWindow()
+                if main_window is not None:
+                    main_window.statusBar().removeWidget(label)
+                label.deleteLater()
+            except Exception:
+                pass
+        state["label"] = None
+        state["input_filter"] = None
+        state["host"] = None
+        state["release_timer"] = None
+        state["active"] = False
+
+    timer = QtCore.QTimer()
+    timer.setSingleShot(True)
+    timer.timeout.connect(_do_release)
+    state["release_timer"] = timer
+    timer.start(max(linger_ms, 0))
+
+
+@contextlib.contextmanager
+def _viewport_lock(notice_ms: int = 2000, linger_ms: int = 600):
+    _engage_viewport_lock(notice_ms)
+    try:
+        yield
+    finally:
+        _release_viewport_lock(linger_ms)
+
+
 def _show_code_approval_dialog(
     code: str, tag: str = "", reason: str = "", expected_action: str = ""
 ) -> str:
@@ -1870,6 +2070,29 @@ def _settle_view(view) -> None:
     FreeCADGui.updateGui()
 
 
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_MIN_PNG_SIZE = 67
+
+
+def _read_valid_screenshot(tmp_path: str) -> str | None:
+    try:
+        if not os.path.exists(tmp_path):
+            return None
+        if os.path.getsize(tmp_path) < _MIN_PNG_SIZE:
+            return None
+        with open(tmp_path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    if len(data) < _MIN_PNG_SIZE:
+        return None
+    if not data.startswith(_PNG_SIGNATURE):
+        return None
+    if not data.rstrip().endswith(b"IEND\xaeB`\x82"):
+        return None
+    return base64.b64encode(data).decode("utf-8")
+
+
 _VALID_DISPLAY_MODES = (
     "Shaded",
     "Wireframe",
@@ -3343,12 +3566,15 @@ class FreeCADRPC:
         output_buffer = io.StringIO()
 
         def task():
+            _engage_viewport_lock()
             try:
                 with contextlib.redirect_stdout(output_buffer):
                     exec(code, globals())
                 FreeCAD.Console.PrintMessage("Python code executed successfully.\n")
+                _release_viewport_lock()
                 return True
             except Exception as e:
+                _release_viewport_lock()
                 return f"Error executing Python code: {e}\n"
 
         rpc_request_queue.put(task)
@@ -5751,29 +5977,39 @@ class FreeCADRPC:
 
         fd, tmp_path = tempfile.mkstemp(suffix=".png")
         os.close(fd)
-        rpc_request_queue.put(
-            lambda: self._save_active_screenshot(
-                tmp_path,
-                view_name,
-                width,
-                height,
-                focus_object,
-                display_mode,
-                hide,
-                show_only,
-                highlight,
-                highlight_color,
-                camera_mode,
-            )
-        )
+
+        def screenshot_task():
+            _engage_viewport_lock()
+            try:
+                return self._save_active_screenshot(
+                    tmp_path,
+                    view_name,
+                    width,
+                    height,
+                    focus_object,
+                    display_mode,
+                    hide,
+                    show_only,
+                    highlight,
+                    highlight_color,
+                    camera_mode,
+                )
+            finally:
+                _release_viewport_lock()
+
+        rpc_request_queue.put(screenshot_task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
         if res is True:
             try:
-                with open(tmp_path, "rb") as f:
-                    encoded = base64.b64encode(f.read()).decode("utf-8")
+                encoded = _read_valid_screenshot(tmp_path)
             finally:
                 if os.path.exists(tmp_path):
                     os.remove(tmp_path)
+            if encoded is None:
+                FreeCAD.Console.PrintWarning(
+                    "Captured screenshot file was empty or corrupt; discarding.\n"
+                )
+                return None
             return encoded
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
@@ -5807,39 +6043,56 @@ class FreeCADRPC:
         if not rpc_response_queue.get(timeout=self.TIMEOUT):
             return {}
 
+        rpc_request_queue.put(lambda: _engage_viewport_lock() or True)
+        rpc_response_queue.get(timeout=self.TIMEOUT)
+
         results = {}
-        for view_name in views:
-            if view_name not in _VIEW_PRESETS and view_name != "current":
-                continue
-            fd, tmp_path = tempfile.mkstemp(suffix=".png")
-            os.close(fd)
-            rpc_request_queue.put(
-                lambda p=tmp_path, v=view_name: self._save_active_screenshot(
-                    p,
-                    v,
-                    tile_width,
-                    tile_height,
-                    focus_object,
-                    display_mode,
-                    hide,
-                    show_only,
-                    highlight,
-                    highlight_color,
-                    camera_mode,
+        try:
+            for view_name in views:
+                if view_name not in _VIEW_PRESETS and view_name != "current":
+                    continue
+                fd, tmp_path = tempfile.mkstemp(suffix=".png")
+                os.close(fd)
+                rpc_request_queue.put(
+                    lambda p=tmp_path, v=view_name: self._save_active_screenshot(
+                        p,
+                        v,
+                        tile_width,
+                        tile_height,
+                        focus_object,
+                        display_mode,
+                        hide,
+                        show_only,
+                        highlight,
+                        highlight_color,
+                        camera_mode,
+                    )
                 )
-            )
-            res = rpc_response_queue.get(timeout=self.TIMEOUT)
-            if res is True:
-                try:
-                    with open(tmp_path, "rb") as f:
-                        results[view_name] = base64.b64encode(f.read()).decode("utf-8")
-                finally:
+                res = rpc_response_queue.get(timeout=self.TIMEOUT)
+                if res is True:
+                    try:
+                        encoded = _read_valid_screenshot(tmp_path)
+                    finally:
+                        if os.path.exists(tmp_path):
+                            os.remove(tmp_path)
+                    if encoded is not None:
+                        results[view_name] = encoded
+                    else:
+                        FreeCAD.Console.PrintWarning(
+                            f"Captured {view_name} tile was empty or corrupt; skipping.\n"
+                        )
+                else:
                     if os.path.exists(tmp_path):
                         os.remove(tmp_path)
-            else:
-                if os.path.exists(tmp_path):
-                    os.remove(tmp_path)
-                FreeCAD.Console.PrintWarning(f"Failed to capture {view_name}: {res}\n")
+                    FreeCAD.Console.PrintWarning(
+                        f"Failed to capture {view_name}: {res}\n"
+                    )
+        finally:
+            rpc_request_queue.put(lambda: _release_viewport_lock() or True)
+            try:
+                rpc_response_queue.get(timeout=self.TIMEOUT)
+            except Exception:
+                pass
 
         return results
 
@@ -5967,13 +6220,26 @@ class FreeCADRPC:
                 FreeCAD.Console.PrintError(f"move_viewport error: {e}\n")
                 return str(e)
 
+        rpc_request_queue.put(lambda: _engage_viewport_lock() or True)
+        rpc_response_queue.get(timeout=self.TIMEOUT)
+
         rpc_request_queue.put(gui_task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
 
         if res is not True:
+            rpc_request_queue.put(lambda: _release_viewport_lock() or True)
+            try:
+                rpc_response_queue.get(timeout=self.TIMEOUT)
+            except Exception:
+                pass
             return {"success": False, "error": res, "screenshot": None}
 
         if not take_screenshot:
+            rpc_request_queue.put(lambda: _release_viewport_lock() or True)
+            try:
+                rpc_response_queue.get(timeout=self.TIMEOUT)
+            except Exception:
+                pass
             return {"success": True, "error": None, "screenshot": None}
 
         fd, tmp_path = tempfile.mkstemp(suffix=".png")
@@ -5983,10 +6249,15 @@ class FreeCADRPC:
         )
         cap_res = rpc_response_queue.get(timeout=self.TIMEOUT)
 
+        rpc_request_queue.put(lambda: _release_viewport_lock() or True)
+        try:
+            rpc_response_queue.get(timeout=self.TIMEOUT)
+        except Exception:
+            pass
+
         if cap_res is True:
             try:
-                with open(tmp_path, "rb") as f:
-                    encoded = base64.b64encode(f.read()).decode("utf-8")
+                encoded = _read_valid_screenshot(tmp_path)
             finally:
                 if os.path.exists(tmp_path):
                     os.remove(tmp_path)
@@ -6015,13 +6286,26 @@ class FreeCADRPC:
                 FreeCAD.Console.PrintError(f"reset_view error: {e}\n")
                 return str(e)
 
+        rpc_request_queue.put(lambda: _engage_viewport_lock() or True)
+        rpc_response_queue.get(timeout=self.TIMEOUT)
+
         rpc_request_queue.put(gui_task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
 
         if res is not True:
+            rpc_request_queue.put(lambda: _release_viewport_lock() or True)
+            try:
+                rpc_response_queue.get(timeout=self.TIMEOUT)
+            except Exception:
+                pass
             return {"success": False, "error": res, "screenshot": None}
 
         if not take_screenshot:
+            rpc_request_queue.put(lambda: _release_viewport_lock() or True)
+            try:
+                rpc_response_queue.get(timeout=self.TIMEOUT)
+            except Exception:
+                pass
             return {"success": True, "error": None, "screenshot": None}
 
         fd, tmp_path = tempfile.mkstemp(suffix=".png")
@@ -6031,10 +6315,15 @@ class FreeCADRPC:
         )
         cap_res = rpc_response_queue.get(timeout=self.TIMEOUT)
 
+        rpc_request_queue.put(lambda: _release_viewport_lock() or True)
+        try:
+            rpc_response_queue.get(timeout=self.TIMEOUT)
+        except Exception:
+            pass
+
         if cap_res is True:
             try:
-                with open(tmp_path, "rb") as f:
-                    encoded = base64.b64encode(f.read()).decode("utf-8")
+                encoded = _read_valid_screenshot(tmp_path)
             finally:
                 if os.path.exists(tmp_path):
                     os.remove(tmp_path)

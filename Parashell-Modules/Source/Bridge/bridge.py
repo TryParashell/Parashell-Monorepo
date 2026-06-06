@@ -120,16 +120,56 @@ def cap_image_megapixels(image_b64: str, max_pixels: int = _MAX_IMAGE_PIXELS) ->
         return image_b64
 
 
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_PNG_IEND = b"IEND\xaeB`\x82"
+_MIN_PNG_SIZE = 67
+
+
+def _is_valid_png_b64(image_b64: str) -> bool:
+    if not image_b64 or not isinstance(image_b64, str):
+        return False
+    try:
+        raw = base64.b64decode(image_b64, validate=False)
+    except (ValueError, TypeError):
+        return False
+    if len(raw) < _MIN_PNG_SIZE:
+        return False
+    if not raw.startswith(_PNG_SIGNATURE):
+        return False
+    if not raw.rstrip().endswith(_PNG_IEND):
+        return False
+    return True
+
+
 def make_image_content(image_b64: str) -> ImageContent:
     return ImageContent(
         type="image", data=cap_image_megapixels(image_b64), mimeType="image/png"
     )
 
 
+def image_content_or_text(
+    image_b64: str | None, fallback_text: str
+) -> list[TextContent | ImageContent]:
+    if image_b64 and _is_valid_png_b64(image_b64):
+        return [make_image_content(image_b64)]
+    return [TextContent(type="text", text=fallback_text)]
+
+
+def append_image_if_valid(
+    response: list[TextContent | ImageContent], image_b64: str | None
+) -> list[TextContent | ImageContent]:
+    if image_b64 and _is_valid_png_b64(image_b64):
+        return [*response, make_image_content(image_b64)]
+    return response
+
+
 def add_screenshot_if_available(
     response: ToolResponse, screenshot: str | None, only_text_feedback: bool
 ) -> ToolResponse:
     if only_text_feedback or screenshot is None:
+        return response
+    if not _is_valid_png_b64(screenshot):
+        logger.warning("Discarding empty or invalid screenshot from response")
         return response
     return [
         *response,
@@ -1358,7 +1398,7 @@ def get_view(
         color_arg,
         camera_mode,
     )
-    if screenshot is not None:
+    if screenshot is not None and _is_valid_png_b64(screenshot):
         size_kb = len(screenshot) * 3 / 4 / 1024
         focus_part = f", focused on '{focus_object}'" if focus_object else ", fit-all"
         size_part = f"{width}x{height}" if width and height else "viewport size"
@@ -1379,6 +1419,13 @@ def get_view(
             ),
             make_image_content(screenshot),
         ]
+    if screenshot is not None:
+        return text_response(
+            f"Failed to capture {view_name} view: the renderer returned an empty image. "
+            "This usually means the active view does not support offscreen rendering, the "
+            "document has no visible geometry, or the requested view preset is not "
+            "available. Try a different view or verify that geometry exists."
+        )
     return text_response(
         "Cannot get screenshot in the current view type (such as TechDraw or Spreadsheet)"
     )
@@ -1486,6 +1533,11 @@ def get_ortho(
                 if focus_object
                 else ", fit-all per view"
             )
+            if not _is_valid_png_b64(composite_b64):
+                return text_response(
+                    "Composited ortho image was empty. The active view may not "
+                    "support offscreen rendering or every requested tile failed."
+                )
             return [
                 TextContent(
                     type="text",
@@ -1497,18 +1549,25 @@ def get_ortho(
                 make_image_content(composite_b64),
             ]
         except ImportError:
+            valid_tiles = [
+                (name, b64)
+                for name, b64 in views_data.items()
+                if _is_valid_png_b64(b64)
+            ]
+            if not valid_tiles:
+                return text_response(
+                    "Captured 0 valid ortho tiles: every requested view returned "
+                    "an empty image."
+                )
             return [
                 TextContent(
                     type="text",
                     text=(
-                        f"Captured {len(views_data)} views: {list(views_data.keys())}. "
+                        f"Captured {len(valid_tiles)} views: {[n for n, _ in valid_tiles]}. "
                         f"Pillow not available for compositing — returning individual tiles.{override_part}"
                     ),
                 ),
-                *[
-                    make_image_content(b64)
-                    for b64 in views_data.values()
-                ],
+                *[make_image_content(b64) for _, b64 in valid_tiles],
             ]
     except Exception as e:
         logger.error(f"get_ortho failed: {e}")
@@ -1577,7 +1636,7 @@ def move_viewport(
             )
 
         screenshot = result.get("screenshot")
-        if screenshot:
+        if screenshot and _is_valid_png_b64(screenshot):
             return [
                 TextContent(
                     type="text",
@@ -1617,7 +1676,7 @@ def reset_view(
             return text_response(f"reset_view failed: {result.get('error')}")
 
         screenshot = result.get("screenshot")
-        if screenshot:
+        if screenshot and _is_valid_png_b64(screenshot):
             return [
                 TextContent(type="text", text="View reset to isometric with fit-all."),
                 make_image_content(screenshot),
@@ -3742,6 +3801,12 @@ def get_view_with_overlays(
         )
         if screenshot is None:
             return text_response("Cannot get screenshot in the current view type")
+        if not _is_valid_png_b64(screenshot):
+            return text_response(
+                f"Failed to capture {view_name} view with overlays: the renderer "
+                "returned an empty image. Try a different view or verify the "
+                "document has visible geometry."
+            )
 
         bbox_lines: list[str] = []
         for ident in bbox_objects or []:
@@ -3793,6 +3858,14 @@ def get_view_with_overlays(
             f"(bbox={len(bbox_lines)}, measurements={len(meas_results)}). "
             f"PNG ~{size_kb:.1f} KB."
         )
+        if not _is_valid_png_b64(overlay_b64):
+            return [
+                TextContent(
+                    type="text",
+                    text=f"{header} (overlay rendering produced an empty image; returning plain screenshot.)",
+                ),
+                make_image_content(screenshot),
+            ]
         return [
             TextContent(type="text", text=header),
             make_image_content(overlay_b64),
@@ -3854,6 +3927,12 @@ def capture_view_baseline(
         )
         if screenshot is None:
             return text_response("Cannot get screenshot in the current view type")
+        if not _is_valid_png_b64(screenshot):
+            return text_response(
+                "Failed to capture baseline: the renderer returned an empty image. "
+                "The active view may not support offscreen rendering or the document "
+                "may have no visible geometry."
+            )
         state.view_baselines[label] = screenshot
         size_kb = len(screenshot) * 3 / 4 / 1024
         return [
@@ -3932,6 +4011,17 @@ def compare_views(
         )
         if after_b64 is None:
             return text_response("Cannot get screenshot in the current view type")
+        if not _is_valid_png_b64(after_b64):
+            return text_response(
+                "Failed to capture current view for diff: the renderer returned an "
+                "empty image. Try a different view or verify the document has visible "
+                "geometry."
+            )
+        if not _is_valid_png_b64(before_b64):
+            return text_response(
+                f"Stored baseline '{baseline_label}' is invalid (empty image). "
+                "Recapture the baseline with capture_view_baseline and try again."
+            )
 
         try:
             diff_b64, stats = _compose_diff_image(
@@ -3956,6 +4046,10 @@ def compare_views(
             f"{stats['changed_pixels']} / {stats['total_pixels']} pixels changed "
             f"({stats['percent_changed']:.2f}%)."
         )
+        if not _is_valid_png_b64(diff_b64):
+            return text_response(
+                f"{header} (diff rendering produced an empty image.)"
+            )
         return [
             TextContent(type="text", text=header),
             make_image_content(diff_b64),
