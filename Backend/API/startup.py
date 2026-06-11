@@ -136,7 +136,10 @@ config = {
         "num_retries": 2,
         "success_callback": ["langfuse_otel", "langfuse"],
         "failure_callback": ["langfuse_otel", "langfuse"],
-        "callbacks": ["langfuse_prompt_hook.langfuse_prompt_hook_instance"]
+        "callbacks": [
+            "langfuse_prompt_hook.langfuse_prompt_hook_instance",
+            "ephemeral_offload_hook.ephemeral_offload_hook_instance"
+        ]
     },
     "router_settings": {
         "routing_strategy": "simple-shuffle"

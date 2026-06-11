@@ -11,9 +11,13 @@ ENV LANGFUSE_PUBLIC_KEY=""
 ENV LANGFUSE_SECRET_KEY=""
 ENV LANGFUSE_HOST="https://us.cloud.langfuse.com"
 ENV LANGFUSE_OTEL_HOST="https://us.cloud.langfuse.com"
+ENV EPHEMERAL_URL=""
+ENV EPHEMERAL_OFFLOAD_MIN_CHARS="100"
+ENV EPHEMERAL_TIMEOUT_SECONDS="30"
 
 COPY startup.py /app/startup.py
 COPY langfuse_prompt_hook.py /app/langfuse_prompt_hook.py
+COPY ephemeral_offload_hook.py /app/ephemeral_offload_hook.py
 
 EXPOSE 4000
 

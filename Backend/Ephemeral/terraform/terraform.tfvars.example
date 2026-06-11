@@ -1,0 +1,19 @@
+gcp_project_id    = "parashell-prod"
+gcp_region        = "us-central1"
+service_name      = "ephemeral"
+image_name        = "ephemeral"
+image_tag         = "latest"
+bucket_name       = ""
+object_ttl_days   = 1
+url_ttl_seconds   = 3600
+max_payload_bytes = 26214400
+min_instances     = 0
+max_instances     = 10
+
+allow_unauthenticated = false
+invoker_members = [
+  "serviceAccount:litellm-api-sa@parashell-prod.iam.gserviceaccount.com",
+]
+
+ephemeral_hostname = "api-ephemeral.parashell.cloud"
+cloudflare_zone_id = "your-cloudflare-zone-id"

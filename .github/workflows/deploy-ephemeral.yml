@@ -1,0 +1,111 @@
+name: Deploy Ephemeral
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "Backend/Ephemeral/**"
+      - ".github/workflows/deploy-ephemeral.yml"
+  workflow_dispatch:
+    inputs:
+      message:
+        description: "Run message shown in HCP Terraform"
+        type: string
+        required: false
+        default: "Triggered from GitHub Actions"
+      auto_apply:
+        description: "Auto-apply the run after a successful plan"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-ephemeral
+  cancel-in-progress: false
+
+env:
+  GCP_REGION: us-central1
+  REPOSITORY: ephemeral
+  IMAGE_NAME: ephemeral
+  IMAGE_TAG: latest
+  APP_DIR: Backend/Ephemeral
+  TF_DIR: Backend/Ephemeral/terraform
+  TF_WORKSPACE_NAME: Ephemeral
+
+jobs:
+  build-and-deploy:
+    name: Build image and queue HCP Terraform run
+    runs-on: ubuntu-latest
+    env:
+      RUN_MESSAGE: ${{ inputs.message || format('Push {0} by {1}', github.sha, github.actor) }}
+      AUTO_APPLY: ${{ github.event_name == 'workflow_dispatch' && inputs.auto_apply || true }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.STRIPEWEBHOOK_GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Ensure Artifact Registry repository exists
+        run: |
+          set -euo pipefail
+          if ! gcloud artifacts repositories describe "$REPOSITORY" \
+            --location="$GCP_REGION" \
+            --project="$GOOGLE_CLOUD_PROJECT" >/dev/null 2>&1; then
+            gcloud artifacts repositories create "$REPOSITORY" \
+              --repository-format=docker \
+              --location="$GCP_REGION" \
+              --project="$GOOGLE_CLOUD_PROJECT" \
+              --description="Container images for the Parashell Ephemeral offload service."
+          fi
+
+      - name: Build and push image
+        run: |
+          set -euo pipefail
+          image="${GCP_REGION}-docker.pkg.dev/${GOOGLE_CLOUD_PROJECT}/${REPOSITORY}/${IMAGE_NAME}"
+          docker build -t "${image}:${IMAGE_TAG}" -t "${image}:${GITHUB_SHA}" "$APP_DIR"
+          docker push "${image}:${IMAGE_TAG}"
+          docker push "${image}:${GITHUB_SHA}"
+
+      - name: Upload Terraform configuration
+        uses: hashicorp/tfc-workflows-github/actions/upload-configuration@v1.3.2
+        id: upload
+        with:
+          hostname: app.terraform.io
+          token: ${{ secrets.STRIPEWEBHOOK_TF_API_TOKEN }}
+          organization: ${{ vars.STRIPEWEBHOOK_TF_CLOUD_ORGANIZATION }}
+          workspace: ${{ env.TF_WORKSPACE_NAME }}
+          directory: ${{ env.TF_DIR }}
+
+      - name: Create run
+        uses: hashicorp/tfc-workflows-github/actions/create-run@v1.3.2
+        id: run
+        with:
+          hostname: app.terraform.io
+          token: ${{ secrets.STRIPEWEBHOOK_TF_API_TOKEN }}
+          organization: ${{ vars.STRIPEWEBHOOK_TF_CLOUD_ORGANIZATION }}
+          workspace: ${{ env.TF_WORKSPACE_NAME }}
+          configuration_version: ${{ steps.upload.outputs.configuration_version_id }}
+          message: ${{ env.RUN_MESSAGE }}
+          plan_only: false
+
+      - name: Apply run
+        if: ${{ env.AUTO_APPLY == 'true' }}
+        uses: hashicorp/tfc-workflows-github/actions/apply-run@v1.3.2
+        with:
+          hostname: app.terraform.io
+          token: ${{ secrets.STRIPEWEBHOOK_TF_API_TOKEN }}
+          run: ${{ steps.run.outputs.run_id }}
+          comment: ${{ env.RUN_MESSAGE }}
