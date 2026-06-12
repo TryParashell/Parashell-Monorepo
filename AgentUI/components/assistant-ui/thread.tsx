@@ -1,4 +1,4 @@
-"use client"
+"use client";
 
 import {
   ArrowDownIcon,
@@ -10,7 +10,7 @@ import {
   PencilIcon,
   RefreshCwIcon,
   SquareIcon,
-} from "lucide-react"
+} from "lucide-react";
 import {
   ActionBarPrimitive,
   AuiIf,
@@ -19,50 +19,46 @@ import {
   ErrorPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
-} from "@assistant-ui/react"
-import "@assistant-ui/react-markdown/styles/dot.css"
-import { Button } from "@/components/ui/button"
-import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button"
-import { MarkdownText } from "@/components/assistant-ui/markdown-text"
-import { ToolFallback } from "@/components/assistant-ui/tool-fallback"
-import { Reasoning, ReasoningGroup } from "@/components/assistant-ui/reasoning"
+} from "@assistant-ui/react";
+import "@assistant-ui/react-markdown/styles/dot.css";
+import { Button } from "@/components/ui/button";
+import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
+import { MarkdownText } from "@/components/assistant-ui/markdown-text";
+import { ToolFallback } from "@/components/assistant-ui/tool-fallback";
+import { Reasoning, ReasoningGroup } from "@/components/assistant-ui/reasoning";
 import {
   ComposerAddAttachment,
   ComposerAttachments,
   UserMessageAttachments,
-} from "@/components/assistant-ui/attachment"
-import { ModelSelector } from "@/components/assistant-ui/model-selector"
-import { SettingsCommand } from "@/components/assistant-ui/settings-command"
-import { LegalNotice } from "@/components/assistant-ui/legal-notice"
-import { ChatTitle } from "@/components/assistant-ui/chat-title"
-import { ChatsCommand } from "@/components/assistant-ui/chats-command"
-import { SET_CHAT_NAME_TOOL } from "@/lib/chat-title-tool"
-import { useChatSessionStore } from "@/lib/chat-session-store"
-import { KeyReturnIcon } from "@phosphor-icons/react"
-import { cn } from "@/lib/utils"
-import Image from "next/image"
+} from "@/components/assistant-ui/attachment";
+import { ModelSelector } from "@/components/assistant-ui/model-selector";
+import { SettingsCommand } from "@/components/assistant-ui/settings-command";
+import { LegalNotice } from "@/components/assistant-ui/legal-notice";
+import { ChatTitle } from "@/components/assistant-ui/chat-title";
+import { ChatsCommand } from "@/components/assistant-ui/chats-command";
+import { SET_CHAT_NAME_TOOL } from "@/lib/chat-title-tool";
+import { useChatSessionStore } from "@/lib/chat-session-store";
+import { KeyReturnIcon } from "@phosphor-icons/react";
+import { cn } from "@/lib/utils";
+import Image from "next/image";
 
-const HiddenTool = () => null
+const HiddenTool = () => null;
 
 function ThreadTopBar() {
-  const hasTitle = useChatSessionStore((s) => s.activeId !== null)
-
-  if (!hasTitle) return null
-
   return (
     <div className="animate-in slide-in-from-top-4 fade-in pointer-events-none absolute inset-x-2 top-2 z-30 duration-300 ease-out">
-      <div className="@container pointer-events-auto flex h-11 items-center gap-2 rounded-2xl bg-background/55 px-3 shadow-lg backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/40">
+      <div className="@container pointer-events-auto flex h-11 items-center gap-2 rounded-2xl border bg-background/55 px-3 shadow-lg backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/40">
         <ChatTitle />
         <div className="ml-auto flex shrink-0 items-center">
           <ChatsCommand />
         </div>
       </div>
     </div>
-  )
+  );
 }
 
 export function Thread() {
-  const hasTitle = useChatSessionStore((s) => s.activeId !== null)
+  const hasTitle = useChatSessionStore((s) => s.activeId !== null);
 
   return (
     <ThreadPrimitive.Root
@@ -80,7 +76,7 @@ export function Thread() {
         turnAnchor="top"
         className={cn(
           "relative flex flex-1 flex-col overflow-x-hidden overflow-y-auto scroll-smooth px-4 pt-4 transition-[padding] duration-300",
-          hasTitle && "pt-16"
+          "pt-16",
         )}
       >
         <ThreadPrimitive.Empty>
@@ -100,7 +96,7 @@ export function Thread() {
         <div
           className={cn(
             "mx-auto flex w-full max-w-[var(--thread-max-width)] flex-1 flex-col transition-opacity duration-300",
-            hasTitle ? "opacity-100" : "pointer-events-none opacity-0"
+            hasTitle ? "opacity-100" : "pointer-events-none opacity-0",
           )}
           aria-hidden={!hasTitle}
         >
@@ -129,7 +125,7 @@ export function Thread() {
         </ThreadPrimitive.ViewportFooter>
       </ThreadPrimitive.Viewport>
     </ThreadPrimitive.Root>
-  )
+  );
 }
 
 function Composer() {
@@ -147,7 +143,7 @@ function Composer() {
         <ComposerAction />
       </ComposerPrimitive.AttachmentDropzone>
     </ComposerPrimitive.Root>
-  )
+  );
 }
 
 function ComposerAction() {
@@ -186,7 +182,7 @@ function ComposerAction() {
         </ComposerPrimitive.Cancel>
       </AuiIf>
     </div>
-  )
+  );
 }
 
 function ThreadScrollToBottom() {
@@ -200,7 +196,7 @@ function ThreadScrollToBottom() {
         <ArrowDownIcon />
       </TooltipIconButton>
     </ThreadPrimitive.ScrollToBottom>
-  )
+  );
 }
 
 function UserMessage() {
@@ -220,7 +216,7 @@ function UserMessage() {
       </div>
       <BranchPicker className="col-span-full col-start-1 row-start-3 -mr-1 justify-end" />
     </MessagePrimitive.Root>
-  )
+  );
 }
 
 function UserActionBar() {
@@ -236,7 +232,7 @@ function UserActionBar() {
         </TooltipIconButton>
       </ActionBarPrimitive.Edit>
     </ActionBarPrimitive.Root>
-  )
+  );
 }
 
 function EditComposer() {
@@ -259,7 +255,7 @@ function EditComposer() {
         </div>
       </ComposerPrimitive.Root>
     </MessagePrimitive.Root>
-  )
+  );
 }
 
 function AssistantMessage() {
@@ -297,7 +293,7 @@ function AssistantMessage() {
         <AssistantActionBar />
       </div>
     </MessagePrimitive.Root>
-  )
+  );
 }
 
 function MessageError() {
@@ -307,7 +303,7 @@ function MessageError() {
         <ErrorPrimitive.Message className="line-clamp-2" />
       </ErrorPrimitive.Root>
     </MessagePrimitive.Error>
-  )
+  );
 }
 
 function AssistantActionBar() {
@@ -333,7 +329,7 @@ function AssistantActionBar() {
         </TooltipIconButton>
       </ActionBarPrimitive.Reload>
     </ActionBarPrimitive.Root>
-  )
+  );
 }
 
 function BranchPicker({
@@ -345,7 +341,7 @@ function BranchPicker({
       hideWhenSingleBranch
       className={cn(
         "mr-2 -ml-2 inline-flex items-center text-xs text-muted-foreground",
-        className
+        className,
       )}
       {...rest}
     >
@@ -363,5 +359,5 @@ function BranchPicker({
         </TooltipIconButton>
       </BranchPickerPrimitive.Next>
     </BranchPickerPrimitive.Root>
-  )
+  );
 }

@@ -1,15 +1,16 @@
-"use client"
+"use client";
 
-import * as React from "react"
-import { useAssistantRuntime } from "@assistant-ui/react"
+import * as React from "react";
+import { useAssistantRuntime } from "@assistant-ui/react";
 import {
   ArchiveIcon,
   ArrowSquareOutIcon,
+  PlusIcon,
   StarIcon,
   TrashIcon,
-} from "@phosphor-icons/react"
+} from "@phosphor-icons/react";
 
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/ui/button";
 import {
   CommandDialog,
   CommandEmpty,
@@ -17,64 +18,65 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-} from "@/components/ui/command"
-import { useChatSessionStore, type ChatSession } from "@/lib/chat-session-store"
+} from "@/components/ui/command";
+import {
+  useChatSessionStore,
+  type ChatSession,
+} from "@/lib/chat-session-store";
 import {
   archiveChatSession,
   deleteChatSession,
   openChatSession,
-} from "@/lib/chat-session-sync"
-import { resolvePhosphorIcon } from "@/lib/phosphor-icon"
-import { cn } from "@/lib/utils"
+  startNewChat,
+} from "@/lib/chat-session-sync";
+import { resolvePhosphorIcon } from "@/lib/phosphor-icon";
+import { cn } from "@/lib/utils";
 
-const MAX_VISIBLE = 50
-const MAX_TITLE_CHARS = 17
+const MAX_VISIBLE = 50;
+const MAX_TITLE_CHARS = 17;
 
 function truncate(value: string): string {
-  if (value.length <= MAX_TITLE_CHARS) return value
-  return `${value.slice(0, MAX_TITLE_CHARS - 1).trimEnd()}…`
+  if (value.length <= MAX_TITLE_CHARS) return value;
+  return `${value.slice(0, MAX_TITLE_CHARS - 1).trimEnd()}…`;
 }
 
 function sortSessions(a: ChatSession, b: ChatSession): number {
-  if (a.starred !== b.starred) return a.starred ? -1 : 1
-  return b.updatedAt - a.updatedAt
+  if (a.starred !== b.starred) return a.starred ? -1 : 1;
+  return b.updatedAt - a.updatedAt;
 }
 
 function ChatRow({
   session,
   onClose,
 }: {
-  session: ChatSession
-  onClose: () => void
+  session: ChatSession;
+  onClose: () => void;
 }) {
-  const runtime = useAssistantRuntime()
-  const toggleStarred = useChatSessionStore((s) => s.toggleStarred)
-  const activeId = useChatSessionStore((s) => s.activeId)
+  const runtime = useAssistantRuntime();
+  const toggleStarred = useChatSessionStore((s) => s.toggleStarred);
+  const activeId = useChatSessionStore((s) => s.activeId);
 
-  const Icon = resolvePhosphorIcon(session.icon)
-  const isActive = activeId === session.id
+  const Icon = resolvePhosphorIcon(session.icon);
+  const isActive = activeId === session.id;
 
   const open = () => {
-    openChatSession(runtime, session.id)
-    onClose()
-  }
+    openChatSession(runtime, session.id);
+    onClose();
+  };
 
   return (
     <CommandItem
       value={`${session.name} ${session.id}`}
       onSelect={open}
-      className={cn(
-        "group/chat-row gap-0 px-1.5",
-        isActive && "bg-accent/60"
-      )}
+      className={cn("group/chat-row gap-0 px-1.5", isActive && "bg-accent/60")}
     >
       <span
         role="button"
         tabIndex={-1}
         aria-label={session.starred ? "Unstar chat" : "Star chat"}
         onClick={(event) => {
-          event.stopPropagation()
-          toggleStarred(session.id)
+          event.stopPropagation();
+          toggleStarred(session.id);
         }}
         onPointerDown={(event) => event.stopPropagation()}
         className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-muted"
@@ -83,9 +85,7 @@ function ChatRow({
           weight={session.starred ? "fill" : "regular"}
           className={cn(
             "size-4",
-            session.starred
-              ? "text-amber-400! "
-              : "text-muted-foreground"
+            session.starred ? "text-amber-400! " : "text-muted-foreground",
           )}
         />
       </span>
@@ -106,8 +106,8 @@ function ChatRow({
           tabIndex={-1}
           aria-label="Open chat"
           onClick={(event) => {
-            event.stopPropagation()
-            open()
+            event.stopPropagation();
+            open();
           }}
           onPointerDown={(event) => event.stopPropagation()}
           className="flex size-7 cursor-pointer items-center justify-center rounded-md hover:bg-muted"
@@ -119,8 +119,8 @@ function ChatRow({
           tabIndex={-1}
           aria-label="Archive chat"
           onClick={(event) => {
-            event.stopPropagation()
-            archiveChatSession(runtime, session.id)
+            event.stopPropagation();
+            archiveChatSession(runtime, session.id);
           }}
           onPointerDown={(event) => event.stopPropagation()}
           className="flex size-7 cursor-pointer items-center justify-center rounded-md hover:bg-muted"
@@ -132,8 +132,8 @@ function ChatRow({
           tabIndex={-1}
           aria-label="Delete chat"
           onClick={(event) => {
-            event.stopPropagation()
-            deleteChatSession(runtime, session.id)
+            event.stopPropagation();
+            deleteChatSession(runtime, session.id);
           }}
           onPointerDown={(event) => event.stopPropagation()}
           className="flex size-7 cursor-pointer items-center justify-center rounded-md hover:bg-destructive/10"
@@ -142,19 +142,25 @@ function ChatRow({
         </span>
       </span>
     </CommandItem>
-  )
+  );
 }
 
 export function ChatsCommand() {
-  const [open, setOpen] = React.useState(false)
-  const sessions = useChatSessionStore((s) => s.sessions)
+  const [open, setOpen] = React.useState(false);
+  const runtime = useAssistantRuntime();
+  const sessions = useChatSessionStore((s) => s.sessions);
 
   const visible = React.useMemo(() => {
     return Object.values(sessions)
       .filter((session) => !session.archived)
       .sort(sortSessions)
-      .slice(0, MAX_VISIBLE)
-  }, [sessions])
+      .slice(0, MAX_VISIBLE);
+  }, [sessions]);
+
+  const handleNewChat = () => {
+    startNewChat(runtime);
+    setOpen(false);
+  };
 
   return (
     <>
@@ -174,7 +180,19 @@ export function ChatsCommand() {
         description="Search and open your chats"
         className="sm:max-w-xl"
       >
-        <CommandInput placeholder="Search chats..." />
+        <div className="relative">
+          <CommandInput placeholder="Search chats..." />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="New chat"
+            onClick={handleNewChat}
+            className="absolute top-1/2 right-10 size-7 -translate-y-1/2"
+          >
+            <PlusIcon weight="bold" className="size-4 text-foreground!" />
+          </Button>
+        </div>
         <CommandList className="max-h-[60vh]">
           <CommandEmpty>No chats found.</CommandEmpty>
           <CommandGroup heading={`Chats (${visible.length})`}>
@@ -189,5 +207,5 @@ export function ChatsCommand() {
         </CommandList>
       </CommandDialog>
     </>
-  )
+  );
 }
