@@ -230,10 +230,17 @@ class McpProcessBridge(QObject):
 
 class _EmbedWindow(QtWidgets.QWidget):
     def __init__(self, bridge: McpProcessBridge) -> None:
-        super().__init__(None, QtCore.Qt.WindowType.FramelessWindowHint)
+        super().__init__(
+            None,
+            QtCore.Qt.WindowType.FramelessWindowHint
+            | QtCore.Qt.WindowType.Tool
+            | QtCore.Qt.WindowType.NoDropShadowWindowHint,
+        )
         self._bridge = bridge
         self.setObjectName("ParashellAgentEmbedWindow")
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose, False)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_NativeWindow, True)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_QuitOnClose, False)
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self._bridge.shutdown()
