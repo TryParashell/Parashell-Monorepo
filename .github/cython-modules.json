@@ -1,5 +1,8 @@
 {
   "Bridge": {
     "skip_compile": ["bridge_prompts.py", "discovery.py"]
+  },
+  "Agent": {
+    "skip_compile": ["agent_config.py", "agent_embed.py"]
   }
 }
