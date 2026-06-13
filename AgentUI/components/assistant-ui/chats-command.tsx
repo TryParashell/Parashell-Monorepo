@@ -19,6 +19,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   useChatSessionStore,
   type ChatSession,
@@ -193,17 +194,19 @@ export function ChatsCommand() {
             <PlusIcon weight="bold" className="size-4 text-foreground!" />
           </Button>
         </div>
-        <CommandList className="max-h-[60vh]">
+        <CommandList className="max-h-none overflow-y-visible">
           <CommandEmpty>No chats found.</CommandEmpty>
-          <CommandGroup heading={`Chats (${visible.length})`}>
-            {visible.map((session) => (
-              <ChatRow
-                key={session.id}
-                session={session}
-                onClose={() => setOpen(false)}
-              />
-            ))}
-          </CommandGroup>
+          <ScrollArea className="max-h-[min(60vh,18.5rem)]">
+            <CommandGroup heading={`Chats (${visible.length})`}>
+              {visible.map((session) => (
+                <ChatRow
+                  key={session.id}
+                  session={session}
+                  onClose={() => setOpen(false)}
+                />
+              ))}
+            </CommandGroup>
+          </ScrollArea>
         </CommandList>
       </CommandDialog>
     </>
