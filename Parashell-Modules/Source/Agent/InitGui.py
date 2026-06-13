@@ -187,10 +187,49 @@ def _assign_to_job(proc):
         kernel32.CloseHandle(handle)
 
 
+def _detect_mode():
+    app = QtWidgets.QApplication.instance()
+    platform = ""
+    if app is not None:
+        try:
+            platform = QtGui.QGuiApplication.platformName().lower()
+        except Exception:
+            platform = ""
+    if platform in ("windows", "xcb"):
+        return agent_config.MODE_EMBED
+    return agent_config.MODE_OVERLAY
+
+
 class _ChildSignals(QObject):
     winId = Signal(int)
     exited = Signal(int)
     log = Signal(str)
+    ready = Signal()
+    focus = Signal(bool)
+
+
+class _HostEventFilter(QObject):
+    _TRACKED = None
+
+    def __init__(self, owner):
+        super().__init__()
+        self._owner = owner
+        if _HostEventFilter._TRACKED is None:
+            _HostEventFilter._TRACKED = {
+                QtCore.QEvent.Type.Move,
+                QtCore.QEvent.Type.Resize,
+                QtCore.QEvent.Type.Show,
+                QtCore.QEvent.Type.Hide,
+                QtCore.QEvent.Type.WindowStateChange,
+                QtCore.QEvent.Type.WindowActivate,
+                QtCore.QEvent.Type.WindowDeactivate,
+                QtCore.QEvent.Type.LayoutRequest,
+            }
+
+    def eventFilter(self, obj, event):
+        if event.type() in _HostEventFilter._TRACKED:
+            self._owner._on_host_event()
+        return False
 
 
 class AgentSidebar:
@@ -210,11 +249,25 @@ class AgentSidebar:
         self._shutting_down = False
         self._toolbar = None
 
+        self._mode = agent_config.MODE_EMBED
+        self._child_ready = False
+        self._freecad_active = True
+        self._agent_active = False
+        self._stdin_lock = threading.Lock()
+        self._event_filter = None
+        self._resync_timer = None
+        self._show_timer = None
+        self._last_geom = None
+        self._last_show = None
+
         self._signals.winId.connect(self._on_child_winid)
         self._signals.exited.connect(self._on_child_exited)
         self._signals.log.connect(self._on_child_log)
+        self._signals.ready.connect(self._on_child_ready)
+        self._signals.focus.connect(self._on_child_focus)
 
     def start(self):
+        self._mode = _detect_mode()
         self._build_ui()
         self._launch_child()
         self._register_shutdown_hooks()
@@ -365,12 +418,16 @@ class AgentSidebar:
             bridge_dir,
             "--width",
             str(agent_config.DEFAULT_SIDEBAR_WIDTH),
+            "--mode",
+            self._mode,
         ]
 
         env = os.environ.copy()
         module_dir = _module_dir()
         existing = env.get("PYTHONPATH", "")
         env["PYTHONPATH"] = module_dir + (os.pathsep + existing if existing else "")
+        if sys.platform.startswith("linux"):
+            env["QT_QPA_PLATFORM"] = "xcb"
 
         popen_kwargs = {
             "cwd": module_dir,
@@ -424,6 +481,11 @@ class AgentSidebar:
                     self._signals.winId.emit(int(value))
                 except ValueError:
                     pass
+            elif line == agent_config.EMBED_READY_MARKER:
+                self._signals.ready.emit()
+            elif line.startswith(agent_config.FOCUS_MARKER):
+                value = line[len(agent_config.FOCUS_MARKER) :].strip()
+                self._signals.focus.emit(value not in ("0", "false", "False", ""))
             else:
                 self._signals.log.emit(line)
         code = proc.wait()
@@ -440,6 +502,8 @@ class AgentSidebar:
                 self._signals.log.emit(line)
 
     def _on_child_winid(self, win_id):
+        if self._mode != agent_config.MODE_EMBED:
+            return
         if self._embedded or win_id <= 0:
             return
         if self._host_widget is None:
@@ -471,6 +535,9 @@ class AgentSidebar:
     def _on_child_exited(self, code):
         self._process = None
         self._embedded = False
+        self._child_ready = False
+        self._agent_active = False
+        self._teardown_overlay_tracking()
         if self._container is not None:
             self._container.deleteLater()
             self._container = None
@@ -485,6 +552,164 @@ class AgentSidebar:
 
     def _on_child_log(self, line):
         FreeCAD.Console.PrintMessage(f"Parashell Agent: {line}\n")
+
+    def _on_child_ready(self):
+        if self._mode != agent_config.MODE_OVERLAY:
+            return
+        self._child_ready = True
+        self._install_overlay_tracking()
+        if self._stack is not None and self._host_widget is not None:
+            self._stack.setCurrentWidget(self._host_widget)
+        self._push_geometry(force=True)
+        self._recompute_visibility()
+        FreeCAD.Console.PrintMessage("Parashell Agent: overlay sidebar active.\n")
+
+    def _on_child_focus(self, active):
+        self._agent_active = bool(active)
+        self._recompute_visibility()
+
+    def _on_app_state(self, app_state):
+        self._freecad_active = app_state == QtCore.Qt.ApplicationState.ApplicationActive
+        self._recompute_visibility()
+
+    def _on_host_event(self):
+        if self._mode != agent_config.MODE_OVERLAY or not self._child_ready:
+            return
+        self._push_geometry()
+        self._recompute_visibility()
+
+    def _install_overlay_tracking(self):
+        main_window = self._main_window()
+        if main_window is None or self._event_filter is not None:
+            return
+
+        self._event_filter = _HostEventFilter(self)
+        main_window.installEventFilter(self._event_filter)
+        if self._dock is not None:
+            self._dock.installEventFilter(self._event_filter)
+            try:
+                self._dock.visibilityChanged.connect(self._on_host_event)
+                self._dock.topLevelChanged.connect(self._on_host_event)
+                self._dock.dockLocationChanged.connect(self._on_host_event)
+            except Exception:
+                pass
+        if self._host_widget is not None:
+            self._host_widget.installEventFilter(self._event_filter)
+
+        app = QtWidgets.QApplication.instance()
+        if app is not None:
+            try:
+                app.applicationStateChanged.connect(self._on_app_state)
+                self._freecad_active = (
+                    app.applicationState()
+                    == QtCore.Qt.ApplicationState.ApplicationActive
+                )
+            except Exception:
+                pass
+
+        self._resync_timer = QtCore.QTimer()
+        self._resync_timer.setInterval(200)
+        self._resync_timer.timeout.connect(self._on_resync_tick)
+        self._resync_timer.start()
+
+    def _on_resync_tick(self):
+        if self._mode != agent_config.MODE_OVERLAY or not self._child_ready:
+            return
+        self._push_geometry()
+        self._recompute_visibility()
+
+    def _overlay_geometry(self):
+        host = self._host_widget
+        if host is None or not host.isVisible():
+            return None
+        top_left = host.mapToGlobal(QtCore.QPoint(0, 0))
+        size = host.size()
+        if size.width() <= 0 or size.height() <= 0:
+            return None
+        return (top_left.x(), top_left.y(), size.width(), size.height())
+
+    def _push_geometry(self, force=False):
+        geom = self._overlay_geometry()
+        if geom is None:
+            return
+        if not force and geom == self._last_geom:
+            return
+        self._last_geom = geom
+        self._send_to_child(
+            "%s%d,%d,%d,%d"
+            % (agent_config.GEOM_MARKER, geom[0], geom[1], geom[2], geom[3])
+        )
+
+    def _visibility_desired(self):
+        if not self._child_ready:
+            return False
+        dock = self._dock
+        main_window = self._main_window()
+        if dock is None or main_window is None:
+            return False
+        if not dock.isVisible() or dock.isMinimized():
+            return False
+        if main_window.isMinimized() or not main_window.isVisible():
+            return False
+        host_geom = self._overlay_geometry()
+        if host_geom is None:
+            return False
+        return self._freecad_active or self._agent_active
+
+    def _recompute_visibility(self):
+        if self._mode != agent_config.MODE_OVERLAY:
+            return
+        if self._show_timer is None:
+            self._show_timer = QtCore.QTimer()
+            self._show_timer.setSingleShot(True)
+            self._show_timer.timeout.connect(self._apply_visibility)
+        self._show_timer.start(120)
+
+    def _apply_visibility(self):
+        desired = self._visibility_desired()
+        if desired == self._last_show:
+            return
+        self._last_show = desired
+        if desired:
+            self._push_geometry(force=True)
+        self._send_to_child(agent_config.SHOW_MARKER + ("1" if desired else "0"))
+
+    def _send_to_child(self, line):
+        proc = self._process
+        if proc is None or proc.stdin is None:
+            return
+        data = (line + "\n").encode("utf-8")
+        with self._stdin_lock:
+            try:
+                proc.stdin.write(data)
+                proc.stdin.flush()
+            except (BrokenPipeError, ValueError, OSError):
+                pass
+
+    def _teardown_overlay_tracking(self):
+        if self._resync_timer is not None:
+            self._resync_timer.stop()
+            self._resync_timer = None
+        if self._show_timer is not None:
+            self._show_timer.stop()
+            self._show_timer = None
+        app = QtWidgets.QApplication.instance()
+        if app is not None:
+            try:
+                app.applicationStateChanged.disconnect(self._on_app_state)
+            except Exception:
+                pass
+        if self._event_filter is not None:
+            main_window = self._main_window()
+            if main_window is not None:
+                main_window.removeEventFilter(self._event_filter)
+            if self._dock is not None:
+                self._dock.removeEventFilter(self._event_filter)
+            if self._host_widget is not None:
+                self._host_widget.removeEventFilter(self._event_filter)
+            self._event_filter = None
+        self._last_geom = None
+        self._last_show = None
 
     def _schedule_retry(self):
         if self._shutting_down:
@@ -507,6 +732,7 @@ class AgentSidebar:
         self._shutting_down = True
         if self._retry_timer is not None:
             self._retry_timer.stop()
+        self._teardown_overlay_tracking()
         proc = self._process
         if proc is not None:
             try:
