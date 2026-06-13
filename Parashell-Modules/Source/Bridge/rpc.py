@@ -4,18 +4,22 @@ import FreeCADGui
 import base64
 import contextlib
 import hashlib
+import hmac
 import io
 import ipaddress
 import math
 import os
 import queue
+import secrets
 import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Any
-from xmlrpc.server import SimpleXMLRPCServer
+from xmlrpc.server import SimpleXMLRPCRequestHandler, SimpleXMLRPCServer
+
+import discovery
 
 QtCore = None
 
@@ -1879,9 +1883,32 @@ def _get_parts_list() -> list[str]:
     return parts
 
 
+class _AuthenticatedRPCRequestHandler(SimpleXMLRPCRequestHandler):
+    def do_POST(self):
+        expected = getattr(self.server, "_auth_token", None)
+        if expected is not None:
+            provided = self._bearer_token()
+            if provided is None or not hmac.compare_digest(provided, expected):
+                self.send_response(401)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        return super().do_POST()
+
+    def _bearer_token(self):
+        header = self.headers.get("Authorization", "")
+        prefix = "Bearer "
+        if header.startswith(prefix):
+            value = header[len(prefix) :].strip()
+            return value or None
+        return None
+
+
 class LocalOnlyXMLRPCServer(SimpleXMLRPCServer):
-    def __init__(self, addr, **kwargs):
+    def __init__(self, addr, auth_token=None, **kwargs):
         self._allowed_network = ipaddress.ip_network("127.0.0.0/8")
+        self._auth_token = auth_token
         super().__init__(addr, **kwargs)
 
     def verify_request(self, request, client_address):
@@ -6576,22 +6603,58 @@ rpc_server_thread = None
 rpc_server_instance = None
 
 
+def _create_rpc_server(host, port, token):
+    handler = _AuthenticatedRPCRequestHandler
+    try:
+        return LocalOnlyXMLRPCServer(
+            (host, port),
+            auth_token=token,
+            allow_none=True,
+            logRequests=False,
+            requestHandler=handler,
+        )
+    except OSError:
+        return LocalOnlyXMLRPCServer(
+            (host, 0),
+            auth_token=token,
+            allow_none=True,
+            logRequests=False,
+            requestHandler=handler,
+        )
+
+
 def start_rpc_server(port=9875):
     global rpc_server_thread, rpc_server_instance
 
     if rpc_server_instance:
         return True
 
-    rpc_server_instance = LocalOnlyXMLRPCServer(
-        ("localhost", port), allow_none=True, logRequests=False
-    )
-    rpc_server_instance.register_instance(FreeCADRPC())
+    host = "127.0.0.1"
+    token = secrets.token_urlsafe(32)
+
+    server = _create_rpc_server(host, port, token)
+    server.register_instance(FreeCADRPC())
+    rpc_server_instance = server
+
+    bound_host, bound_port = server.server_address[0], server.server_address[1]
+
+    try:
+        discovery.publish(
+            host=bound_host,
+            port=bound_port,
+            token=token,
+            pid=os.getpid(),
+        )
+    except Exception as exc:
+        FreeCAD.Console.PrintWarning(
+            f"Parashell MCP: Could not publish bridge discovery descriptor: {exc}\n"
+        )
 
     def server_loop():
         FreeCAD.Console.PrintMessage(
-            f"Parashell MCP RPC Server started at localhost:{port}\n"
+            f"Parashell MCP RPC Server started at {bound_host}:{bound_port}\n"
         )
-        rpc_server_instance.serve_forever()
+        server.serve_forever()
 
     rpc_server_thread = threading.Thread(target=server_loop, daemon=True)
     rpc_server_thread.start()
@@ -6607,4 +6670,5 @@ def stop_rpc_server():
         rpc_server_thread.join()
         rpc_server_instance = None
         rpc_server_thread = None
+        discovery.clear()
         FreeCAD.Console.PrintMessage("Parashell MCP RPC Server stopped.\n")

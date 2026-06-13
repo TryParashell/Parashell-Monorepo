@@ -117,8 +117,9 @@ def _init_mcp_bridge():
             if result:
                 if indicator:
                     indicator.set_running()
+                address = rpc.rpc_server_instance.server_address
                 FreeCAD.Console.PrintMessage(
-                    "Parashell MCP: RPC server running on localhost:9875 (retry succeeded)\n"
+                    f"Parashell MCP: RPC server running on {address[0]}:{address[1]} (retry succeeded)\n"
                 )
                 QtCore.QTimer.singleShot(1500, boot_mcp_bridge)
                 return
@@ -155,8 +156,9 @@ def _init_mcp_bridge():
             if result:
                 if indicator:
                     indicator.set_running()
+                address = rpc.rpc_server_instance.server_address
                 FreeCAD.Console.PrintMessage(
-                    "Parashell MCP: RPC server running on localhost:9875\n"
+                    f"Parashell MCP: RPC server running on {address[0]}:{address[1]}\n"
                 )
                 QtCore.QTimer.singleShot(1500, boot_mcp_bridge)
                 return

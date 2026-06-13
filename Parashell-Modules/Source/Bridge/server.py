@@ -108,14 +108,6 @@ def _plugin_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
-def _rpc_host():
-    return "localhost"
-
-
-def _rpc_port():
-    return 9875
-
-
 def is_running():
     global _process
     with _lock:
@@ -175,8 +167,6 @@ def start():
             python,
             "-c",
             "import bridge; bridge.main()",
-            "--host",
-            _rpc_host(),
         ]
 
         _create_win_job()
@@ -222,8 +212,8 @@ def start():
             return False
 
     FreeCAD.Console.PrintMessage(
-        f"Parashell MCP: Bridge server started (PID {_process.pid}), "
-        f"connecting to RPC at {_rpc_host()}:{_rpc_port()}\n"
+        f"Parashell MCP: Bridge server started (PID {_process.pid}); "
+        "endpoint resolved via secure discovery.\n"
     )
     return True
 

@@ -15,6 +15,8 @@ from mcp.types import ImageContent, TextContent
 
 import validators
 
+import discovery
+
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
@@ -578,10 +580,8 @@ def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int)
 
 
 class ParashellConnection:
-    def __init__(self, host: str = "localhost", port: int = 9875):
-        self.server = xmlrpc.client.ServerProxy(
-            f"http://{host}:{port}", allow_none=True
-        )
+    def __init__(self, host: str, port: int, token: str):
+        self.server = discovery.make_server_proxy(host, port, token)
 
     def disconnect(self) -> None:
         transport = getattr(self.server, "_ServerProxy__transport", None)
@@ -1014,7 +1014,9 @@ class ParashellConnection:
 @dataclass
 class ServerState:
     only_text_feedback: bool = False
-    rpc_host: str = "localhost"
+    rpc_host: str | None = None
+    rpc_port: int | None = None
+    rpc_token: str | None = None
     parashell_connection: ParashellConnection | None = None
     view_baselines: dict[str, str] = field(default_factory=dict)
 
@@ -1059,15 +1061,31 @@ mcp = FastMCP(
 )
 
 
+def _resolve_endpoint() -> tuple[str, int, str]:
+    if state.rpc_host and state.rpc_port and state.rpc_token:
+        return state.rpc_host, state.rpc_port, state.rpc_token
+    descriptor = discovery.discover(timeout=10.0)
+    if descriptor is None:
+        raise Exception(
+            "Could not locate the Parashell bridge. Make sure the Parashell addon is running."
+        )
+    return descriptor["host"], descriptor["port"], descriptor["token"]
+
+
 def get_parashell_connection() -> ParashellConnection:
     if state.parashell_connection is None:
-        state.parashell_connection = ParashellConnection(host=state.rpc_host, port=9875)
-        if not state.parashell_connection.ping():
-            logger.error("Failed to ping Parashell")
-            state.parashell_connection = None
+        host, port, token = _resolve_endpoint()
+        connection = ParashellConnection(host, port, token)
+        try:
+            reachable = connection.ping()
+        except Exception as exc:
+            logger.error(f"Failed to ping Parashell: {exc}")
+            reachable = False
+        if not reachable:
             raise Exception(
                 "Failed to connect to Parashell. Make sure the Parashell addon is running."
             )
+        state.parashell_connection = connection
     return state.parashell_connection
 
 
@@ -4307,14 +4325,32 @@ def main():
     parser.add_argument(
         "--host",
         type=_validate_host,
-        default="localhost",
-        help="Host address of the Parashell RPC server to connect to (default: localhost)",
+        default=None,
+        help="Override the Parashell RPC host (defaults to secure discovery)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Override the Parashell RPC port (defaults to secure discovery)",
+    )
+    parser.add_argument(
+        "--token",
+        default=None,
+        help="Override the Parashell RPC auth token (defaults to secure discovery)",
     )
     args = parser.parse_args()
     state.only_text_feedback = args.only_text_feedback
     state.rpc_host = args.host
+    state.rpc_port = args.port
+    state.rpc_token = args.token
     logger.info(f"Only text feedback: {state.only_text_feedback}")
-    logger.info(f"Connecting to Parashell RPC server at: {state.rpc_host}")
+    if state.rpc_host and state.rpc_port and state.rpc_token:
+        logger.info(
+            f"Using explicit Parashell RPC endpoint at: {state.rpc_host}:{state.rpc_port}"
+        )
+    else:
+        logger.info("Using secure discovery to locate the Parashell RPC server")
     import bridge_prompts
 
     bridge_prompts.register()
