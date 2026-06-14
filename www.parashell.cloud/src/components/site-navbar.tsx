@@ -4,9 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import Spline from "@splinetool/react-spline";
 import type { Application, SPEObject } from "@splinetool/runtime";
-import { List } from "@phosphor-icons/react";
+import { List, CaretRightIcon } from "@phosphor-icons/react";
 
 import { cn } from "@/lib/utils";
+import { EyeCatchButton } from "@/components/eye-catch-button";
 import {
   NavigationMenu,
   NavigationMenuContent,
@@ -32,6 +33,8 @@ import {
 } from "@/components/ui/accordion";
 
 const SPLINE_SCENE = "/ui-assets/spline/para_logo.spline";
+
+const WAITLIST_URL = "https://waitlist.parashell.cloud";
 
 const LOGO_OBJECT_NAME = "logo";
 const ORBIT_DURATION = 2300;
@@ -317,6 +320,16 @@ export function SiteNavbar() {
                   <Link href="/enterprise">Enterprise</Link>
                 </NavigationMenuLink>
               </NavigationMenuItem>
+
+              <NavigationMenuItem>
+                <EyeCatchButton
+                  href={WAITLIST_URL}
+                  icon={<CaretRightIcon weight="bold" />}
+                  className="w-auto font-mono text-xs tracking-widest uppercase"
+                >
+                  Waitlist
+                </EyeCatchButton>
+              </NavigationMenuItem>
             </NavigationMenuList>
           </NavigationMenu>
         </nav>
@@ -401,6 +414,14 @@ export function SiteNavbar() {
                     Enterprise
                   </Link>
                 </SheetClose>
+
+                <EyeCatchButton
+                  href={WAITLIST_URL}
+                  icon={<CaretRightIcon weight="bold" />}
+                  className="font-mono text-xs tracking-widest uppercase"
+                >
+                  Waitlist
+                </EyeCatchButton>
               </nav>
             </SheetContent>
           </Sheet>

@@ -199,6 +199,10 @@
   --base: var(--color-red-600);
 }
 
+@utility duration-16ms {
+  transition-duration: 16ms;
+}
+
 @layer base {
   * {
     border-color: var(--border);
@@ -322,6 +326,12 @@
     color: #ffffff;
   }
 
+  .navbar .navbar-menu-item > svg {
+    top: 0;
+    align-self: center;
+    transform: translateY(-0.5px);
+  }
+
   .navbar[data-collapsed="true"][data-hovered="false"] .navbar-bar {
     grid-template-columns: auto 0fr;
     gap: 0;
@@ -370,6 +380,12 @@
     gap: 0.5rem;
     padding-inline: 1rem;
     padding-block-end: 1rem;
+  }
+
+  .navbar-drawer-nav [data-slot="accordion"] {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
   }
 
   .navbar-drawer-item {
@@ -488,11 +504,12 @@
     position: relative;
     overflow: hidden;
     isolation: isolate;
+    min-block-size: 62vh;
   }
 
   .hero-content {
     position: relative;
-    padding-block-start: 10rem;
+    padding-block-start: 16rem;
   }
 
   .hero-title {
