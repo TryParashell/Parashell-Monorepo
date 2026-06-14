@@ -1,11 +1,9 @@
 import atexit
 import ctypes
 import os
-import shutil
 import subprocess
 import sys
 import threading
-from pathlib import Path
 
 import FreeCAD
 import FreeCADGui
@@ -23,215 +21,19 @@ def _module_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
-def _env_python(env_root: Path):
-    if sys.platform == "win32":
-        for name in ("python.exe", os.path.join("Scripts", "python.exe")):
-            candidate = env_root / name
-            if candidate.is_file():
-                return str(candidate)
-        return None
-    candidate = env_root / "bin" / "python"
-    if candidate.is_file():
-        return str(candidate)
-    return None
+def _find_python():
+    fc_bin_dir = os.path.dirname(os.path.abspath(sys.executable))
+    for name in ("python.exe", "python3.exe", "python", "python3"):
+        candidate = os.path.join(fc_bin_dir, name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
 
-
-def _candidate_start_dirs():
-    starts = [_module_dir(), os.path.dirname(os.path.abspath(sys.executable))]
-    try:
-        starts.append(FreeCAD.getHomePath())
-    except Exception:
-        pass
-    starts.append(os.getcwd())
-    seen = set()
-    unique = []
-    for start in starts:
-        if start and start not in seen:
-            seen.add(start)
-            unique.append(start)
-    return unique
-
-
-_PS_ENV_NAMES = ("default", "ps-plugins")
-
-
-def _iter_pixi_env_roots(ancestor: Path):
-    bases = [ancestor / ".pixi" / "envs"]
-    if ancestor.name == "envs":
-        bases.append(ancestor)
-    try:
-        children = [child for child in ancestor.iterdir() if child.is_dir()]
-    except OSError:
-        children = []
-    for child in children:
-        bases.append(child / ".pixi" / "envs")
-    for base in bases:
-        try:
-            if not base.is_dir():
-                continue
-            envs = sorted(env for env in base.iterdir() if env.is_dir())
-        except OSError:
-            continue
-        for env in envs:
-            yield env
-
-
-def _python_has_webengine(python_path: str) -> bool:
-    interpreter = Path(python_path)
-    for root in (interpreter.parent, interpreter.parent.parent):
-        candidates = [root / "Lib" / "site-packages" / "PySide6"]
-        lib = root / "lib"
-        try:
-            if lib.is_dir():
-                for child in lib.iterdir():
-                    if child.name.startswith("python"):
-                        candidates.append(child / "site-packages" / "PySide6")
-        except OSError:
-            pass
-        for pyside_dir in candidates:
-            try:
-                if pyside_dir.is_dir():
-                    for entry in pyside_dir.iterdir():
-                        if entry.name.startswith("QtWebEngine"):
-                            return True
-            except OSError:
-                continue
-    return False
-
-
-def _candidate_python_interpreters():
-    seen = set()
-    ordered = []
-
-    def add(python):
-        if not python:
-            return
-        try:
-            key = str(Path(python).resolve())
-        except Exception:
-            key = python
-        if key not in seen:
-            seen.add(key)
-            ordered.append(python)
-
-    named = []
-    other = []
-    for start in _candidate_start_dirs():
-        try:
-            base = Path(start).resolve()
-        except Exception:
-            continue
-        for ancestor in [base, *base.parents]:
-            for env_root in _iter_pixi_env_roots(ancestor):
-                python = _env_python(env_root)
-                if not python:
-                    continue
-                if env_root.name in _PS_ENV_NAMES:
-                    named.append((_PS_ENV_NAMES.index(env_root.name), python))
-                else:
-                    other.append(python)
-
-    named.sort(key=lambda item: item[0])
-    for _, python in named:
-        add(python)
-    for python in other:
-        add(python)
-
-    bundled = _find_freecad_python()
-    if bundled:
-        add(bundled[0])
-
-    return ordered
-
-
-def _find_pixi_env_python():
-    candidates = _candidate_python_interpreters()
-    if not candidates:
-        return None
-    for python in candidates:
-        if _python_has_webengine(python):
-            return [python]
-    return [candidates[0]]
-
-
-def _bundled_python_in(base: Path):
-    if sys.platform == "win32":
-        names = ("python.exe", os.path.join("bin", "python.exe"))
-    else:
-        names = (os.path.join("bin", "python"), "python")
-    for name in names:
-        candidate = base / name
-        if candidate.is_file():
-            return str(candidate)
-    return None
-
-
-def _find_freecad_python():
-    bases = []
-    try:
-        bases.append(Path(os.path.abspath(sys.executable)))
-    except Exception:
-        pass
-    try:
-        bases.append(Path(FreeCAD.getHomePath()))
-    except Exception:
-        pass
-    seen = set()
-    for raw in bases:
-        try:
-            resolved = raw.resolve()
-        except Exception:
-            continue
-        start = resolved if resolved.is_dir() else resolved.parent
-        for ancestor in [start, *list(start.parents)[:3]]:
-            if ancestor in seen:
-                continue
-            seen.add(ancestor)
-            python = _bundled_python_in(ancestor)
-            if python:
-                return [python]
-    return None
-
-
-def _find_pixi_manifest():
-    override = os.environ.get(agent_config.ENV_PIXI_MANIFEST, "").strip()
-    if override and os.path.isfile(override):
-        return override
-    for start in _candidate_start_dirs():
-        try:
-            base = Path(start).resolve()
-        except Exception:
-            continue
-        for ancestor in [base, *base.parents]:
-            manifest = ancestor / "pixi.toml"
-            if manifest.is_file():
-                return str(manifest)
-            try:
-                children = [child for child in ancestor.iterdir() if child.is_dir()]
-            except OSError:
-                children = []
-            for child in children:
-                child_manifest = child / "pixi.toml"
-                if child_manifest.is_file():
-                    for env_name in _PS_ENV_NAMES:
-                        if (child / ".pixi" / "envs" / env_name).is_dir():
-                            return str(child_manifest)
-    return None
-
-
-def _resolve_ps_python():
-    override = os.environ.get(agent_config.ENV_PS_PLUGINS_PYTHON, "").strip()
-    if override:
-        return [override]
-
-    env_python = _find_pixi_env_python()
-    if env_python:
-        return env_python
-
-    pixi = shutil.which("pixi")
-    manifest = _find_pixi_manifest()
-    if pixi and manifest:
-        return [pixi, "run", "--manifest-path", manifest, "python"]
+    for name in ("python3", "python3.exe", "python", "python.exe"):
+        for d in os.environ.get("PATH", "").split(os.pathsep):
+            full = os.path.join(d, name)
+            if os.path.isfile(full) and os.access(full, os.X_OK):
+                if "WindowsApps" not in full:
+                    return full
 
     return None
 
@@ -245,16 +47,16 @@ def _resolve_bridge_dir():
     if os.path.isfile(os.path.join(sibling, "bridge.py")):
         return sibling
 
-    for start in _candidate_start_dirs():
+    bases = []
+    for getter in ("getUserAppDataDir", "getResourceDir", "getHomePath"):
         try:
-            base = Path(start).resolve()
+            bases.append(getattr(FreeCAD, getter)())
         except Exception:
-            continue
-        for ancestor in [base, *base.parents]:
-            for name in ("Mod", "Ext"):
-                candidate = ancestor / name / "Bridge"
-                if (candidate / "bridge.py").is_file():
-                    return str(candidate)
+            pass
+    for base in bases:
+        candidate = os.path.join(base, "Mod", "Bridge")
+        if os.path.isfile(os.path.join(candidate, "bridge.py")):
+            return candidate
     return None
 
 
@@ -504,16 +306,15 @@ class AgentSidebar:
         if self._shutting_down:
             return
 
-        ps_python = _resolve_ps_python()
-        if ps_python is None:
+        python = _find_python()
+        if python is None:
             self._set_status(
-                "The Parashell Agent requires the 'ps-plugins' environment, "
-                "which could not be located. Install it with pixi to enable the "
+                "The Parashell Agent could not locate a Python interpreter. "
+                "Install Python 3.10+ with PySide6 QtWebEngine to enable the "
                 "Agent sidebar."
             )
             FreeCAD.Console.PrintError(
-                "Parashell Agent: could not resolve the ps-plugins Python "
-                "environment.\n"
+                "Parashell Agent: could not resolve a Python interpreter.\n"
             )
             self._schedule_retry()
             return
@@ -538,7 +339,7 @@ class AgentSidebar:
             )
             return
 
-        cmd = list(ps_python) + [
+        cmd = [python] + [
             embed_script,
             "--agent-url",
             agent_config.agent_url(),
