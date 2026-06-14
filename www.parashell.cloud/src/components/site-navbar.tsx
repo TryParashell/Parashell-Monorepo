@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import Spline from "@splinetool/react-spline";
 import type { Application, SPEObject } from "@splinetool/runtime";
+import { List } from "@phosphor-icons/react";
 
 import { cn } from "@/lib/utils";
 import {
@@ -15,8 +16,22 @@ import {
   NavigationMenuTrigger,
   navigationMenuTriggerStyle,
 } from "@/components/ui/navigation-menu";
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 
-const SPLINE_SCENE = "/spline/para_logo.spline";
+const SPLINE_SCENE = "/ui-assets/spline/para_logo.spline";
 
 const LOGO_OBJECT_NAME = "logo";
 const ORBIT_DURATION = 2300;
@@ -118,6 +133,7 @@ function MenuLink({ title, href, description }: NavLink) {
 export function SiteNavbar() {
   const [collapsed, setCollapsed] = React.useState(false);
   const [hovered, setHovered] = React.useState(false);
+  const [menuOpen, setMenuOpen] = React.useState(false);
 
   const logoRef = React.useRef<SPEObject | null>(null);
   const baseRotationRef = React.useRef({ x: 0, y: 0, z: 0 });
@@ -249,7 +265,7 @@ export function SiteNavbar() {
           </span>
         </a>
 
-        <nav className="navbar-nav flex items-center justify-end">
+        <nav className="navbar-nav navbar-desktop">
           <NavigationMenu>
             <NavigationMenuList>
               <NavigationMenuItem>
@@ -266,15 +282,16 @@ export function SiteNavbar() {
               </NavigationMenuItem>
 
               <NavigationMenuItem>
-                <NavigationMenuLink
-                  asChild
-                  className={cn(
-                    navigationMenuTriggerStyle(),
-                    "navbar-menu-item",
-                  )}
-                >
-                  <Link href="/enterprise">Enterprise</Link>
-                </NavigationMenuLink>
+                <NavigationMenuTrigger className="navbar-menu-item">
+                  Resources
+                </NavigationMenuTrigger>
+                <NavigationMenuContent>
+                  <ul className="grid w-72 gap-1 p-2">
+                    {resourceLinks.map((link) => (
+                      <MenuLink key={link.href} {...link} />
+                    ))}
+                  </ul>
+                </NavigationMenuContent>
               </NavigationMenuItem>
 
               <NavigationMenuItem>
@@ -290,20 +307,104 @@ export function SiteNavbar() {
               </NavigationMenuItem>
 
               <NavigationMenuItem>
-                <NavigationMenuTrigger className="navbar-menu-item">
-                  Resources
-                </NavigationMenuTrigger>
-                <NavigationMenuContent>
-                  <ul className="grid w-72 gap-1 p-2">
-                    {resourceLinks.map((link) => (
-                      <MenuLink key={link.href} {...link} />
-                    ))}
-                  </ul>
-                </NavigationMenuContent>
+                <NavigationMenuLink
+                  asChild
+                  className={cn(
+                    navigationMenuTriggerStyle(),
+                    "navbar-menu-item",
+                  )}
+                >
+                  <Link href="/enterprise">Enterprise</Link>
+                </NavigationMenuLink>
               </NavigationMenuItem>
             </NavigationMenuList>
           </NavigationMenu>
         </nav>
+
+        <div className="navbar-mobile">
+          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+            <SheetTrigger className="navbar-menu-item navbar-menu-trigger">
+              <List className="size-4" weight="bold" />
+              Menu
+            </SheetTrigger>
+            <SheetContent side="right" className="navbar-drawer">
+              <SheetHeader>
+                <SheetTitle className="navbar-drawer-title">Menu</SheetTitle>
+              </SheetHeader>
+              <nav className="navbar-drawer-nav">
+                <Accordion type="single" collapsible>
+                  <AccordionItem value="product" className="navbar-drawer-item">
+                    <AccordionTrigger className="navbar-drawer-trigger">
+                      Product
+                    </AccordionTrigger>
+                    <AccordionContent>
+                      <ul className="navbar-drawer-sublist">
+                        {productLinks.map((link) => (
+                          <li key={link.href}>
+                            <SheetClose asChild>
+                              <Link
+                                href={link.href}
+                                className="navbar-drawer-sublink"
+                              >
+                                <span className="navbar-drawer-sublink-title">
+                                  {link.title}
+                                </span>
+                                <span className="navbar-drawer-sublink-desc">
+                                  {link.description}
+                                </span>
+                              </Link>
+                            </SheetClose>
+                          </li>
+                        ))}
+                      </ul>
+                    </AccordionContent>
+                  </AccordionItem>
+
+                  <AccordionItem
+                    value="resources"
+                    className="navbar-drawer-item"
+                  >
+                    <AccordionTrigger className="navbar-drawer-trigger">
+                      Resources
+                    </AccordionTrigger>
+                    <AccordionContent>
+                      <ul className="navbar-drawer-sublist">
+                        {resourceLinks.map((link) => (
+                          <li key={link.href}>
+                            <SheetClose asChild>
+                              <Link
+                                href={link.href}
+                                className="navbar-drawer-sublink"
+                              >
+                                <span className="navbar-drawer-sublink-title">
+                                  {link.title}
+                                </span>
+                                <span className="navbar-drawer-sublink-desc">
+                                  {link.description}
+                                </span>
+                              </Link>
+                            </SheetClose>
+                          </li>
+                        ))}
+                      </ul>
+                    </AccordionContent>
+                  </AccordionItem>
+                </Accordion>
+
+                <SheetClose asChild>
+                  <Link href="/pricing" className="navbar-drawer-link">
+                    Pricing
+                  </Link>
+                </SheetClose>
+                <SheetClose asChild>
+                  <Link href="/enterprise" className="navbar-drawer-link">
+                    Enterprise
+                  </Link>
+                </SheetClose>
+              </nav>
+            </SheetContent>
+          </Sheet>
+        </div>
       </div>
     </header>
   );
