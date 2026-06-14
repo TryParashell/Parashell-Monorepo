@@ -38,13 +38,27 @@ def _find_python():
     return None
 
 
+def _has_bridge_module(directory):
+    if not directory or not os.path.isdir(directory):
+        return False
+    try:
+        entries = os.listdir(directory)
+    except OSError:
+        return False
+    for entry in entries:
+        root, ext = os.path.splitext(entry)
+        if ext in (".py", ".pyd", ".so") and root.split(".")[0] == "bridge":
+            return True
+    return False
+
+
 def _resolve_bridge_dir():
     override = os.environ.get(agent_config.ENV_BRIDGE_DIR, "").strip()
-    if override and os.path.isfile(os.path.join(override, "bridge.py")):
+    if _has_bridge_module(override):
         return override
 
     sibling = os.path.join(os.path.dirname(_module_dir()), "Bridge")
-    if os.path.isfile(os.path.join(sibling, "bridge.py")):
+    if _has_bridge_module(sibling):
         return sibling
 
     bases = []
@@ -55,7 +69,7 @@ def _resolve_bridge_dir():
             pass
     for base in bases:
         candidate = os.path.join(base, "Mod", "Bridge")
-        if os.path.isfile(os.path.join(candidate, "bridge.py")):
+        if _has_bridge_module(candidate):
             return candidate
     return None
 
