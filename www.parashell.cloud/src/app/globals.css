@@ -211,7 +211,6 @@
   }
 
   ::selection {
-    background: #3fd2fb33;
     background: color-mix(in oklab, var(--base) 30%, transparent);
   }
 }
