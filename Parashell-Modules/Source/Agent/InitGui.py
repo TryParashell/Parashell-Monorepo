@@ -52,33 +52,76 @@ def _candidate_start_dirs():
     return unique
 
 
-def _candidate_env_roots(ancestor: Path):
-    yield ancestor / ".pixi" / "envs" / "ps-plugins"
+_PS_ENV_NAMES = ("default", "ps-plugins")
+
+
+def _candidate_env_roots(ancestor: Path, env_name: str):
+    yield ancestor / ".pixi" / "envs" / env_name
     if ancestor.name == "envs":
-        yield ancestor / "ps-plugins"
+        yield ancestor / env_name
     try:
         children = [child for child in ancestor.iterdir() if child.is_dir()]
     except OSError:
         children = []
     for child in children:
         if child.name == "envs":
-            yield child / "ps-plugins"
+            yield child / env_name
         else:
-            yield child / ".pixi" / "envs" / "ps-plugins"
+            yield child / ".pixi" / "envs" / env_name
 
 
 def _find_pixi_env_python():
-    for start in _candidate_start_dirs():
+    for env_name in _PS_ENV_NAMES:
+        for start in _candidate_start_dirs():
+            try:
+                base = Path(start).resolve()
+            except Exception:
+                continue
+            for ancestor in [base, *base.parents]:
+                for env_root in _candidate_env_roots(ancestor, env_name):
+                    if env_root.is_dir():
+                        python = _env_python(env_root)
+                        if python:
+                            return [python]
+    return None
+
+
+def _bundled_python_in(base: Path):
+    if sys.platform == "win32":
+        names = ("python.exe", os.path.join("bin", "python.exe"))
+    else:
+        names = (os.path.join("bin", "python"), "python")
+    for name in names:
+        candidate = base / name
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def _find_freecad_python():
+    bases = []
+    try:
+        bases.append(Path(os.path.abspath(sys.executable)))
+    except Exception:
+        pass
+    try:
+        bases.append(Path(FreeCAD.getHomePath()))
+    except Exception:
+        pass
+    seen = set()
+    for raw in bases:
         try:
-            base = Path(start).resolve()
+            resolved = raw.resolve()
         except Exception:
             continue
-        for ancestor in [base, *base.parents]:
-            for env_root in _candidate_env_roots(ancestor):
-                if env_root.is_dir():
-                    python = _env_python(env_root)
-                    if python:
-                        return [python]
+        start = resolved if resolved.is_dir() else resolved.parent
+        for ancestor in [start, *list(start.parents)[:3]]:
+            if ancestor in seen:
+                continue
+            seen.add(ancestor)
+            python = _bundled_python_in(ancestor)
+            if python:
+                return [python]
     return None
 
 
@@ -102,9 +145,9 @@ def _find_pixi_manifest():
             for child in children:
                 child_manifest = child / "pixi.toml"
                 if child_manifest.is_file():
-                    env_root = child / ".pixi" / "envs" / "ps-plugins"
-                    if env_root.is_dir():
-                        return str(child_manifest)
+                    for env_name in _PS_ENV_NAMES:
+                        if (child / ".pixi" / "envs" / env_name).is_dir():
+                            return str(child_manifest)
     return None
 
 
@@ -117,10 +160,14 @@ def _resolve_ps_python():
     if env_python:
         return env_python
 
+    bundled = _find_freecad_python()
+    if bundled:
+        return bundled
+
     pixi = shutil.which("pixi")
     manifest = _find_pixi_manifest()
     if pixi and manifest:
-        return [pixi, "run", "--manifest-path", manifest, "-e", "ps-plugins", "python"]
+        return [pixi, "run", "--manifest-path", manifest, "python"]
 
     return None
 
