@@ -52,6 +52,21 @@ def _candidate_start_dirs():
     return unique
 
 
+def _candidate_env_roots(ancestor: Path):
+    yield ancestor / ".pixi" / "envs" / "ps-plugins"
+    if ancestor.name == "envs":
+        yield ancestor / "ps-plugins"
+    try:
+        children = [child for child in ancestor.iterdir() if child.is_dir()]
+    except OSError:
+        children = []
+    for child in children:
+        if child.name == "envs":
+            yield child / "ps-plugins"
+        else:
+            yield child / ".pixi" / "envs" / "ps-plugins"
+
+
 def _find_pixi_env_python():
     for start in _candidate_start_dirs():
         try:
@@ -59,15 +74,9 @@ def _find_pixi_env_python():
         except Exception:
             continue
         for ancestor in [base, *base.parents]:
-            env_root = ancestor / ".pixi" / "envs" / "ps-plugins"
-            if env_root.is_dir():
-                python = _env_python(env_root)
-                if python:
-                    return [python]
-            if ancestor.name == "envs":
-                sibling = ancestor / "ps-plugins"
-                if sibling.is_dir():
-                    python = _env_python(sibling)
+            for env_root in _candidate_env_roots(ancestor):
+                if env_root.is_dir():
+                    python = _env_python(env_root)
                     if python:
                         return [python]
     return None
@@ -86,6 +95,16 @@ def _find_pixi_manifest():
             manifest = ancestor / "pixi.toml"
             if manifest.is_file():
                 return str(manifest)
+            try:
+                children = [child for child in ancestor.iterdir() if child.is_dir()]
+            except OSError:
+                children = []
+            for child in children:
+                child_manifest = child / "pixi.toml"
+                if child_manifest.is_file():
+                    env_root = child / ".pixi" / "envs" / "ps-plugins"
+                    if env_root.is_dir():
+                        return str(child_manifest)
     return None
 
 
