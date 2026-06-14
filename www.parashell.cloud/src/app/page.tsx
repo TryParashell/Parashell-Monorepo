@@ -11,10 +11,10 @@ export default function Home() {
       <section className="section hero-section flex flex-col items-center">
         <HeroShader />
         <div className="hero-content flex flex-col items-center">
-          <h1 className="hero-title font-display text-4xl font-semibold tracking-tight sm:text-5xl">
+          <h1 className="hero-title font-display text-5xl font-semibold tracking-tight sm:text-6xl">
             CAD designed for the AI-era
           </h1>
-          <p className="hero-subtitle mt-4 max-w-xl text-m leading-8">
+          <p className="hero-subtitle mt-4 max-w-2xl text-m leading-8">
             Parashell is an AI-backed CAD (Computer Aided Design) capable of
             creating and editing large assemblies.
           </p>

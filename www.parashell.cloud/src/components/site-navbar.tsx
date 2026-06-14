@@ -94,14 +94,19 @@ type NavLink = {
 
 const productLinks: NavLink[] = [
   {
-    title: "Assemblies",
-    href: "#assemblies",
-    description: "Generate and edit large multi-part assemblies with AI.",
+    title: "Agent",
+    href: "/product/agent",
+    description: "Autonomous design engineer",
   },
   {
-    title: "Parametric Modeling",
-    href: "#parametric",
-    description: "Drive geometry from constraints and natural language.",
+    title: "Space",
+    href: "/product/space",
+    description: "For sub-second edits",
+  },
+  {
+    title: "Cobalt",
+    href: "/product/cobalt",
+    description: "Parashell plays well with others",
   },
 ];
 
