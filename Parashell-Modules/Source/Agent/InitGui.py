@@ -55,35 +55,103 @@ def _candidate_start_dirs():
 _PS_ENV_NAMES = ("default", "ps-plugins")
 
 
-def _candidate_env_roots(ancestor: Path, env_name: str):
-    yield ancestor / ".pixi" / "envs" / env_name
+def _iter_pixi_env_roots(ancestor: Path):
+    bases = [ancestor / ".pixi" / "envs"]
     if ancestor.name == "envs":
-        yield ancestor / env_name
+        bases.append(ancestor)
     try:
         children = [child for child in ancestor.iterdir() if child.is_dir()]
     except OSError:
         children = []
     for child in children:
-        if child.name == "envs":
-            yield child / env_name
-        else:
-            yield child / ".pixi" / "envs" / env_name
+        bases.append(child / ".pixi" / "envs")
+    for base in bases:
+        try:
+            if not base.is_dir():
+                continue
+            envs = sorted(env for env in base.iterdir() if env.is_dir())
+        except OSError:
+            continue
+        for env in envs:
+            yield env
+
+
+def _python_has_webengine(python_path: str) -> bool:
+    interpreter = Path(python_path)
+    for root in (interpreter.parent, interpreter.parent.parent):
+        candidates = [root / "Lib" / "site-packages" / "PySide6"]
+        lib = root / "lib"
+        try:
+            if lib.is_dir():
+                for child in lib.iterdir():
+                    if child.name.startswith("python"):
+                        candidates.append(child / "site-packages" / "PySide6")
+        except OSError:
+            pass
+        for pyside_dir in candidates:
+            try:
+                if pyside_dir.is_dir():
+                    for entry in pyside_dir.iterdir():
+                        if entry.name.startswith("QtWebEngine"):
+                            return True
+            except OSError:
+                continue
+    return False
+
+
+def _candidate_python_interpreters():
+    seen = set()
+    ordered = []
+
+    def add(python):
+        if not python:
+            return
+        try:
+            key = str(Path(python).resolve())
+        except Exception:
+            key = python
+        if key not in seen:
+            seen.add(key)
+            ordered.append(python)
+
+    named = []
+    other = []
+    for start in _candidate_start_dirs():
+        try:
+            base = Path(start).resolve()
+        except Exception:
+            continue
+        for ancestor in [base, *base.parents]:
+            for env_root in _iter_pixi_env_roots(ancestor):
+                python = _env_python(env_root)
+                if not python:
+                    continue
+                if env_root.name in _PS_ENV_NAMES:
+                    named.append((_PS_ENV_NAMES.index(env_root.name), python))
+                else:
+                    other.append(python)
+
+    named.sort(key=lambda item: item[0])
+    for _, python in named:
+        add(python)
+    for python in other:
+        add(python)
+
+    bundled = _find_freecad_python()
+    if bundled:
+        add(bundled[0])
+
+    return ordered
 
 
 def _find_pixi_env_python():
-    for env_name in _PS_ENV_NAMES:
-        for start in _candidate_start_dirs():
-            try:
-                base = Path(start).resolve()
-            except Exception:
-                continue
-            for ancestor in [base, *base.parents]:
-                for env_root in _candidate_env_roots(ancestor, env_name):
-                    if env_root.is_dir():
-                        python = _env_python(env_root)
-                        if python:
-                            return [python]
-    return None
+    candidates = _candidate_python_interpreters()
+    if not candidates:
+        return None
+    for python in candidates:
+        if _python_has_webengine(python):
+            return [python]
+    return [candidates[0]]
 
 
 def _bundled_python_in(base: Path):
@@ -159,10 +227,6 @@ def _resolve_ps_python():
     env_python = _find_pixi_env_python()
     if env_python:
         return env_python
-
-    bundled = _find_freecad_python()
-    if bundled:
-        return bundled
 
     pixi = shutil.which("pixi")
     manifest = _find_pixi_manifest()
