@@ -31,6 +31,19 @@ def _env_python(env_root):
     return candidate if os.path.isfile(candidate) else None
 
 
+def _freecad_python():
+    fc_bin_dir = os.path.dirname(os.path.abspath(sys.executable))
+    if sys.platform == "win32":
+        names = ("python.exe", "python3.exe")
+    else:
+        names = ("python3", "python")
+    for name in names:
+        candidate = os.path.join(fc_bin_dir, name)
+        if os.path.isfile(candidate):
+            return candidate
+    return sys.executable if os.path.isfile(sys.executable) else None
+
+
 def _find_python():
     python = _env_python(os.environ.get("CONDA_PREFIX", "").strip())
     if python:
@@ -57,6 +70,14 @@ def _find_python():
             if parent == current:
                 break
             current = parent
+
+    return _freecad_python()
+
+
+def _webengine_payload_dir():
+    candidate = os.path.join(_module_dir(), "_webengine")
+    if os.path.isdir(os.path.join(candidate, "PySide6")):
+        return candidate
     return None
 
 
@@ -392,8 +413,14 @@ class AgentSidebar:
 
         env = os.environ.copy()
         module_dir = _module_dir()
+        path_parts = [module_dir]
+        payload_dir = _webengine_payload_dir()
+        if payload_dir:
+            path_parts.insert(0, payload_dir)
         existing = env.get("PYTHONPATH", "")
-        env["PYTHONPATH"] = module_dir + (os.pathsep + existing if existing else "")
+        if existing:
+            path_parts.append(existing)
+        env["PYTHONPATH"] = os.pathsep.join(path_parts)
         if sys.platform.startswith("linux"):
             env["QT_QPA_PLATFORM"] = "xcb"
 
