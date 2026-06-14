@@ -114,7 +114,7 @@ const resourceLinks: NavLink[] = [
   {
     title: "Documentation",
     href: "#docs",
-    description: "Guides, API references, and tutorials to get started.",
+    description: "Guides and tutorials to get started.",
   },
   {
     title: "Changelog",
