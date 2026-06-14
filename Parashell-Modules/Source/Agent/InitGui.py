@@ -21,20 +21,42 @@ def _module_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def _env_python(env_root):
+    if not env_root:
+        return None
+    if sys.platform == "win32":
+        candidate = os.path.join(env_root, "python.exe")
+    else:
+        candidate = os.path.join(env_root, "bin", "python")
+    return candidate if os.path.isfile(candidate) else None
+
+
 def _find_python():
-    fc_bin_dir = os.path.dirname(os.path.abspath(sys.executable))
-    for name in ("python.exe", "python3.exe", "python", "python3"):
-        candidate = os.path.join(fc_bin_dir, name)
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
+    python = _env_python(os.environ.get("CONDA_PREFIX", "").strip())
+    if python:
+        return python
 
-    for name in ("python3", "python3.exe", "python", "python.exe"):
-        for d in os.environ.get("PATH", "").split(os.pathsep):
-            full = os.path.join(d, name)
-            if os.path.isfile(full) and os.access(full, os.X_OK):
-                if "WindowsApps" not in full:
-                    return full
+    starts = [_module_dir(), os.getcwd()]
+    try:
+        starts.append(FreeCAD.getHomePath())
+    except Exception:
+        pass
 
+    seen = set()
+    for start in starts:
+        try:
+            current = os.path.abspath(start)
+        except Exception:
+            continue
+        while current not in seen:
+            seen.add(current)
+            python = _env_python(os.path.join(current, ".pixi", "envs", "default"))
+            if python:
+                return python
+            parent = os.path.dirname(current)
+            if parent == current:
+                break
+            current = parent
     return None
 
 
@@ -323,12 +345,13 @@ class AgentSidebar:
         python = _find_python()
         if python is None:
             self._set_status(
-                "The Parashell Agent could not locate a Python interpreter. "
-                "Install Python 3.10+ with PySide6 QtWebEngine to enable the "
-                "Agent sidebar."
+                "The Parashell Agent could not locate the pixi 'default' "
+                "environment. Launch Parashell from the pixi environment "
+                "(or set CONDA_PREFIX) so QtWebEngine is available."
             )
             FreeCAD.Console.PrintError(
-                "Parashell Agent: could not resolve a Python interpreter.\n"
+                "Parashell Agent: could not resolve the pixi 'default' "
+                "environment Python.\n"
             )
             self._schedule_retry()
             return
