@@ -16,13 +16,13 @@
     "api": {
       "name": "completions api",
       "desc": "Chat completions server",
-      "host": "api-1.parashell.cloud",
+      "host": "localhost:4000",
       "ver": 0
     },
     "elo": {
       "name": "embed",
       "desc": "AgentUI widget",
-      "host": "api-widget.parashell.cloud",
+      "host": "localhost:3000",
       "ver": 0
     }
   }
