@@ -78,11 +78,16 @@ resource "google_service_account_iam_member" "token_creator" {
 }
 
 resource "google_cloud_run_v2_service" "ephemeral" {
-  project             = var.gcp_project_id
-  name                = var.service_name
-  location            = var.gcp_region
-  deletion_protection = false
-  ingress             = "INGRESS_TRAFFIC_ALL"
+  provider = google-beta
+
+  project  = var.gcp_project_id
+  name     = var.service_name
+  location = var.gcp_region
+
+  launch_stage         = "BETA"
+  ingress              = "INGRESS_TRAFFIC_ALL"
+  default_uri_disabled = true
+  deletion_protection  = false
 
   template {
     service_account = google_service_account.ephemeral.email

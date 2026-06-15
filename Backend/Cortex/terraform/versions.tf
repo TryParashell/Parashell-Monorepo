@@ -1,23 +1,26 @@
 terraform {
-  required_version = ">= 1.9.0"
+  required_version = ">= 1.7.0"
 
   cloud {
-    organization = "parashell"
+    organization = "Parashell"
 
     workspaces {
-      name = "cortex"
+      name = "Cortex"
     }
   }
 
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = ">= 6.12.0, < 7.0.0"
+      version = "~> 6.13"
+    }
+    google-beta = {
+      source  = "hashicorp/google-beta"
+      version = "~> 6.13"
+    }
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "~> 5.0"
     }
   }
-}
-
-provider "google" {
-  project = var.project_id
-  region  = var.region
 }

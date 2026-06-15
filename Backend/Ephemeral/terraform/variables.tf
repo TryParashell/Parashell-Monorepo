@@ -107,3 +107,39 @@ variable "cloudflare_api_token" {
   description = "Cloudflare API token with DNS edit permission on the zone. Provide via TF_VAR_cloudflare_api_token or an HCP Terraform sensitive variable."
   sensitive   = true
 }
+
+variable "doppler_project" {
+  type        = string
+  description = "Doppler project name injected by the Doppler HCP Terraform integration as workspace metadata."
+  default     = ""
+}
+
+variable "doppler_config" {
+  type        = string
+  description = "Doppler config name injected by the Doppler HCP Terraform integration as workspace metadata."
+  default     = ""
+}
+
+variable "doppler_environment" {
+  type        = string
+  description = "Doppler environment identifier injected by the Doppler HCP Terraform integration as workspace metadata."
+  default     = ""
+}
+
+variable "doppler_enclave_project" {
+  type        = string
+  description = "Legacy Doppler project alias injected by the Doppler HCP Terraform integration as workspace metadata."
+  default     = ""
+}
+
+variable "doppler_enclave_config" {
+  type        = string
+  description = "Legacy Doppler config alias injected by the Doppler HCP Terraform integration as workspace metadata."
+  default     = ""
+}
+
+variable "container_image" {
+  type        = string
+  description = "Externally supplied container image reference. Unused by this configuration, which resolves the image digest from Artifact Registry; declared to accept the value injected into the workspace without warnings."
+  default     = ""
+}

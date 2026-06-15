@@ -1,10 +1,5 @@
-output "service_url" {
-  description = "Base URL of the deployed Ephemeral Cloud Run service. Use as EPHEMERAL_URL in the LiteLLM API."
-  value       = google_cloud_run_v2_service.ephemeral.uri
-}
-
 output "custom_domain_url" {
-  description = "Public custom-domain URL served through Cloudflare."
+  description = "Public custom-domain URL served through Cloudflare, per HostControl. Use as EPHEMERAL_URL in the completions API."
   value       = "https://${var.ephemeral_hostname}/"
 }
 
