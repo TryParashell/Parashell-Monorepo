@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "services": {
+    "ctx": {
+      "name": "cortex",
+      "desc": "Server side code screening for AI generated code",
+      "host": "api-cortex.parashell.cloud",
+      "ver": 0
+    },
+    "eph": {
+      "name": "ephemeral",
+      "desc": "Chat completion image uploads",
+      "host": "api-ephemeral.parashell.cloud",
+      "ver": 0
+    },
+    "api": {
+      "name": "completions api",
+      "desc": "Chat completions server",
+      "host": "api-1.parashell.cloud",
+      "ver": 0
+    }
+  }
+}
