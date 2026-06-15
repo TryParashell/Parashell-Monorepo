@@ -237,7 +237,9 @@ class AgentWidget(QtWidgets.QWidget):
         settings = self._page.settings()
         settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
         settings.setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
-        settings.setAttribute(QWebEngineSettings.WebAttribute.ScrollAnimatorEnabled, True)
+        settings.setAttribute(
+            QWebEngineSettings.WebAttribute.ScrollAnimatorEnabled, True
+        )
 
         bootstrap = QWebEngineScript()
         bootstrap.setName("parashell-mcp-bridge")
