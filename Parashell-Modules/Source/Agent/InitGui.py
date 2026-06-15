@@ -176,6 +176,33 @@ def _assign_to_job(proc):
         kernel32.CloseHandle(handle)
 
 
+def _win_thread_id(win_id):
+    user32 = ctypes.windll.user32
+    user32.GetWindowThreadProcessId.restype = ctypes.c_ulong
+    user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    return int(user32.GetWindowThreadProcessId(ctypes.c_void_p(int(win_id)), None))
+
+
+def _set_win_input_attached(child_win_id, host_win_id, attached):
+    if sys.platform != "win32":
+        return False
+    if not child_win_id or not host_win_id:
+        return False
+    user32 = ctypes.windll.user32
+    user32.AttachThreadInput.restype = ctypes.c_int
+    user32.AttachThreadInput.argtypes = [
+        ctypes.c_ulong,
+        ctypes.c_ulong,
+        ctypes.c_int,
+    ]
+    child_tid = _win_thread_id(child_win_id)
+    host_tid = _win_thread_id(host_win_id)
+    if not child_tid or not host_tid or child_tid == host_tid:
+        return False
+    result = user32.AttachThreadInput(host_tid, child_tid, 1 if attached else 0)
+    return bool(result)
+
+
 def _detect_mode():
     app = QtWidgets.QApplication.instance()
     platform = ""
@@ -248,6 +275,9 @@ class AgentSidebar:
         self._show_timer = None
         self._last_geom = None
         self._last_show = None
+        self._win_input_attached = False
+        self._child_win_id = 0
+        self._host_win_id = 0
 
         self._signals.winId.connect(self._on_child_winid)
         self._signals.exited.connect(self._on_child_exited)
@@ -516,6 +546,8 @@ class AgentSidebar:
             self._foreign = foreign
             self._container = container
             self._embedded = True
+            self._attach_child_input(win_id)
+            container.setFocus(QtCore.Qt.FocusReason.OtherFocusReason)
             if self._stack is not None:
                 self._stack.setCurrentWidget(self._host_widget)
             FreeCAD.Console.PrintMessage(
@@ -527,11 +559,32 @@ class AgentSidebar:
             )
             self._set_status("Failed to embed the Parashell Agent window.")
 
+    def _attach_child_input(self, win_id):
+        if sys.platform != "win32":
+            return
+        main_window = self._main_window()
+        if main_window is None:
+            return
+        host_win_id = int(main_window.winId())
+        if _set_win_input_attached(win_id, host_win_id, True):
+            self._win_input_attached = True
+            self._child_win_id = win_id
+            self._host_win_id = host_win_id
+
+    def _detach_child_input(self):
+        if not self._win_input_attached:
+            return
+        _set_win_input_attached(self._child_win_id, self._host_win_id, False)
+        self._win_input_attached = False
+        self._child_win_id = 0
+        self._host_win_id = 0
+
     def _on_child_exited(self, code):
         self._process = None
         self._embedded = False
         self._child_ready = False
         self._agent_active = False
+        self._detach_child_input()
         self._teardown_overlay_tracking()
         if self._container is not None:
             self._container.deleteLater()
@@ -727,6 +780,7 @@ class AgentSidebar:
         self._shutting_down = True
         if self._retry_timer is not None:
             self._retry_timer.stop()
+        self._detach_child_input()
         self._teardown_overlay_tracking()
         proc = self._process
         if proc is not None:

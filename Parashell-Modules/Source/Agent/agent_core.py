@@ -308,6 +308,7 @@ class _WindowController(QObject):
         else:
             window.move(-32000, -32000)
             window.show()
+            self._view.setFocus(QtCore.Qt.FocusReason.OtherFocusReason)
         self._window = window
 
     def win_id(self) -> int:
