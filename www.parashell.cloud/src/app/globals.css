@@ -527,6 +527,21 @@
     color: var(--muted-foreground);
   }
 
+  .showcase-section {
+    padding-inline: 0;
+  }
+
+  .showcase-video {
+    align-self: stretch;
+    width: 100%;
+  }
+
+  .showcase-video video {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
   .hero-shader {
     position: absolute;
     inset: 0;
