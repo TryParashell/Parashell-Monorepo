@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import argparse
 import os
 import sys
 import threading
 
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtWidgets
 from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import (
@@ -20,19 +19,6 @@ import mcp.types as mcp_types
 from mcp.shared.message import SessionMessage
 
 import agent_config
-
-_stdout_lock = threading.Lock()
-
-
-def _eprint(message: str) -> None:
-    sys.stderr.write(message + "\n")
-    sys.stderr.flush()
-
-
-def _emit_protocol(line: str) -> None:
-    with _stdout_lock:
-        sys.stdout.write(line + "\n")
-        sys.stdout.flush()
 
 
 def _read_qwebchannel_js() -> str:
@@ -226,216 +212,57 @@ class McpInProcessBridge(QObject):
             pass
 
 
-class _EmbedWindow(QtWidgets.QWidget):
-    def __init__(self, bridge: McpInProcessBridge) -> None:
-        super().__init__(
-            None,
-            QtCore.Qt.WindowType.FramelessWindowHint
-            | QtCore.Qt.WindowType.Tool
-            | QtCore.Qt.WindowType.NoDropShadowWindowHint,
-        )
-        self._bridge = bridge
-        self.setObjectName("ParashellAgentEmbedWindow")
-        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose, False)
-        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_NativeWindow, True)
-        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_QuitOnClose, False)
-
-    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
-        self._bridge.shutdown()
-        super().closeEvent(event)
-
-
-class _OverlayWindow(QtWidgets.QWidget):
-    def __init__(self, bridge: McpInProcessBridge) -> None:
-        super().__init__(
-            None,
-            QtCore.Qt.WindowType.FramelessWindowHint
-            | QtCore.Qt.WindowType.Window
-            | QtCore.Qt.WindowType.WindowStaysOnTopHint
-            | QtCore.Qt.WindowType.NoDropShadowWindowHint,
-        )
-        self._bridge = bridge
-        self.setObjectName("ParashellAgentOverlayWindow")
-        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose, False)
-        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_QuitOnClose, False)
-
-    def changeEvent(self, event: QtCore.QEvent) -> None:
-        if event.type() == QtCore.QEvent.Type.ActivationChange:
-            _emit_protocol(
-                agent_config.FOCUS_MARKER + ("1" if self.isActiveWindow() else "0")
-            )
-        super().changeEvent(event)
-
-    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
-        self._bridge.shutdown()
-        super().closeEvent(event)
-
-
-class _WindowController(QObject):
-    _apply_geometry = Signal(int, int, int, int)
-    _apply_visible = Signal(bool)
-
+class AgentWidget(QtWidgets.QWidget):
     def __init__(
         self,
-        mode: str,
-        bridge: McpInProcessBridge,
-        view: QWebEngineView,
-        width: int,
-        height: int,
+        agent_url: str,
+        ua_version: str,
+        bridge_dir: str,
+        parent: QtWidgets.QWidget | None = None,
     ) -> None:
-        super().__init__()
-        self._mode = mode
-        self._bridge = bridge
-        self._view = view
-        self._width = max(width, agent_config.MIN_SIDEBAR_WIDTH)
-        self._height = max(height, 200)
-        self._window: QtWidgets.QWidget | None = None
-        self._apply_geometry.connect(self._on_geometry)
-        self._apply_visible.connect(self._on_visible)
+        super().__init__(parent)
+        self.setMinimumWidth(agent_config.MIN_SIDEBAR_WIDTH)
 
-    def start(self) -> None:
-        if self._mode == agent_config.MODE_OVERLAY:
-            window: QtWidgets.QWidget = _OverlayWindow(self._bridge)
-        else:
-            window = _EmbedWindow(self._bridge)
-        layout = QtWidgets.QVBoxLayout(window)
+        self._bridge = McpInProcessBridge(os.path.abspath(bridge_dir), self)
+
+        self._profile = QWebEngineProfile("parashell-agent", self)
+        self._profile.setHttpUserAgent(agent_config.USER_AGENT_PREFIX + ua_version)
+
+        self._channel = QWebChannel(self)
+        self._channel.registerObject("mcp_native", self._bridge)
+
+        self._page = QWebEnginePage(self._profile, self)
+        self._page.setWebChannel(self._channel)
+
+        settings = self._page.settings()
+        settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
+        settings.setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
+        settings.setAttribute(QWebEngineSettings.WebAttribute.ScrollAnimatorEnabled, True)
+
+        bootstrap = QWebEngineScript()
+        bootstrap.setName("parashell-mcp-bridge")
+        bootstrap.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        bootstrap.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        bootstrap.setRunsOnSubFrames(False)
+        bootstrap.setSourceCode(_read_qwebchannel_js() + "\n" + _channel_bootstrap_js())
+        self._page.scripts().insert(bootstrap)
+
+        self._view = QWebEngineView(self)
+        self._view.setPage(self._page)
+
+        layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self._view)
-        window.resize(self._width, self._height)
-        if self._mode == agent_config.MODE_OVERLAY:
-            window.setVisible(False)
-        else:
-            window.move(-32000, -32000)
-            window.show()
-            self._view.setFocus(QtCore.Qt.FocusReason.OtherFocusReason)
-        self._window = window
 
-    def win_id(self) -> int:
-        if self._window is None:
-            return 0
-        return int(self._window.winId())
+        self._page.load(QtCore.QUrl(agent_url))
 
-    @Slot(int, int, int, int)
-    def _on_geometry(self, x: int, y: int, w: int, h: int) -> None:
-        if self._window is not None:
-            self._window.setGeometry(x, y, max(w, 1), max(h, 1))
+    def bridge(self) -> McpInProcessBridge:
+        return self._bridge
 
-    @Slot(bool)
-    def _on_visible(self, visible: bool) -> None:
-        window = self._window
-        if window is None:
-            return
-        if visible:
-            window.show()
-            window.raise_()
-        else:
-            window.hide()
+    def shutdown(self) -> None:
+        self._bridge.shutdown()
 
-    def handle_line(self, line: str) -> None:
-        if line.startswith(agent_config.GEOM_MARKER):
-            payload = line[len(agent_config.GEOM_MARKER) :]
-            parts = payload.split(",")
-            if len(parts) == 4:
-                try:
-                    x, y, w, h = (int(float(part)) for part in parts)
-                except ValueError:
-                    return
-                self._apply_geometry.emit(x, y, w, h)
-        elif line.startswith(agent_config.SHOW_MARKER):
-            value = line[len(agent_config.SHOW_MARKER) :].strip()
-            self._apply_visible.emit(value not in ("0", "false", "False", ""))
-
-
-def _watch_stdin(app: QtWidgets.QApplication, controller: _WindowController) -> None:
-    stream = sys.stdin
-    if stream is None:
-        return
-    try:
-        while True:
-            chunk = stream.readline()
-            if chunk == "":
-                break
-            line = chunk.strip()
-            if line:
-                controller.handle_line(line)
-    except Exception:
-        pass
-    QtCore.QMetaObject.invokeMethod(
-        app, "quit", QtCore.Qt.ConnectionType.QueuedConnection
-    )
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--agent-url", default=agent_config.agent_url())
-    parser.add_argument("--ua-version", default=agent_config.VERSION)
-    parser.add_argument("--bridge-dir", required=True)
-    parser.add_argument("--width", type=int, default=agent_config.DEFAULT_SIDEBAR_WIDTH)
-    parser.add_argument("--height", type=int, default=720)
-    parser.add_argument(
-        "--mode",
-        choices=[agent_config.MODE_EMBED, agent_config.MODE_OVERLAY],
-        default=agent_config.MODE_EMBED,
-    )
-    args = parser.parse_args()
-
-    QtCore.QCoreApplication.setAttribute(
-        QtCore.Qt.ApplicationAttribute.AA_ShareOpenGLContexts
-    )
-
-    app = QtWidgets.QApplication(sys.argv)
-    app.setQuitOnLastWindowClosed(False)
-
-    user_agent = agent_config.USER_AGENT_PREFIX + args.ua_version
-    profile = QWebEngineProfile("parashell-agent", app)
-    profile.setHttpUserAgent(user_agent)
-
-    bridge = McpInProcessBridge(os.path.abspath(args.bridge_dir))
-
-    channel = QWebChannel(app)
-    channel.registerObject("mcp_native", bridge)
-
-    page = QWebEnginePage(profile, app)
-    page.setWebChannel(channel)
-
-    settings = page.settings()
-    settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
-    settings.setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
-    settings.setAttribute(QWebEngineSettings.WebAttribute.ScrollAnimatorEnabled, True)
-
-    bootstrap = QWebEngineScript()
-    bootstrap.setName("parashell-mcp-bridge")
-    bootstrap.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
-    bootstrap.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
-    bootstrap.setRunsOnSubFrames(False)
-    bootstrap.setSourceCode(_read_qwebchannel_js() + "\n" + _channel_bootstrap_js())
-    page.scripts().insert(bootstrap)
-
-    view = QWebEngineView()
-    view.setPage(page)
-
-    controller = _WindowController(args.mode, bridge, view, args.width, args.height)
-    controller.start()
-
-    page.load(QtCore.QUrl(args.agent_url))
-
-    if args.mode == agent_config.MODE_EMBED:
-        _emit_protocol(agent_config.WINID_MARKER + str(controller.win_id()))
-    _emit_protocol(agent_config.EMBED_READY_MARKER)
-
-    stdin_thread = threading.Thread(
-        target=_watch_stdin, args=(app, controller), name="stdin-watch", daemon=True
-    )
-    stdin_thread.start()
-
-    app.aboutToQuit.connect(bridge.shutdown)
-
-    exit_code = app.exec()
-    bridge.shutdown()
-    try:
-        sys.stdout.flush()
-        sys.stderr.flush()
-    except Exception:
-        pass
-    os._exit(exit_code if isinstance(exit_code, int) else 0)
+    def closeEvent(self, event) -> None:
+        self.shutdown()
+        super().closeEvent(event)
