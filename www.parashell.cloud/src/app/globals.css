@@ -523,6 +523,10 @@
     color: var(--muted-foreground);
   }
 
+  .showcase-subtitle {
+    color: var(--muted-foreground);
+  }
+
   .hero-shader {
     position: absolute;
     inset: 0;

@@ -21,6 +21,14 @@ export default function Home() {
           </p>
         </div>
       </section>
+      <section className="section flex flex-col items-center pb-24 pt-10">
+        <h2 className="font-display text-4xl font-semibold tracking-tight sm:text-5xl">
+          See it in action
+        </h2>
+        <p className="showcase-subtitle mt-4 max-w-2xl text-lg leading-8">
+          Because f*ck believing what we say
+        </p>
+      </section>
       <SiteFooter />
     </main>
   );

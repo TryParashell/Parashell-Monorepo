@@ -17,7 +17,7 @@ export function SiteFooter() {
           colorBack="#0a0a0a"
           contour={0.5}
           angle={0}
-          noise={1}
+          noise={0}
           innerGlow={0.5}
           outerGlow={0.5}
           speed={1.12}
