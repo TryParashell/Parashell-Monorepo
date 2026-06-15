@@ -46,6 +46,7 @@ jobs:
           token: ${{ secrets.CYTHON_SYNC_TOKEN }}
           path: target
           fetch-depth: 0
+          filter: blob:none
 
       - name: Sync module folders into target
         shell: bash
