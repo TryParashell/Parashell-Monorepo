@@ -30,17 +30,17 @@ Responses:
 
 All configuration is read from environment variables. Secrets are injected from Secret Manager.
 
-| Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `OPENROUTER_API_KEY` | yes | | OpenRouter API key. |
-| `CORTEX_PRESET` | yes | | OpenRouter preset slug. |
-| `LANGFUSE_PUBLIC_KEY` | yes | | Langfuse public key. |
-| `LANGFUSE_SECRET_KEY` | yes | | Langfuse secret key. |
-| `LANGFUSE_HOST` | yes | | Langfuse API host. |
-| `CORTEX_PROMPT_NAME` | no | `Cortex` | Langfuse prompt name. |
-| `CORTEX_PROMPT_LABEL` | no | `production` | Langfuse prompt label. |
-| `OPENROUTER_BASE_URL` | no | `https://openrouter.ai/api/v1` | OpenRouter base URL. |
-| `OPENROUTER_TIMEOUT_SECONDS` | no | `60` | Inference request timeout. |
+| Variable                     | Required | Default                        | Description                |
+| ---------------------------- | -------- | ------------------------------ | -------------------------- |
+| `OPENROUTER_API_KEY`         | yes      |                                | OpenRouter API key.        |
+| `CORTEX_PRESET`              | yes      |                                | OpenRouter preset slug.    |
+| `LANGFUSE_PUBLIC_KEY`        | yes      |                                | Langfuse public key.       |
+| `LANGFUSE_SECRET_KEY`        | yes      |                                | Langfuse secret key.       |
+| `LANGFUSE_HOST`              | yes      |                                | Langfuse API host.         |
+| `CORTEX_PROMPT_NAME`         | no       | `Cortex`                       | Langfuse prompt name.      |
+| `CORTEX_PROMPT_LABEL`        | no       | `production`                   | Langfuse prompt label.     |
+| `OPENROUTER_BASE_URL`        | no       | `https://openrouter.ai/api/v1` | OpenRouter base URL.       |
+| `OPENROUTER_TIMEOUT_SECONDS` | no       | `60`                           | Inference request timeout. |
 
 ## Local run
 
@@ -57,19 +57,26 @@ python -m unittest discover -s tests
 
 ## Deploy
 
-Build and push the image, then apply the Terraform configuration in `terraform/`.
+Deployment is normalised with the other Parashell backends (Ephemeral, StripeWebhook):
+push to `main` (or run the **Deploy Cortex** workflow) builds and pushes the image to
+Artifact Registry and queues an HCP Terraform run for the `Cortex` workspace.
+
+The Terraform configuration in `terraform/` resolves the `image_name:image_tag` to its
+current Artifact Registry digest, so re-pushing the same tag still rolls out a new revision.
 
 ```
-gcloud builds submit --tag REGION-docker.pkg.dev/PROJECT/cortex/cortex:TAG
 cd terraform
 terraform init
-terraform apply -var "image=REGION-docker.pkg.dev/PROJECT/cortex/cortex:TAG"
+terraform apply
 ```
 
-Secrets are managed through HCP Terraform (Vault Secrets). `OPENROUTER_API_KEY`,
-`LANGFUSE_PUBLIC_KEY`, and `LANGFUSE_SECRET_KEY` are supplied as sensitive Terraform variables,
-written to Secret Manager, and mounted into Cloud Run as environment variables. The runtime
-service account is granted `secretmanager.secretAccessor` only on those secrets.
+Secrets (`OPENROUTER_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`,
+`google_credentials`, `cloudflare_api_token`) are synced from Doppler into the HCP Terraform
+workspace as `TF_VAR_*` values, written to Secret Manager, and mounted into Cloud Run. The
+runtime service account is granted `secretmanager.secretAccessor` only on those secrets.
 
-The service is private by default (`allow_unauthenticated = false`). Grant specific callers via
-`invoker_members`, or set `allow_unauthenticated = true` to expose it publicly.
+The service is reachable at `https://api-cortex.parashell.cloud/`, the hostname declared in
+HostControl (`hostcontrol.parashell.cloud`). The default `run.app` URL is disabled; traffic is
+served through the Cloudflare-proxied custom domain only. The service is private by default
+(`allow_unauthenticated = false`); grant the completions API runtime service account through
+`invoker_members`.
