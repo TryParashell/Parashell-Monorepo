@@ -23,7 +23,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("ParashellMCPserver")
 
-CORTEX_URL = "http://localhost:8080"
+CORTEX_URL = discovery.discover_cortex_url()
 
 ASSET_CREATION_STRATEGY = """
 Asset Creation Strategy for Parashell MCP
@@ -111,9 +111,7 @@ def cap_image_megapixels(image_b64: str, max_pixels: int = _MAX_IMAGE_PIXELS) ->
             scale = (max_pixels / float(pixels)) ** 0.5
             new_width = max(1, int(width * scale))
             new_height = max(1, int(height * scale))
-            resized = img.convert("RGB").resize(
-                (new_width, new_height), Image.LANCZOS
-            )
+            resized = img.convert("RGB").resize((new_width, new_height), Image.LANCZOS)
             buf = io.BytesIO()
             resized.save(buf, format="PNG", optimize=True)
             return base64.b64encode(buf.getvalue()).decode("utf-8")
@@ -615,9 +613,7 @@ class ParashellConnection:
     def request_code_approval(
         self, code: str, tag: str = "", reason: str = "", expected_action: str = ""
     ) -> dict[str, Any]:
-        return self.server.request_code_approval(
-            code, tag, reason, expected_action
-        )
+        return self.server.request_code_approval(code, tag, reason, expected_action)
 
     def autosave(
         self, doc_name: str | None = None, fallback_dir: str | None = None
@@ -1269,9 +1265,7 @@ def execute_code(
     reason_error = _validate_word_count(reason, "reason", 10, 25)
     if reason_error:
         return text_response(reason_error)
-    expected_error = _validate_word_count(
-        expected_action, "expected_action", 5, 15
-    )
+    expected_error = _validate_word_count(expected_action, "expected_action", 5, 15)
     if expected_error:
         return text_response(expected_error)
 
@@ -1280,7 +1274,10 @@ def execute_code(
     cortex_req = urllib.request.Request(
         CORTEX_URL + "/",
         data=payload,
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": discovery.BRIDGE_USER_AGENT,
+        },
         method="POST",
     )
     try:
@@ -4065,9 +4062,7 @@ def compare_views(
             f"({stats['percent_changed']:.2f}%)."
         )
         if not _is_valid_png_b64(diff_b64):
-            return text_response(
-                f"{header} (diff rendering produced an empty image.)"
-            )
+            return text_response(f"{header} (diff rendering produced an empty image.)")
         return [
             TextContent(type="text", text=header),
             make_image_content(diff_b64),
