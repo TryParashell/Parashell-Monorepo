@@ -1,5 +1,6 @@
 import { SiteNavbar } from "@/components/site-navbar";
 import { HeroShader } from "@/components/hero-shader";
+import { SiteFooter } from "@/components/site-footer";
 
 export default function Home() {
   return (
@@ -20,6 +21,7 @@ export default function Home() {
           </p>
         </div>
       </section>
+      <SiteFooter />
     </main>
   );
 }
