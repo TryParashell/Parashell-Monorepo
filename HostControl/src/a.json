@@ -18,6 +18,12 @@
       "desc": "Chat completions server",
       "host": "api-1.parashell.cloud",
       "ver": 0
+    },
+    "elo": {
+      "name": "embed",
+      "desc": "AgentUI widget",
+      "host": "api-widget.parashell.cloud",
+      "ver": 0
     }
   }
 }
