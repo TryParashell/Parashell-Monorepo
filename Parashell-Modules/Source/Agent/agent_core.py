@@ -200,17 +200,24 @@ class McpInProcessBridge(QObject):
             return
         self._stopped = True
         portal = self._portal
-        if portal is None:
-            return
+        if portal is not None:
 
-        async def _cancel() -> None:
-            if self._cancel_scope is not None:
-                self._cancel_scope.cancel()
+            async def _cancel() -> None:
+                if self._cancel_scope is not None:
+                    self._cancel_scope.cancel()
 
-        try:
-            portal.start_task_soon(_cancel)
-        except Exception:
-            pass
+            try:
+                portal.start_task_soon(_cancel)
+            except Exception:
+                pass
+
+        thread = self._thread
+        if (
+            thread is not None
+            and thread.is_alive()
+            and threading.current_thread() is not thread
+        ):
+            thread.join(timeout=5)
 
 
 class AgentWidget(QtWidgets.QWidget):
