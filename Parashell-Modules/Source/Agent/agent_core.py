@@ -6,8 +6,20 @@ import threading
 
 from PySide6 import QtCore, QtWidgets
 from PySide6.QtCore import QObject, Signal, Slot
-from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
 from PySide6.QtWebChannel import QWebChannel
+
+
+def _configure_webengine_environment() -> None:
+    existing = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+    tokens = existing.split()
+    for flag in ("--disable-gpu", "--disable-gpu-compositing"):
+        if flag not in tokens:
+            tokens.append(flag)
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(tokens).strip()
+
+
+_configure_webengine_environment()
+
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
     QWebEngineProfile,
@@ -20,11 +32,6 @@ import mcp.types as mcp_types
 from mcp.shared.message import SessionMessage
 
 import agent_config
-
-
-def _force_opengl_compositing() -> None:
-    if QQuickWindow.graphicsApi() != QSGRendererInterface.GraphicsApi.OpenGL:
-        QQuickWindow.setGraphicsApi(QSGRendererInterface.GraphicsApi.OpenGL)
 
 
 def _read_qwebchannel_js() -> str:
@@ -228,8 +235,6 @@ class AgentWidget(QtWidgets.QWidget):
     ) -> None:
         super().__init__(parent)
         self.setMinimumWidth(agent_config.MIN_SIDEBAR_WIDTH)
-
-        _force_opengl_compositing()
 
         self._agent_url = agent_url
         self._loaded = False
