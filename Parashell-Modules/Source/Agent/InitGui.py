@@ -167,8 +167,22 @@ class AgentSidebar:
         if self._shutting_down or self._host_widget is None:
             return
 
+        try:
+            url = agent_config.agent_url()
+        except Exception as exc:
+            self._set_status(
+                "Could not resolve the Parashell Agent endpoint. Retrying..."
+            )
+            FreeCAD.Console.PrintError(
+                f"Parashell Agent: failed to resolve agent URL: {exc}\n"
+            )
+            self._schedule_retry()
+            return
+
+        local = agent_config.is_loopback_url(url)
+
         bridge_dir = _resolve_bridge_dir()
-        if bridge_dir is None:
+        if bridge_dir is None and not local:
             self._set_status(
                 "The Parashell Agent could not locate the Bridge module. "
                 "Ensure the Bridge plugin is installed alongside the Agent."
@@ -193,7 +207,7 @@ class AgentSidebar:
 
         try:
             widget = agent_core.AgentWidget(
-                agent_config.agent_url(),
+                url,
                 agent_config.VERSION,
                 bridge_dir,
                 self._host_widget,
@@ -206,7 +220,9 @@ class AgentSidebar:
             self._schedule_retry()
             return
 
-        widget.bridge().stderr.connect(self._on_bridge_log)
+        bridge = widget.bridge()
+        if bridge is not None:
+            bridge.stderr.connect(self._on_bridge_log)
         self._host_layout.addWidget(widget)
         self._widget = widget
         if self._stack is not None:

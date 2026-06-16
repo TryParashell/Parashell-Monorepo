@@ -223,13 +223,14 @@ class AgentWidget(QtWidgets.QWidget):
         super().__init__(parent)
         self.setMinimumWidth(agent_config.MIN_SIDEBAR_WIDTH)
 
-        self._bridge = McpInProcessBridge(os.path.abspath(bridge_dir), self)
+        self._bridge = None
+        if bridge_dir:
+            self._bridge = McpInProcessBridge(os.path.abspath(bridge_dir), self)
 
         self._profile = QWebEngineProfile("parashell-agent", self)
         self._profile.setHttpUserAgent(agent_config.USER_AGENT_PREFIX + ua_version)
 
         self._channel = QWebChannel(self)
-        self._channel.registerObject("mcp_native", self._bridge)
 
         self._page = QWebEnginePage(self._profile, self)
         self._page.setWebChannel(self._channel)
@@ -241,13 +242,19 @@ class AgentWidget(QtWidgets.QWidget):
             QWebEngineSettings.WebAttribute.ScrollAnimatorEnabled, True
         )
 
-        bootstrap = QWebEngineScript()
-        bootstrap.setName("parashell-mcp-bridge")
-        bootstrap.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
-        bootstrap.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
-        bootstrap.setRunsOnSubFrames(False)
-        bootstrap.setSourceCode(_read_qwebchannel_js() + "\n" + _channel_bootstrap_js())
-        self._page.scripts().insert(bootstrap)
+        if self._bridge is not None:
+            self._channel.registerObject("mcp_native", self._bridge)
+            bootstrap = QWebEngineScript()
+            bootstrap.setName("parashell-mcp-bridge")
+            bootstrap.setInjectionPoint(
+                QWebEngineScript.InjectionPoint.DocumentCreation
+            )
+            bootstrap.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+            bootstrap.setRunsOnSubFrames(False)
+            bootstrap.setSourceCode(
+                _read_qwebchannel_js() + "\n" + _channel_bootstrap_js()
+            )
+            self._page.scripts().insert(bootstrap)
 
         self._view = QWebEngineView(self)
         self._view.setPage(self._page)
@@ -259,11 +266,12 @@ class AgentWidget(QtWidgets.QWidget):
 
         self._page.load(QtCore.QUrl(agent_url))
 
-    def bridge(self) -> McpInProcessBridge:
+    def bridge(self) -> McpInProcessBridge | None:
         return self._bridge
 
     def shutdown(self) -> None:
-        self._bridge.shutdown()
+        if self._bridge is not None:
+            self._bridge.shutdown()
 
     def closeEvent(self, event) -> None:
         self.shutdown()
