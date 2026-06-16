@@ -163,8 +163,8 @@ class McpInProcessBridge(QObject):
         async with anyio.create_task_group() as task_group:
             self._cancel_scope = task_group.cancel_scope
             task_group.start_soon(pump_output)
-            await server.run(read_reader, write_sender, init_options)
-            task_group.cancel_scope.cancel()
+            async with write_sender:
+                await server.run(read_reader, write_sender, init_options)
 
     @Slot()
     def notifyReady(self) -> None:
