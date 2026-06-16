@@ -4,7 +4,7 @@
     "ctx": {
       "name": "cortex",
       "desc": "Server side code screening for AI generated code",
-      "host": "api-cortex.parashell.cloud",
+      "host": "localhost:8000",
       "ver": 0
     },
     "eph": {
