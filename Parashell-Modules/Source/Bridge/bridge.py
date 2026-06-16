@@ -30,7 +30,11 @@ _cortex_url: str | None = None
 def _get_cortex_url() -> str:
     global _cortex_url
     if _cortex_url is None:
-        _cortex_url = discovery.discover_cortex_url()
+        override = os.environ.get("PARASHELL_CORTEX_URL", "").strip()
+        if override:
+            _cortex_url = discovery._service_url(override)
+        else:
+            _cortex_url = discovery.discover_cortex_url()
     return _cortex_url
 
 
