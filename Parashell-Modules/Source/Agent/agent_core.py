@@ -265,6 +265,10 @@ class AgentWidget(QtWidgets.QWidget):
             self._page.scripts().insert(bootstrap)
 
         self._view = QWebEngineView(self)
+        self._view.setAttribute(QtCore.Qt.WidgetAttribute.WA_NativeWindow, True)
+        self._view.setAttribute(
+            QtCore.Qt.WidgetAttribute.WA_DontCreateNativeAncestors, True
+        )
         self._view.setPage(self._page)
 
         layout = QtWidgets.QVBoxLayout(self)
