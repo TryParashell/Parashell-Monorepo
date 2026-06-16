@@ -145,6 +145,7 @@ class McpInProcessBridge(QObject):
 
     async def _serve(self, bridge) -> None:
         import anyio
+        import asyncio
 
         read_writer, read_reader = anyio.create_memory_object_stream(100)
         write_sender, write_reader = anyio.create_memory_object_stream(100)
@@ -160,11 +161,21 @@ class McpInProcessBridge(QObject):
                     )
                     self._relay_stdout.emit(line + "\n")
 
-        async with anyio.create_task_group() as task_group:
-            self._cancel_scope = task_group.cancel_scope
-            task_group.start_soon(pump_output)
-            async with write_sender:
-                await server.run(read_reader, write_sender, init_options)
+        with anyio.CancelScope() as cancel_scope:
+            self._cancel_scope = cancel_scope
+            pump_task = asyncio.ensure_future(pump_output())
+            try:
+                async with write_sender:
+                    await server.run(read_reader, write_sender, init_options)
+                await pump_task
+            finally:
+                if not pump_task.done():
+                    pump_task.cancel()
+                    with anyio.CancelScope(shield=True):
+                        try:
+                            await pump_task
+                        except asyncio.CancelledError:
+                            pass
 
     @Slot()
     def notifyReady(self) -> None:
