@@ -1,4 +1,5 @@
 import argparse
+import asyncio
 import base64
 import io
 import json
@@ -4364,7 +4365,7 @@ def main():
     import bridge_prompts
 
     bridge_prompts.register()
-    mcp.run()
+    asyncio.run(mcp.run_stdio_async())
 
 
 if __name__ == "__main__":
