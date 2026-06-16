@@ -7,19 +7,6 @@ import threading
 from PySide6 import QtCore, QtWidgets
 from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtWebChannel import QWebChannel
-
-
-def _configure_webengine_environment() -> None:
-    existing = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
-    tokens = existing.split()
-    for flag in ("--disable-gpu", "--disable-gpu-compositing"):
-        if flag not in tokens:
-            tokens.append(flag)
-    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(tokens).strip()
-
-
-_configure_webengine_environment()
-
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
     QWebEngineProfile,
