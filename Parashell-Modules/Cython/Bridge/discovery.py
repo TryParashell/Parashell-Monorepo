@@ -276,10 +276,22 @@ def verifying_ssl_context() -> ssl.SSLContext:
         return ssl.create_default_context()
 
 
+def _is_loopback_host(hostname: str) -> bool:
+    name = hostname.split("/", 1)[0].rsplit(":", 1)[0].strip().strip("[]").lower()
+    return name in ("localhost", "::1") or name.startswith("127.")
+
+
 def _service_url(host: str) -> str:
-    if host.startswith("http://") or host.startswith("https://"):
-        return host.rstrip("/")
-    return "https://" + host
+    value = host.rstrip("/")
+    if value.startswith("http://"):
+        return value
+    if value.startswith("https://"):
+        remainder = value[len("https://") :]
+        if _is_loopback_host(remainder):
+            return "http://" + remainder
+        return value
+    scheme = "http://" if _is_loopback_host(value) else "https://"
+    return scheme + value
 
 
 def _fetch_hostcontrol_host(service_id: str) -> str:
