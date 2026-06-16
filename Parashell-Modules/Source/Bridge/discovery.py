@@ -4,6 +4,7 @@ import ctypes
 import hmac
 import json
 import os
+import ssl
 import sys
 import tempfile
 import time
@@ -266,6 +267,15 @@ def hostcontrol_user_agent() -> str:
     return BRIDGE_USER_AGENT
 
 
+def verifying_ssl_context() -> ssl.SSLContext:
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
 def _service_url(host: str) -> str:
     if host.startswith("http://") or host.startswith("https://"):
         return host.rstrip("/")
@@ -278,7 +288,10 @@ def _fetch_hostcontrol_host(service_id: str) -> str:
         headers={"User-Agent": BRIDGE_USER_AGENT, "Accept": "application/json"},
         method="GET",
     )
-    with urllib.request.urlopen(request, timeout=HOSTCONTROL_TIMEOUT) as response:
+    context = verifying_ssl_context()
+    with urllib.request.urlopen(
+        request, timeout=HOSTCONTROL_TIMEOUT, context=context
+    ) as response:
         document = json.loads(response.read().decode("utf-8"))
     if not isinstance(document, dict) or document.get("schema") != HOSTCONTROL_SCHEMA:
         raise ValueError("unexpected HostControl schema")

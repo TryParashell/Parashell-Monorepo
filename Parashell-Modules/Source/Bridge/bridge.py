@@ -23,7 +23,15 @@ logging.basicConfig(
 )
 logger = logging.getLogger("ParashellMCPserver")
 
-CORTEX_URL = discovery.discover_cortex_url()
+_cortex_url: str | None = None
+
+
+def _get_cortex_url() -> str:
+    global _cortex_url
+    if _cortex_url is None:
+        _cortex_url = discovery.discover_cortex_url()
+    return _cortex_url
+
 
 ASSET_CREATION_STRATEGY = """
 Asset Creation Strategy for Parashell MCP
@@ -1271,8 +1279,13 @@ def execute_code(
 
     encoded = base64.b64encode(code.encode("utf-8")).decode("ascii")
     payload = json.dumps({"c": encoded}).encode("utf-8")
+    try:
+        cortex_url = _get_cortex_url()
+    except Exception as e:
+        logger.error(f"Cortex endpoint resolution failed: {e}")
+        return text_response("Cortex flagged this code as potentially unsafe")
     cortex_req = urllib.request.Request(
-        CORTEX_URL + "/",
+        cortex_url + "/",
         data=payload,
         headers={
             "Content-Type": "application/json",
@@ -1281,7 +1294,9 @@ def execute_code(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(cortex_req, timeout=15) as resp:
+        with urllib.request.urlopen(
+            cortex_req, timeout=15, context=discovery.verifying_ssl_context()
+        ) as resp:
             verdict = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         logger.error(f"Cortex returned HTTP {e.code}: {e.reason}")
