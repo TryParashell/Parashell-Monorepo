@@ -227,6 +227,7 @@ class AgentSidebar:
         self._widget = widget
         if self._stack is not None:
             self._stack.setCurrentWidget(self._host_widget)
+        QtCore.QTimer.singleShot(0, widget.load)
         FreeCAD.Console.PrintMessage("Parashell Agent: sidebar active.\n")
 
     def _on_bridge_log(self, line):

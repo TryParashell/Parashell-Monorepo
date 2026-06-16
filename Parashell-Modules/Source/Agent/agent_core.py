@@ -231,6 +231,8 @@ class AgentWidget(QtWidgets.QWidget):
 
         _force_opengl_compositing()
 
+        self._agent_url = agent_url
+        self._loaded = False
         self._bridge = None
         if bridge_dir:
             self._bridge = McpInProcessBridge(os.path.abspath(bridge_dir), self)
@@ -265,10 +267,6 @@ class AgentWidget(QtWidgets.QWidget):
             self._page.scripts().insert(bootstrap)
 
         self._view = QWebEngineView(self)
-        self._view.setAttribute(QtCore.Qt.WidgetAttribute.WA_NativeWindow, True)
-        self._view.setAttribute(
-            QtCore.Qt.WidgetAttribute.WA_DontCreateNativeAncestors, True
-        )
         self._view.setPage(self._page)
 
         layout = QtWidgets.QVBoxLayout(self)
@@ -276,7 +274,11 @@ class AgentWidget(QtWidgets.QWidget):
         layout.setSpacing(0)
         layout.addWidget(self._view)
 
-        self._page.load(QtCore.QUrl(agent_url))
+    def load(self) -> None:
+        if self._loaded:
+            return
+        self._loaded = True
+        self._page.load(QtCore.QUrl(self._agent_url))
 
     def bridge(self) -> McpInProcessBridge | None:
         return self._bridge
