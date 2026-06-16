@@ -6,6 +6,7 @@ import threading
 
 from PySide6 import QtCore, QtWidgets
 from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
@@ -19,6 +20,11 @@ import mcp.types as mcp_types
 from mcp.shared.message import SessionMessage
 
 import agent_config
+
+
+def _force_opengl_compositing() -> None:
+    if QQuickWindow.graphicsApi() != QSGRendererInterface.GraphicsApi.OpenGL:
+        QQuickWindow.setGraphicsApi(QSGRendererInterface.GraphicsApi.OpenGL)
 
 
 def _read_qwebchannel_js() -> str:
@@ -222,6 +228,8 @@ class AgentWidget(QtWidgets.QWidget):
     ) -> None:
         super().__init__(parent)
         self.setMinimumWidth(agent_config.MIN_SIDEBAR_WIDTH)
+
+        _force_opengl_compositing()
 
         self._bridge = None
         if bridge_dir:
