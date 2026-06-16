@@ -163,6 +163,7 @@ class McpInProcessBridge(QObject):
         async with anyio.create_task_group() as task_group:
             self._cancel_scope = task_group.cancel_scope
             task_group.start_soon(pump_output)
+            await anyio.lowlevel.checkpoint()
             async with write_sender:
                 await server.run(read_reader, write_sender, init_options)
 
