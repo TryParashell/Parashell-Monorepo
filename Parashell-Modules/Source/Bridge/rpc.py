@@ -2132,13 +2132,21 @@ def _settle_view(view) -> None:
         view.stopAnimating()
     except Exception:
         pass
+    QtCore = _resolve_qtcore()
+    QtWidgets = _resolve_qtwidgets()
+    app = QtWidgets.QApplication.instance()
     for _ in range(3):
         FreeCADGui.updateGui()
         try:
             view.redraw()
         except Exception:
             pass
-        time.sleep(0.03)
+        if app is not None:
+            app.processEvents(
+                QtCore.QEventLoop.ProcessEventsFlag.ExcludeSocketNotifiers, 30
+            )
+        else:
+            time.sleep(0.03)
     FreeCADGui.updateGui()
 
 
