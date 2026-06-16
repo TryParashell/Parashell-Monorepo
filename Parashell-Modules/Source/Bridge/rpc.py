@@ -338,9 +338,7 @@ def _show_code_approval_dialog(
         tag_label.setTextInteractionFlags(
             QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
         )
-        tag_label.setStyleSheet(
-            "QLabel { color: #e0a030; font-weight: bold; }"
-        )
+        tag_label.setStyleSheet("QLabel { color: #e0a030; font-weight: bold; }")
         layout.addWidget(tag_label)
 
     if reason or expected_action:
@@ -380,9 +378,7 @@ def _show_code_approval_dialog(
     code_box.setFont(mono)
     code_box.setFixedHeight(170)
     code_box.setMinimumWidth(480)
-    code_box.setHorizontalScrollBarPolicy(
-        QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
-    )
+    code_box.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
     code_box.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
     code_box.setStyleSheet(
         "QPlainTextEdit { background-color: #1e1e1e; color: #e6e6e6;"
@@ -1925,17 +1921,64 @@ class LocalOnlyXMLRPCServer(SimpleXMLRPCServer):
         return False
 
 
-rpc_request_queue = queue.Queue()
+_gui_task_runner = None
+_gui_tasks_running = False
+
+
+def wake_gui_task_runner():
+    runner = _gui_task_runner
+    if runner is None:
+        return
+    try:
+        runner.wake.emit()
+    except RuntimeError:
+        pass
+
+
+class _WakingQueue(queue.Queue):
+    def put(self, item, block=True, timeout=None):
+        super().put(item, block=block, timeout=timeout)
+        wake_gui_task_runner()
+
+
+rpc_request_queue = _WakingQueue()
 rpc_response_queue = queue.Queue()
 
 
 def process_gui_tasks():
-    while not rpc_request_queue.empty():
-        task = rpc_request_queue.get()
-        res = task()
-        if res is not None:
-            rpc_response_queue.put(res)
-    _resolve_qtcore().QTimer.singleShot(500, process_gui_tasks)
+    global _gui_tasks_running
+    if _gui_tasks_running:
+        return
+    _gui_tasks_running = True
+    try:
+        while not rpc_request_queue.empty():
+            task = rpc_request_queue.get()
+            res = task()
+            if res is not None:
+                rpc_response_queue.put(res)
+    finally:
+        _gui_tasks_running = False
+
+
+def _ensure_gui_task_runner():
+    global _gui_task_runner
+    if _gui_task_runner is not None:
+        return _gui_task_runner
+    QtCore = _resolve_qtcore()
+
+    class _GuiTaskRunner(QtCore.QObject):
+        wake = QtCore.Signal()
+
+        def __init__(self):
+            super().__init__()
+            self.wake.connect(process_gui_tasks)
+            self._timer = QtCore.QTimer(self)
+            self._timer.setInterval(100)
+            self._timer.timeout.connect(process_gui_tasks)
+            self._timer.start()
+
+    _gui_task_runner = _GuiTaskRunner()
+    return _gui_task_runner
 
 
 @dataclass
@@ -4089,9 +4132,7 @@ class FreeCADRPC:
                     for obj in objects:
                         type_id = str(getattr(obj, "TypeId", ""))
                         category = _feature_category(type_id)
-                        category_counts[category] = (
-                            category_counts.get(category, 0) + 1
-                        )
+                        category_counts[category] = category_counts.get(category, 0) + 1
                         health = _object_health(obj)
                         issues = health.get("issues", []) or []
                         if issues:
@@ -6658,7 +6699,7 @@ def start_rpc_server(port=9875):
 
     rpc_server_thread = threading.Thread(target=server_loop, daemon=True)
     rpc_server_thread.start()
-    _resolve_qtcore().QTimer.singleShot(500, process_gui_tasks)
+    _ensure_gui_task_runner()
     return True
 
 
