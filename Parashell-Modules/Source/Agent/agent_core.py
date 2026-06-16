@@ -152,9 +152,8 @@ class McpInProcessBridge(QObject):
         server = bridge.mcp._mcp_server
         init_options = server.create_initialization_options()
 
-        async def pump_output(*, task_status=anyio.TASK_STATUS_IGNORED) -> None:
+        async def pump_output() -> None:
             async with write_reader:
-                task_status.started()
                 async for session_message in write_reader:
                     line = session_message.message.model_dump_json(
                         by_alias=True, exclude_none=True
@@ -163,7 +162,7 @@ class McpInProcessBridge(QObject):
 
         async with anyio.create_task_group() as task_group:
             self._cancel_scope = task_group.cancel_scope
-            await task_group.start(pump_output)
+            task_group.start_soon(pump_output)
             async with write_sender:
                 await server.run(read_reader, write_sender, init_options)
 
