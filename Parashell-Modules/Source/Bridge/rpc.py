@@ -204,6 +204,8 @@ class _ViewportInputFilter:
 
 
 def _wait_qt(milliseconds: int) -> None:
+    if milliseconds <= 0:
+        return
     QtCore = _resolve_qtcore()
     QtWidgets = _resolve_qtwidgets()
     app = QtWidgets.QApplication.instance()
@@ -221,7 +223,7 @@ def _wait_qt(milliseconds: int) -> None:
             time.sleep(min(0.05, remaining))
 
 
-def _engage_viewport_lock(notice_ms: int = 2000) -> None:
+def _engage_viewport_lock(notice_ms: int = 0) -> None:
     state = _viewport_lock_state
 
     if state["release_timer"] is not None:
@@ -296,7 +298,7 @@ def _release_viewport_lock(linger_ms: int = 600) -> None:
 
 
 @contextlib.contextmanager
-def _viewport_lock(notice_ms: int = 2000, linger_ms: int = 600):
+def _viewport_lock(notice_ms: int = 0, linger_ms: int = 250):
     _engage_viewport_lock(notice_ms)
     try:
         yield

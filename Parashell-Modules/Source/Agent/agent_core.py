@@ -154,7 +154,7 @@ class McpInProcessBridge(QObject):
         init_options = server.create_initialization_options()
 
         async def pump_output() -> None:
-            chunk_size = 65536
+            chunk_size = 131072
             async with write_reader:
                 async for session_message in write_reader:
                     line = session_message.message.model_dump_json(
@@ -166,7 +166,7 @@ class McpInProcessBridge(QObject):
                         continue
                     for start in range(0, len(payload), chunk_size):
                         self._relay_stdout.emit(payload[start : start + chunk_size])
-                        await anyio.sleep(0)
+                        await anyio.sleep(0.005)
 
         with anyio.CancelScope() as cancel_scope:
             self._cancel_scope = cancel_scope
