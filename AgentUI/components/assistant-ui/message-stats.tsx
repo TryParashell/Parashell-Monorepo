@@ -121,7 +121,9 @@ function MessageTimingInfo() {
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={8}>
         <div className="flex flex-col gap-0.5 text-left">
-          <span>TTFT: {ttftMs === undefined ? "—" : `${Math.round(ttftMs)}ms`}</span>
+          <span>
+            TTFT: {ttftMs === undefined ? "—" : `${Math.round(ttftMs)}ms`}
+          </span>
           <span>TPS: {tps === undefined ? "—" : tps.toFixed(1)}</span>
           <span>
             Total Time: {totalMs === undefined ? "—" : formatDuration(totalMs)}
