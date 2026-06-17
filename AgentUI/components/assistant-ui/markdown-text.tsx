@@ -13,6 +13,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { type FC, memo, useState } from "react";
+import Image from "next/image";
 import { CheckIcon, CopyIcon } from "lucide-react";
 
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
@@ -220,16 +221,20 @@ const defaultComponents = memoizeMarkdownComponents({
   li: ({ className, ...props }) => (
     <li className={cn("aui-md-li leading-normal", className)} {...props} />
   ),
-  img: ({ className, alt, ...props }) => (
-    <img
+  img: ({ className, alt, src }) => (
+    <Image
       className={cn(
-        "aui-md-img my-2.5 h-auto max-w-full rounded-lg select-none",
+        "aui-md-img my-2.5 h-auto w-auto max-w-full rounded-lg select-none",
         className,
       )}
+      src={typeof src === "string" ? src : ""}
       alt={alt ?? ""}
+      width={0}
+      height={0}
+      sizes="100vw"
+      unoptimized
       draggable={false}
       onContextMenu={(event) => event.preventDefault()}
-      {...props}
     />
   ),
   sup: ({ className, ...props }) => (
