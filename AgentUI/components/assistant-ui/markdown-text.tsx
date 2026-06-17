@@ -220,6 +220,18 @@ const defaultComponents = memoizeMarkdownComponents({
   li: ({ className, ...props }) => (
     <li className={cn("aui-md-li leading-normal", className)} {...props} />
   ),
+  img: ({ className, alt, ...props }) => (
+    <img
+      className={cn(
+        "aui-md-img my-2.5 h-auto max-w-full rounded-lg select-none",
+        className,
+      )}
+      alt={alt ?? ""}
+      draggable={false}
+      onContextMenu={(event) => event.preventDefault()}
+      {...props}
+    />
+  ),
   sup: ({ className, ...props }) => (
     <sup
       className={cn("aui-md-sup [&>a]:text-xs [&>a]:no-underline", className)}
