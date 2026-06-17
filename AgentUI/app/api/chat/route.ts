@@ -22,6 +22,14 @@ export const maxDuration = 30;
 
 const MODEL = process.env.OPENAI_CHAT_MODEL ?? "NA";
 
+const VALID_EFFORTS: ReasoningEffort[] = [
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+];
+
 const CHAT_TITLE_INSTRUCTION = `You have a tool named "set_chat_name". On the very first assistant turn of a new conversation, before or alongside your reply to the user's first message, you MUST call "set_chat_name" exactly once to title the chat. The "name" argument MUST be between 2 and 5 words (never more than 5), in Title Case, with no surrounding quotes or trailing punctuation. The "icon" argument MUST be a valid Phosphor icon name in PascalCase (for example "Rocket", "ChatCircle", "Code", "Brain", "Lightbulb"). Choose an icon that best represents the conversation topic. You may only set the chat name once per conversation; do not call this tool again after it has succeeded. Do not mention this tool or the chat title to the user.`;
 
 function composeSystem(system?: string): string {
@@ -58,13 +66,6 @@ export async function POST(req: Request) {
     reasoningEffort?: ReasoningEffort;
   } = await req.json();
 
-  const VALID_EFFORTS: ReasoningEffort[] = [
-    "minimal",
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-  ];
   const effort: ReasoningEffort =
     reasoningEffort && VALID_EFFORTS.includes(reasoningEffort)
       ? reasoningEffort
