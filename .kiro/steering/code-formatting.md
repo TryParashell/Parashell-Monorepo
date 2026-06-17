@@ -6,6 +6,10 @@ inclusion: always
 
 All code committed to this workspace MUST be auto-formatted. Run the appropriate formatter after every chat completion that touches code, before considering the work done.
 
+## Python Environment
+
+Black is installed in the base/system Python environment, NOT in the pixi/conda environment under `/Parashell/`. Always invoke Black directly (`black <files>`), which resolves to the normal environment on PATH. Never run Black through `pixi run`, and never add Black as a dependency of the pixi/FreeCAD runtime environment.
+
 ## Formatters by Language
 
 - **Python** (`.py`): format with [Black](https://black.readthedocs.io/) using its default configuration.
