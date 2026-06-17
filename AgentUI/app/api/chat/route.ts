@@ -91,6 +91,10 @@ export async function POST(req: Request) {
     { openAiDetail: isOpenAiModel(model ?? MODEL) },
   );
 
+  const startTime = Date.now();
+  let ttftMs: number | undefined;
+  let responseModelId: string | undefined;
+
   const result = streamText({
     model: languageModel,
     system: composeSystem(system),
@@ -99,17 +103,33 @@ export async function POST(req: Request) {
       ...frontendTools(tools ?? {}),
     },
     stopWhen: stepCountIs(10),
+    onChunk: ({ chunk }) => {
+      if (
+        ttftMs === undefined &&
+        (chunk.type === "text-delta" || chunk.type === "reasoning-delta")
+      ) {
+        ttftMs = Date.now() - startTime;
+      }
+    },
   });
 
   return result.toUIMessageStreamResponse({
     sendReasoning: true,
     onError: extractReadableError,
     messageMetadata: ({ part }) => {
-      if (part.type === "finish") {
-        return { usage: part.totalUsage };
-      }
       if (part.type === "finish-step") {
-        return { modelId: part.response.modelId };
+        responseModelId = part.response.modelId;
+        return undefined;
+      }
+      if (part.type === "finish") {
+        return {
+          custom: {
+            usage: part.totalUsage,
+            totalMs: Date.now() - startTime,
+            ...(ttftMs !== undefined ? { ttftMs } : {}),
+            ...(responseModelId ? { modelId: responseModelId } : {}),
+          },
+        };
       }
       return undefined;
     },
