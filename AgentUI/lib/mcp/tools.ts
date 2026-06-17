@@ -148,6 +148,15 @@ export function mcpToolToFrontendTool(client: McpClient, tool: McpTool): Tool {
       args: Record<string, unknown>,
       context: { abortSignal: AbortSignal },
     ) => {
+      const tooltip = sanitizeTopLevelTooltip(
+        (args ?? {})[TOP_LEVEL_TOOLTIP_KEY],
+      );
+      if (tooltip === null) {
+        throw new Error(
+          `Rejected: "${TOP_LEVEL_TOOLTIP_KEY}" is mandatory. It must be a 1 to 5 word neutral English phrase that starts with a capital letter and uses only letters and single spaces between words (no digits, commas, periods, or any other punctuation or formatting). Resend this exact tool call with a valid "${TOP_LEVEL_TOOLTIP_KEY}".`,
+        );
+      }
+
       const { [TOP_LEVEL_TOOLTIP_KEY]: _topLvlTooltip, ...toolArgs } =
         args ?? {};
       const result = await client.callTool(
