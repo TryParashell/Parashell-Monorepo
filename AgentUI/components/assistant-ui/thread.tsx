@@ -19,6 +19,7 @@ import {
   ErrorPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
+  useAuiState,
 } from "@assistant-ui/react";
 import "@assistant-ui/react-markdown/styles/dot.css";
 import { Button } from "@/components/ui/button";
