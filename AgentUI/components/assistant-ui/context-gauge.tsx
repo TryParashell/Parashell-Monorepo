@@ -40,6 +40,8 @@ export function ContextGauge({ className }: { className?: string }) {
     ? Math.min(Math.max(usedTokens / contextLength, 0), 1)
     : 0;
   const percent = Math.round(fraction * 100);
+  const isWarning = fraction >= 0.85;
+  const valueColor = isWarning ? "var(--ps-warning)" : "var(--primary)";
 
   const label =
     usedTokens > 0 && hasContext
@@ -80,7 +82,7 @@ export function ContextGauge({ className }: { className?: string }) {
                 cy={CENTER}
                 r={RADIUS}
                 fill="none"
-                stroke="var(--primary)"
+                stroke={valueColor}
                 strokeWidth={STROKE}
                 strokeLinecap="round"
                 strokeDasharray={CIRCUMFERENCE}
