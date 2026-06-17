@@ -66,13 +66,56 @@ def _build_namespace() -> dict[str, Any]:
     namespace: dict[str, Any] = {}
 
     math_names = [
-        "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh",
-        "tanh", "asinh", "acosh", "atanh", "exp", "expm1", "log", "log2",
-        "log10", "log1p", "sqrt", "cbrt", "pow", "hypot", "ceil", "floor",
-        "trunc", "fabs", "factorial", "gamma", "lgamma", "erf", "erfc",
-        "degrees", "radians", "isfinite", "isinf", "isnan", "isqrt", "gcd",
-        "lcm", "comb", "perm", "copysign", "fmod", "remainder", "modf",
-        "frexp", "ldexp", "dist", "prod",
+        "sin",
+        "cos",
+        "tan",
+        "asin",
+        "acos",
+        "atan",
+        "atan2",
+        "sinh",
+        "cosh",
+        "tanh",
+        "asinh",
+        "acosh",
+        "atanh",
+        "exp",
+        "expm1",
+        "log",
+        "log2",
+        "log10",
+        "log1p",
+        "sqrt",
+        "cbrt",
+        "pow",
+        "hypot",
+        "ceil",
+        "floor",
+        "trunc",
+        "fabs",
+        "factorial",
+        "gamma",
+        "lgamma",
+        "erf",
+        "erfc",
+        "degrees",
+        "radians",
+        "isfinite",
+        "isinf",
+        "isnan",
+        "isqrt",
+        "gcd",
+        "lcm",
+        "comb",
+        "perm",
+        "copysign",
+        "fmod",
+        "remainder",
+        "modf",
+        "frexp",
+        "ldexp",
+        "dist",
+        "prod",
     ]
     for name in math_names:
         if hasattr(math, name):
@@ -94,18 +137,88 @@ def _build_namespace() -> dict[str, Any]:
     namespace["numpy"] = np
 
     np_names = [
-        "array", "asarray", "arange", "linspace", "logspace", "zeros", "ones",
-        "eye", "identity", "full", "diag", "reshape", "ravel", "concatenate",
-        "stack", "vstack", "hstack", "transpose", "dot", "inner", "outer",
-        "cross", "matmul", "where", "clip", "unique", "sort", "argsort",
-        "argmax", "argmin", "cumsum", "cumprod", "diff", "gradient", "mean",
-        "median", "average", "std", "var", "percentile", "quantile", "min",
-        "max", "sum", "prod", "abs", "round", "floor", "ceil", "exp", "log",
-        "log2", "log10", "sqrt", "power", "sin", "cos", "tan", "arcsin",
-        "arccos", "arctan", "arctan2", "deg2rad", "rad2deg", "real", "imag",
-        "conj", "angle", "isclose", "allclose", "nan_to_num", "histogram",
-        "bincount", "corrcoef", "cov", "interp", "polyval", "polyfit", "roots",
-        "convolve", "trapezoid", "kron",
+        "array",
+        "asarray",
+        "arange",
+        "linspace",
+        "logspace",
+        "zeros",
+        "ones",
+        "eye",
+        "identity",
+        "full",
+        "diag",
+        "reshape",
+        "ravel",
+        "concatenate",
+        "stack",
+        "vstack",
+        "hstack",
+        "transpose",
+        "dot",
+        "inner",
+        "outer",
+        "cross",
+        "matmul",
+        "where",
+        "clip",
+        "unique",
+        "sort",
+        "argsort",
+        "argmax",
+        "argmin",
+        "cumsum",
+        "cumprod",
+        "diff",
+        "gradient",
+        "mean",
+        "median",
+        "average",
+        "std",
+        "var",
+        "percentile",
+        "quantile",
+        "min",
+        "max",
+        "sum",
+        "prod",
+        "abs",
+        "round",
+        "floor",
+        "ceil",
+        "exp",
+        "log",
+        "log2",
+        "log10",
+        "sqrt",
+        "power",
+        "sin",
+        "cos",
+        "tan",
+        "arcsin",
+        "arccos",
+        "arctan",
+        "arctan2",
+        "deg2rad",
+        "rad2deg",
+        "real",
+        "imag",
+        "conj",
+        "angle",
+        "isclose",
+        "allclose",
+        "nan_to_num",
+        "histogram",
+        "bincount",
+        "corrcoef",
+        "cov",
+        "interp",
+        "polyval",
+        "polyfit",
+        "roots",
+        "convolve",
+        "trapezoid",
+        "kron",
     ]
     for name in np_names:
         if hasattr(np, name):
@@ -192,9 +305,7 @@ def _parse(expression: str) -> sp.Expr:
     if not isinstance(expression, str) or not expression.strip():
         raise CalcinatorError("Expression must be a non-empty string")
     try:
-        return parse_expr(
-            expression, transformations=_PARSE_TRANSFORMS, evaluate=True
-        )
+        return parse_expr(expression, transformations=_PARSE_TRANSFORMS, evaluate=True)
     except (sp.SympifyError, SyntaxError, TypeError) as exc:
         raise CalcinatorError(f"Could not parse expression: {exc}") from exc
 
@@ -214,8 +325,10 @@ def _matrix_is_numeric(data: list[list[Any]]) -> bool:
 
 
 def _as_matrix(data: Any, label: str) -> np.ndarray | sp.Matrix:
-    if not isinstance(data, list) or not data or not all(
-        isinstance(row, list) for row in data
+    if (
+        not isinstance(data, list)
+        or not data
+        or not all(isinstance(row, list) for row in data)
     ):
         raise CalcinatorError(f"{label} must be a non-empty list of rows")
     width = len(data[0])
@@ -226,7 +339,9 @@ def _as_matrix(data: Any, label: str) -> np.ndarray | sp.Matrix:
     return sp.Matrix([[_parse(str(entry)) for entry in row] for row in data])
 
 
-def evaluate(expression: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
+def evaluate(
+    expression: str, variables: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """Numerically evaluate an arithmetic or scientific expression."""
     try:
         if not isinstance(expression, str) or not expression.strip():
@@ -245,9 +360,7 @@ def evaluate(expression: str, variables: dict[str, Any] | None = None) -> dict[s
         return {"error": f"{type(exc).__name__}: {exc}"}
 
 
-def solve_equation(
-    equations: Any, unknowns: Any = None
-) -> dict[str, Any]:
+def solve_equation(equations: Any, unknowns: Any = None) -> dict[str, Any]:
     """Solve an equation or system of equations symbolically."""
     try:
         if isinstance(equations, str):
@@ -383,8 +496,10 @@ def limit_expression(
             raise CalcinatorError("direction must be '+', '-', or '+-'")
         expr = _parse(expression)
         symbol = _resolve_symbol(variable)
-        target = sp.oo if str(point) in ("oo", "inf", "+oo") else (
-            -sp.oo if str(point) in ("-oo", "-inf") else _parse(str(point))
+        target = (
+            sp.oo
+            if str(point) in ("oo", "inf", "+oo")
+            else (-sp.oo if str(point) in ("-oo", "-inf") else _parse(str(point)))
         )
         value = sp.limit(expr, symbol, target, dir=direction)
         return {
@@ -569,7 +684,9 @@ def matrix_operation(
         if operation in _MATRIX_BINARY:
             if operation == "solve":
                 if vector is None:
-                    raise CalcinatorError("solve requires 'vector' as the right-hand side")
+                    raise CalcinatorError(
+                        "solve requires 'vector' as the right-hand side"
+                    )
                 if numeric:
                     b = np.array(vector, dtype=float)
                     solution = np.linalg.solve(a, b)
@@ -659,7 +776,17 @@ def vector_operation(
 ) -> dict[str, Any]:
     """Perform vector algebra such as dot, cross, norm, and angle."""
     try:
-        valid = ("dot", "cross", "add", "subtract", "scale", "norm", "normalize", "angle", "projection")
+        valid = (
+            "dot",
+            "cross",
+            "add",
+            "subtract",
+            "scale",
+            "norm",
+            "normalize",
+            "angle",
+            "projection",
+        )
         if operation not in valid:
             raise CalcinatorError(
                 f"Unknown operation '{operation}'. Available: {', '.join(valid)}"
@@ -968,20 +1095,47 @@ def capabilities() -> dict[str, Any]:
             "product_sequence": "Symbolic and numeric products",
             "matrix_operation": sorted(set(_MATRIX_UNARY) | set(_MATRIX_BINARY)),
             "vector_operation": [
-                "dot", "cross", "add", "subtract", "scale", "norm",
-                "normalize", "angle", "projection",
+                "dot",
+                "cross",
+                "add",
+                "subtract",
+                "scale",
+                "norm",
+                "normalize",
+                "angle",
+                "projection",
             ],
             "statistics": [
-                "describe", "mean", "median", "std", "variance", "sum", "min",
-                "max", "correlation", "linear_regression", "confidence_interval",
-                "t_test_1samp", "t_test_ind",
+                "describe",
+                "mean",
+                "median",
+                "std",
+                "variance",
+                "sum",
+                "min",
+                "max",
+                "correlation",
+                "linear_regression",
+                "confidence_interval",
+                "t_test_1samp",
+                "t_test_ind",
             ],
             "distribution": ["pdf", "cdf", "ppf", "stats"],
             "constant": "Look up physical and mathematical constants",
         },
         "evaluate_functions": callables,
         "evaluate_constants": symbol_constants,
-        "evaluate_modules": ["math", "cmath", "np", "stats", "optimize", "linalg", "special", "constants", "sp"],
+        "evaluate_modules": [
+            "math",
+            "cmath",
+            "np",
+            "stats",
+            "optimize",
+            "linalg",
+            "special",
+            "constants",
+            "sp",
+        ],
     }
 
 
