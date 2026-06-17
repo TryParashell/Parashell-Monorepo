@@ -19,10 +19,9 @@ import validators
 import calcinator
 import discovery
 
-logging.basicConfig(
-    level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-)
 logger = logging.getLogger("ParashellMCPserver")
+logger.addHandler(logging.NullHandler())
+logger.propagate = False
 
 for _noisy in (
     "mcp",
@@ -31,6 +30,20 @@ for _noisy in (
     "mcp.server.lowlevel.server",
 ):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
+
+
+def _configure_standalone_logging() -> None:
+    handler = logging.StreamHandler()
+    handler.setFormatter(
+        logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+    )
+    logger.setLevel(logging.INFO)
+    logger.addHandler(handler)
+    root = logging.getLogger()
+    if not root.handlers:
+        root.setLevel(logging.WARNING)
+        root.addHandler(handler)
+
 
 _cortex_url: str | None = None
 
@@ -4636,6 +4649,7 @@ def _validate_host(value: str) -> str:
 
 
 def main():
+    _configure_standalone_logging()
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--only-text-feedback", action="store_true", help="Only return text feedback"
