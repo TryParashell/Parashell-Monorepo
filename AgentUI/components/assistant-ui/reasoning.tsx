@@ -1,31 +1,31 @@
-"use client"
+"use client";
 
-import { memo, useCallback, useRef, useState } from "react"
-import Image from "next/image"
+import { memo, useCallback, useRef, useState } from "react";
+import Image from "next/image";
 import {
   useScrollLock,
   useAuiState,
   type ReasoningMessagePartComponent,
   type ReasoningGroupComponent,
-} from "@assistant-ui/react"
-import { MarkdownText } from "@/components/assistant-ui/markdown-text"
+} from "@assistant-ui/react";
+import { MarkdownText } from "@/components/assistant-ui/markdown-text";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@/components/ui/collapsible"
-import { cn } from "@/lib/utils"
+} from "@/components/ui/collapsible";
+import { cn } from "@/lib/utils";
 
-const ANIMATION_DURATION = 200
+const ANIMATION_DURATION = 200;
 
 export type ReasoningRootProps = Omit<
   React.ComponentProps<typeof Collapsible>,
   "open" | "onOpenChange"
 > & {
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
-  defaultOpen?: boolean
-}
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  defaultOpen?: boolean;
+};
 
 function ReasoningRoot({
   className,
@@ -35,25 +35,25 @@ function ReasoningRoot({
   children,
   ...props
 }: ReasoningRootProps) {
-  const collapsibleRef = useRef<HTMLDivElement>(null)
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen)
-  const lockScroll = useScrollLock(collapsibleRef, ANIMATION_DURATION)
+  const collapsibleRef = useRef<HTMLDivElement>(null);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const lockScroll = useScrollLock(collapsibleRef, ANIMATION_DURATION);
 
-  const isControlled = controlledOpen !== undefined
-  const isOpen = isControlled ? controlledOpen : uncontrolledOpen
+  const isControlled = controlledOpen !== undefined;
+  const isOpen = isControlled ? controlledOpen : uncontrolledOpen;
 
   const handleOpenChange = useCallback(
     (open: boolean) => {
       if (!open) {
-        lockScroll()
+        lockScroll();
       }
       if (!isControlled) {
-        setUncontrolledOpen(open)
+        setUncontrolledOpen(open);
       }
-      controlledOnOpenChange?.(open)
+      controlledOnOpenChange?.(open);
     },
-    [lockScroll, isControlled, controlledOnOpenChange]
-  )
+    [lockScroll, isControlled, controlledOnOpenChange],
+  );
 
   return (
     <Collapsible
@@ -71,7 +71,7 @@ function ReasoningRoot({
     >
       {children}
     </Collapsible>
-  )
+  );
 }
 
 function ReasoningTrigger({
@@ -80,21 +80,22 @@ function ReasoningTrigger({
   className,
   ...props
 }: React.ComponentProps<typeof CollapsibleTrigger> & {
-  active?: boolean
-  duration?: number
+  active?: boolean;
+  duration?: number;
 }) {
-  const doneLabel = duration != null
-    ? duration >= 60
-      ? `Thought for ${Math.round(duration / 60)}m`
-      : `Thought for ${duration}s`
-    : "Pondering..."
+  const doneLabel =
+    duration != null
+      ? duration >= 60
+        ? `Thought for ${Math.round(duration / 60)}m`
+        : `Thought for ${duration}s`
+      : "Pondering...";
 
   return (
     <CollapsibleTrigger
       data-slot="reasoning-trigger"
       className={cn(
-        "aui-reasoning-trigger flex items-center gap-1.5 py-0.5 opacity-50 transition-opacity hover:opacity-70",
-        className
+        "aui-reasoning-trigger flex items-center gap-1.5 py-0.5 opacity-50 transition-opacity hover:opacity-70 cursor-pointer",
+        className,
       )}
       {...props}
     >
@@ -129,7 +130,7 @@ function ReasoningTrigger({
         </span>
       )}
     </CollapsibleTrigger>
-  )
+  );
 }
 
 function ReasoningContent({
@@ -144,13 +145,13 @@ function ReasoningContent({
         "aui-reasoning-content overflow-hidden",
         "data-[state=closed]:animate-none",
         "data-[state=open]:animate-none",
-        className
+        className,
       )}
       {...props}
     >
       {children}
     </CollapsibleContent>
-  )
+  );
 }
 
 function ReasoningText({ className, ...props }: React.ComponentProps<"div">) {
@@ -160,14 +161,14 @@ function ReasoningText({ className, ...props }: React.ComponentProps<"div">) {
       className={cn(
         "aui-reasoning-text mt-1.5 max-h-48 overflow-y-auto ps-5 leading-relaxed",
         "text-xs text-foreground/35",
-        className
+        className,
       )}
       {...props}
     />
-  )
+  );
 }
 
-const ReasoningImpl: ReasoningMessagePartComponent = () => <MarkdownText />
+const ReasoningImpl: ReasoningMessagePartComponent = () => <MarkdownText />;
 
 const ReasoningGroupImpl: ReasoningGroupComponent = ({
   children,
@@ -175,29 +176,33 @@ const ReasoningGroupImpl: ReasoningGroupComponent = ({
   endIndex,
 }) => {
   const isReasoningStreaming = useAuiState((s) => {
-    if (s.message.status?.type !== "running") return false
-    const lastIndex = s.message.parts.length - 1
-    if (lastIndex < 0) return false
-    const lastType = s.message.parts[lastIndex]?.type
-    if (lastType !== "reasoning") return false
-    return lastIndex >= startIndex && lastIndex <= endIndex
-  })
+    if (s.message.status?.type !== "running") return false;
+    const lastIndex = s.message.parts.length - 1;
+    if (lastIndex < 0) return false;
+    const lastType = s.message.parts[lastIndex]?.type;
+    if (lastType !== "reasoning") return false;
+    return lastIndex >= startIndex && lastIndex <= endIndex;
+  });
 
-  const startedAtRef = useRef<number | null>(null)
-  const [durationSec, setDurationSec] = useState<number | undefined>(undefined)
+  const startedAtRef = useRef<number | null>(null);
+  const [durationSec, setDurationSec] = useState<number | undefined>(undefined);
 
   if (isReasoningStreaming && startedAtRef.current === null) {
-    startedAtRef.current = Date.now()
+    startedAtRef.current = Date.now();
   }
 
-  const prevStreamingRef = useRef(isReasoningStreaming)
-  if (prevStreamingRef.current && !isReasoningStreaming && startedAtRef.current !== null) {
-    const elapsed = Math.round((Date.now() - startedAtRef.current) / 1000)
+  const prevStreamingRef = useRef(isReasoningStreaming);
+  if (
+    prevStreamingRef.current &&
+    !isReasoningStreaming &&
+    startedAtRef.current !== null
+  ) {
+    const elapsed = Math.round((Date.now() - startedAtRef.current) / 1000);
     if (durationSec === undefined) {
-      setDurationSec(elapsed)
+      setDurationSec(elapsed);
     }
   }
-  prevStreamingRef.current = isReasoningStreaming
+  prevStreamingRef.current = isReasoningStreaming;
 
   return (
     <ReasoningRoot defaultOpen={false}>
@@ -206,26 +211,26 @@ const ReasoningGroupImpl: ReasoningGroupComponent = ({
         <ReasoningText>{children}</ReasoningText>
       </ReasoningContent>
     </ReasoningRoot>
-  )
-}
+  );
+};
 
 const Reasoning = memo(
-  ReasoningImpl
+  ReasoningImpl,
 ) as unknown as ReasoningMessagePartComponent & {
-  Root: typeof ReasoningRoot
-  Trigger: typeof ReasoningTrigger
-  Content: typeof ReasoningContent
-  Text: typeof ReasoningText
-}
+  Root: typeof ReasoningRoot;
+  Trigger: typeof ReasoningTrigger;
+  Content: typeof ReasoningContent;
+  Text: typeof ReasoningText;
+};
 
-Reasoning.displayName = "Reasoning"
-Reasoning.Root = ReasoningRoot
-Reasoning.Trigger = ReasoningTrigger
-Reasoning.Content = ReasoningContent
-Reasoning.Text = ReasoningText
+Reasoning.displayName = "Reasoning";
+Reasoning.Root = ReasoningRoot;
+Reasoning.Trigger = ReasoningTrigger;
+Reasoning.Content = ReasoningContent;
+Reasoning.Text = ReasoningText;
 
-const ReasoningGroup = memo(ReasoningGroupImpl)
-ReasoningGroup.displayName = "ReasoningGroup"
+const ReasoningGroup = memo(ReasoningGroupImpl);
+ReasoningGroup.displayName = "ReasoningGroup";
 
 export {
   Reasoning,
@@ -234,4 +239,4 @@ export {
   ReasoningTrigger,
   ReasoningContent,
   ReasoningText,
-}
+};
