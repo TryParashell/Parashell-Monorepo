@@ -138,7 +138,7 @@ function Composer() {
         <ComposerAttachments />
         <ComposerPrimitive.Input
           placeholder="Ask Parashell to add features, run a simulation or get creative"
-          className="mb-1 max-h-32 min-h-14 w-full resize-none bg-transparent px-3 pt-2 pb-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-0"
+          className="mb-1 max-h-32 min-h-14 w-full resize-none bg-transparent pt-2 pr-10 pb-3 pl-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-0"
           rows={1}
           autoFocus
           aria-label="Message input"
