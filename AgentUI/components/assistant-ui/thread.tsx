@@ -137,7 +137,7 @@ function Composer() {
         <ContextGauge className="absolute top-3 right-3 z-10" />
         <ComposerAttachments />
         <ComposerPrimitive.Input
-          placeholder="Send a message..."
+          placeholder="Ask Parashell to add features, run a simulation or get creative"
           className="mb-1 max-h-32 min-h-14 w-full resize-none bg-transparent px-3 pt-2 pb-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-0"
           rows={1}
           autoFocus
