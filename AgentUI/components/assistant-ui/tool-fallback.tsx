@@ -54,7 +54,7 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({ toolName, args }) => {
       aria-disabled
       className={cn(
         "aui-tool-fallback-trigger flex items-center gap-1.5 py-0.5 opacity-50",
-        "cursor-pointer select-none",
+        "cursor-default select-none",
       )}
     >
       <Image
