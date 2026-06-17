@@ -2127,6 +2127,29 @@ def _restore_view_animation(view, previous: bool | None) -> None:
         pass
 
 
+def _disable_navi_cube(view) -> bool | None:
+    try:
+        viewer = view.getViewer()
+        was_enabled = bool(viewer.isEnabledNaviCube())
+    except Exception:
+        return None
+    if was_enabled:
+        try:
+            viewer.setEnabledNaviCube(False)
+        except Exception:
+            return None
+    return was_enabled
+
+
+def _restore_navi_cube(view, previous: bool | None) -> None:
+    if not previous:
+        return
+    try:
+        view.getViewer().setEnabledNaviCube(True)
+    except Exception:
+        pass
+
+
 def _settle_view(view) -> None:
     try:
         view.stopAnimating()
@@ -6553,6 +6576,7 @@ class FreeCADRPC:
         saved_state: dict[str, dict[str, Any]] = {}
         view = None
         previous_animation: bool | None = None
+        previous_navi_cube: bool | None = None
         previous_camera_type: str | None = None
         requested_camera: str | None = None
         try:
@@ -6561,6 +6585,7 @@ class FreeCADRPC:
                 return "Current view does not support screenshots"
 
             previous_animation = _disable_view_animation(view)
+            previous_navi_cube = _disable_navi_cube(view)
 
             if camera_mode:
                 requested_camera = _CAMERA_MODES.get(camera_mode.strip().lower())
@@ -6625,6 +6650,7 @@ class FreeCADRPC:
                         and previous_camera_type != requested_camera
                     ):
                         _set_camera_type(view, previous_camera_type)
+                    _restore_navi_cube(view, previous_navi_cube)
                     _restore_view_animation(view, previous_animation)
                 FreeCADGui.updateGui()
             except Exception:
