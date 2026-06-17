@@ -18,7 +18,7 @@ _METADATA_IDENTITY_URL = (
 class EphemeralOffloadHook(CustomLogger):
     def __init__(self) -> None:
         self._endpoint = os.environ.get("EPHEMERAL_URL", "").strip().rstrip("/")
-        self._min_chars = int(os.environ.get("EPHEMERAL_OFFLOAD_MIN_CHARS", "10000"))
+        self._min_chars = int(os.environ.get("EPHEMERAL_OFFLOAD_MIN_CHARS", "100"))
         self._timeout = float(os.environ.get("EPHEMERAL_TIMEOUT_SECONDS", "30"))
         self._client: Optional[httpx.AsyncClient] = None
         self._client_lock = asyncio.Lock()
