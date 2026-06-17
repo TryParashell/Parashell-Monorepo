@@ -42,9 +42,7 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({ toolName, args }) => {
     const value = (args as Record<string, unknown> | undefined)?.[
       TOP_LEVEL_TOOLTIP_KEY
     ];
-    return typeof value === "string" && value.trim().length > 0
-      ? value.trim()
-      : null;
+    return sanitizeTopLevelTooltip(value);
   }, [args]);
 
   const trigger = (
