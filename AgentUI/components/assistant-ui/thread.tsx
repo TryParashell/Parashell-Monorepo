@@ -316,9 +316,9 @@ function AssistantMessage() {
   );
 }
 
-function selectFollowUps(state: { parts: readonly unknown[] }): string {
-  for (let i = state.parts.length - 1; i >= 0; i -= 1) {
-    const part = state.parts[i] as {
+function selectFollowUps(state: { content: readonly unknown[] }): string {
+  for (let i = state.content.length - 1; i >= 0; i -= 1) {
+    const part = state.content[i] as {
       type?: string;
       toolName?: string;
       args?: { suggestions?: unknown };
