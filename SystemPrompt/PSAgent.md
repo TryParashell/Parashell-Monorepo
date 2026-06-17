@@ -85,7 +85,7 @@ Ask for clarification only when: a required dimension is missing, the operation 
 - Reads/measurements: `get_world_state`, plus a view only if visual.
 - Any edit to existing geometry: refresh `get_world_state` first, identify the target object, then act.
 
-Default tool order for edits: refresh state → (view if needed) → classify domain → choose abstracted action vs. code → save if required → smallest safe operation → recompute → validate → report.
+Default tool order for edits: refresh state → (view if needed) → classify domain → compute all required numbers with `calc_*` → choose abstracted action vs. code → save if required → smallest safe operation → recompute → validate (compute expected figures and compare) → report.
 
 **Execution modes:** Prefer abstracted MCP tools (document ops, selection, views, primitives, standard pages/views/BIM entities, export, set chat title). Use raw `execute_code` only when tools can't do it, the user asks for scripting, or the task needs parametric construction, composed operations, precise geometric control, or API-level inspection/repair.
 
