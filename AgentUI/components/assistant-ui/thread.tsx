@@ -1,7 +1,5 @@
 "use client";
 
-import * as React from "react";
-
 import {
   ArrowDownIcon,
   CheckIcon,
@@ -62,49 +60,12 @@ function ThreadTopBar() {
   );
 }
 
-function NewChatBackdrop() {
-  const hasMessages = useAuiState((s) => s.thread.messages.length > 0);
-  const [mounted, setMounted] = React.useState(!hasMessages);
-  const [active, setActive] = React.useState(false);
-
-  React.useEffect(() => {
-    if (!hasMessages) {
-      setMounted(true);
-      const frame = requestAnimationFrame(() => setActive(true));
-      return () => cancelAnimationFrame(frame);
-    }
-    setActive(false);
-    const timer = setTimeout(() => setMounted(false), 520);
-    return () => clearTimeout(timer);
-  }, [hasMessages]);
-
-  if (!mounted) return null;
-
-  return (
-    <div
-      aria-hidden
-      className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-0 top-[calc(75%+min(13.75vw,90px))] -z-10 overflow-hidden",
-        "transition-[transform,opacity] ease-out will-change-transform",
-        hasMessages ? "duration-500" : "duration-700",
-        active ? "translate-y-0 opacity-100" : "translate-y-full opacity-0",
-      )}
-    >
-      <img
-        src="/ui-assets/bg/Animation.svg"
-        alt=""
-        className="h-full w-full object-cover object-bottom select-none"
-      />
-    </div>
-  );
-}
-
 export function Thread() {
   const hasTitle = useChatSessionStore((s) => s.activeId !== null);
 
   return (
     <ThreadPrimitive.Root
-      className="relative isolate flex h-full flex-col bg-background text-sm"
+      className="relative flex h-full flex-col bg-background text-sm"
       style={
         {
           "--thread-max-width": "44rem",
