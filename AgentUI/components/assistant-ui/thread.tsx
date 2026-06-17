@@ -104,7 +104,7 @@ export function Thread() {
 
   return (
     <ThreadPrimitive.Root
-      className="relative flex h-full flex-col bg-background text-sm"
+      className="relative isolate flex h-full flex-col bg-background text-sm"
       style={
         {
           "--thread-max-width": "44rem",
