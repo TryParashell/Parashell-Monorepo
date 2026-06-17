@@ -476,6 +476,23 @@ def _draw_overlay_image(
     return base64.b64encode(buf.getvalue()).decode("utf-8")
 
 
+def _fit_into_cell(img, box_w: int, box_h: int, bg: tuple = (22, 22, 22)):
+    from PIL import Image
+
+    box_w = max(1, int(box_w))
+    box_h = max(1, int(box_h))
+    src_w, src_h = img.size
+    cell = Image.new("RGB", (box_w, box_h), bg)
+    if src_w <= 0 or src_h <= 0:
+        return cell
+    scale = min(box_w / src_w, box_h / src_h)
+    new_w = max(1, min(box_w, int(round(src_w * scale))))
+    new_h = max(1, min(box_h, int(round(src_h * scale))))
+    resized = img.resize((new_w, new_h), Image.LANCZOS)
+    cell.paste(resized, ((box_w - new_w) // 2, (box_h - new_h) // 2))
+    return cell
+
+
 def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int) -> str:
     from PIL import Image, ImageDraw, ImageFont
 
@@ -546,10 +563,10 @@ def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int)
             draw.text((x + 4, y + 6), name, fill=label_fg, font=font)
 
         try:
-            tile_img = (
-                Image.open(io.BytesIO(base64.b64decode(b64data)))
-                .convert("RGB")
-                .resize((tile_w, tile_h), Image.LANCZOS)
+            tile_img = _fit_into_cell(
+                Image.open(io.BytesIO(base64.b64decode(b64data))).convert("RGB"),
+                tile_w,
+                tile_h,
             )
             canvas.paste(tile_img, (x, y + label_h))
         except Exception as e:
@@ -589,10 +606,10 @@ def _composite_ortho_views(views_data: dict[str, str], tile_w: int, tile_h: int)
             draw.text((x + 4, y + 6), name, fill=(200, 180, 230), font=font)
 
         try:
-            tile_img = (
-                Image.open(io.BytesIO(base64.b64decode(b64data)))
-                .convert("RGB")
-                .resize((iso_w, iso_h), Image.LANCZOS)
+            tile_img = _fit_into_cell(
+                Image.open(io.BytesIO(base64.b64decode(b64data))).convert("RGB"),
+                iso_w,
+                iso_h,
             )
             canvas.paste(tile_img, (x, y + label_h))
         except Exception as e:
