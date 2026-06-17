@@ -29,7 +29,6 @@ function formatTokens(value: number): string {
 
 export function ContextGauge({ className }: { className?: string }) {
   const usage = useThreadTokenUsage();
-  const selectedModel = useModelStore((s) => s.selectedModel);
   const contextLength = useModelStore(
     (s) => s.models.find((m) => m.id === s.selectedModel)?.contextLength,
   );
@@ -39,24 +38,20 @@ export function ContextGauge({ className }: { className?: string }) {
   const fraction = hasContext
     ? Math.min(Math.max(usedTokens / contextLength, 0), 1)
     : 0;
-  const percent = Math.round(fraction * 100);
   const isWarning = fraction >= 0.85;
   const valueColor = isWarning ? "var(--ps-warning)" : "var(--primary)";
   const displayFraction = fraction > 0 ? Math.max(fraction, 0.03) : 0;
 
-  const label =
-    usedTokens > 0 && hasContext
-      ? `Context ${percent}% used · ${formatTokens(usedTokens)} / ${formatTokens(contextLength)}`
-      : selectedModel && hasContext
-        ? `Context window ${formatTokens(contextLength)} tokens`
-        : "Context usage";
+  const windowLabel = hasContext ? formatTokens(contextLength) : "—";
+  const usageLabel = hasContext ? formatTokens(usedTokens) : "—";
+  const ariaLabel = `Context Window: ${windowLabel}, Context Usage: ${usageLabel}`;
 
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <span
           role="img"
-          aria-label={label}
+          aria-label={ariaLabel}
           className={cn(
             "flex shrink-0 items-center justify-center text-muted-foreground",
             className,
@@ -94,7 +89,10 @@ export function ContextGauge({ className }: { className?: string }) {
         </span>
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={8}>
-        {label}
+        <div className="flex flex-col gap-0.5 text-left">
+          <span>Context Window: {windowLabel}</span>
+          <span>Context Usage: {usageLabel}</span>
+        </div>
       </TooltipContent>
     </Tooltip>
   );
