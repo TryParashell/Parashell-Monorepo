@@ -10,7 +10,7 @@ Scans React codebases for security, performance, correctness, and architecture i
 
 ## After making React code changes:
 
-Run `npx react-doctor@latest --verbose --scope changed` and check the score did not regress.
+Run `npx react-doctor@latest --verbose --scope --silent changed` and check the score did not regress.
 
 If the score dropped, fix the regressions before committing.
 
