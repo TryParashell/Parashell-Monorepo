@@ -42,6 +42,7 @@ export function ContextGauge({ className }: { className?: string }) {
   const percent = Math.round(fraction * 100);
   const isWarning = fraction >= 0.85;
   const valueColor = isWarning ? "var(--ps-warning)" : "var(--primary)";
+  const displayFraction = fraction > 0 ? Math.max(fraction, 0.03) : 0;
 
   const label =
     usedTokens > 0 && hasContext
@@ -86,7 +87,7 @@ export function ContextGauge({ className }: { className?: string }) {
                 strokeWidth={STROKE}
                 strokeLinecap="round"
                 strokeDasharray={CIRCUMFERENCE}
-                strokeDashoffset={CIRCUMFERENCE * (1 - fraction)}
+                strokeDashoffset={CIRCUMFERENCE * (1 - displayFraction)}
               />
             ) : null}
           </svg>
