@@ -32,6 +32,7 @@ import {
   UserMessageAttachments,
 } from "@/components/assistant-ui/attachment";
 import { ModelSelector } from "@/components/assistant-ui/model-selector";
+import { ContextGauge } from "@/components/assistant-ui/context-gauge";
 import { SettingsCommand } from "@/components/assistant-ui/settings-command";
 import { LegalNotice } from "@/components/assistant-ui/legal-notice";
 import { ChatTitle } from "@/components/assistant-ui/chat-title";
@@ -154,33 +155,36 @@ function ComposerAction() {
         <SettingsCommand />
         <ModelSelector />
       </div>
-      <AuiIf condition={(s) => !s.thread.isRunning}>
-        <ComposerPrimitive.Send asChild>
-          <TooltipIconButton
-            tooltip="Send message"
-            side="bottom"
-            variant="default"
-            size="icon"
-            className="size-8 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
-            aria-label="Send message"
-          >
-            <KeyReturnIcon className="size-4" weight="bold" />
-          </TooltipIconButton>
-        </ComposerPrimitive.Send>
-      </AuiIf>
-      <AuiIf condition={(s) => s.thread.isRunning}>
-        <ComposerPrimitive.Cancel asChild>
-          <Button
-            type="button"
-            variant="default"
-            size="icon"
-            className="size-8 rounded-full"
-            aria-label="Stop generating"
-          >
-            <SquareIcon className="size-3 fill-current" />
-          </Button>
-        </ComposerPrimitive.Cancel>
-      </AuiIf>
+      <div className="flex items-center gap-2.5">
+        <ContextGauge />
+        <AuiIf condition={(s) => !s.thread.isRunning}>
+          <ComposerPrimitive.Send asChild>
+            <TooltipIconButton
+              tooltip="Send message"
+              side="bottom"
+              variant="default"
+              size="icon"
+              className="size-8 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+              aria-label="Send message"
+            >
+              <KeyReturnIcon className="size-4" weight="bold" />
+            </TooltipIconButton>
+          </ComposerPrimitive.Send>
+        </AuiIf>
+        <AuiIf condition={(s) => s.thread.isRunning}>
+          <ComposerPrimitive.Cancel asChild>
+            <Button
+              type="button"
+              variant="default"
+              size="icon"
+              className="size-8 rounded-full"
+              aria-label="Stop generating"
+            >
+              <SquareIcon className="size-3 fill-current" />
+            </Button>
+          </ComposerPrimitive.Cancel>
+        </AuiIf>
+      </div>
     </div>
   );
 }
