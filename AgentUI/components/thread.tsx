@@ -164,7 +164,7 @@ const Composer: FC = () => {
         >
           <ComposerAttachments />
           <ComposerPrimitive.Input
-            placeholder="Ask Parashell to add features, run a FEM simulation or get creative"
+            placeholder="Ask Parashell to add features, run a simulation or get creative"
             className="aui-composer-input placeholder:text-muted-foreground/80 max-h-32 min-h-10 w-full resize-none bg-transparent px-1.75 py-1 text-sm outline-none"
             rows={1}
             autoFocus
