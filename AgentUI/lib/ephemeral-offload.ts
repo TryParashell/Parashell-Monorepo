@@ -179,25 +179,29 @@ async function offloadOne(
   }
 }
 
+const DROPPED_IMAGE_TEXT = "[image unavailable: offload failed]";
+
 function rewriteParts(
   parts: MutablePart[],
-  replacements: Map<string, string>,
+  resolved: Map<string, string | null>,
 ): MutablePart[] {
-  return parts.map((part) => {
-    if (
-      part.type === "file" &&
-      typeof part.data === "string" &&
-      replacements.has(part.data)
-    ) {
-      return { ...part, data: replacements.get(part.data) };
+  const rewritten: MutablePart[] = [];
+
+  for (const part of parts) {
+    if (part.type === "file" && typeof part.data === "string") {
+      if (resolved.has(part.data)) {
+        const url = resolved.get(part.data);
+        if (url) rewritten.push({ ...part, data: url });
+        continue;
+      }
     }
 
-    if (
-      part.type === "image" &&
-      typeof part.image === "string" &&
-      replacements.has(part.image)
-    ) {
-      return { ...part, image: replacements.get(part.image) };
+    if (part.type === "image" && typeof part.image === "string") {
+      if (resolved.has(part.image)) {
+        const url = resolved.get(part.image);
+        if (url) rewritten.push({ ...part, image: url });
+        continue;
+      }
     }
 
     if (part.type === "tool-result") {
@@ -205,17 +209,27 @@ function rewriteParts(
         | { type?: unknown; value?: unknown }
         | undefined;
       if (output && output.type === "content" && Array.isArray(output.value)) {
-        const value = (output.value as MutablePart[]).map((item) =>
-          typeof item.data === "string" && replacements.has(item.data)
-            ? { ...item, data: replacements.get(item.data) }
-            : item,
-        );
-        return { ...part, output: { ...output, value } };
+        const value: MutablePart[] = [];
+        for (const item of output.value as MutablePart[]) {
+          if (typeof item.data === "string" && resolved.has(item.data)) {
+            const url = resolved.get(item.data);
+            if (url) value.push({ ...item, data: url });
+            continue;
+          }
+          value.push(item);
+        }
+        if (value.length === 0) {
+          value.push({ type: "text", text: DROPPED_IMAGE_TEXT });
+        }
+        rewritten.push({ ...part, output: { ...output, value } });
+        continue;
       }
     }
 
-    return part;
-  });
+    rewritten.push(part);
+  }
+
+  return rewritten;
 }
 
 export async function offloadImagesInMessages(
@@ -230,20 +244,22 @@ export async function offloadImagesInMessages(
   const list = [...candidates.values()];
   const results = await Promise.all(list.map((c) => offloadOne(c, config)));
 
-  const replacements = new Map<string, string>();
+  const resolved = new Map<string, string | null>();
   list.forEach((candidate, index) => {
-    const url = results[index];
-    if (url) replacements.set(candidate.value, url);
+    resolved.set(candidate.value, results[index]);
   });
 
-  if (replacements.size === 0) return messages;
-
-  return messages.map((message) => {
+  const rewritten: ModelMessage[] = [];
+  for (const message of messages) {
     const content = (message as { content?: unknown }).content;
-    if (!Array.isArray(content)) return message;
-    return {
-      ...message,
-      content: rewriteParts(content as MutablePart[], replacements),
-    } as ModelMessage;
-  });
+    if (!Array.isArray(content)) {
+      rewritten.push(message);
+      continue;
+    }
+    const newContent = rewriteParts(content as MutablePart[], resolved);
+    if (newContent.length === 0) continue;
+    rewritten.push({ ...message, content: newContent } as ModelMessage);
+  }
+
+  return rewritten;
 }
