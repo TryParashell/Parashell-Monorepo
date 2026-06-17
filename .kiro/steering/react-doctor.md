@@ -11,7 +11,7 @@ This applies to any change touching React source: `.tsx`, `.jsx`, and `.ts`/`.js
 After changing React code, run from the affected project root (the directory containing its `package.json`, e.g. `AgentUI/`):
 
 ```bash
-npx react-doctor@latest --verbose --silent --scope changed
+npx react-doctor@latest --verbose --silent --yes --no-ci --scope changed
 ```
 
 Then:
