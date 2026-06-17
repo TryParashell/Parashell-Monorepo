@@ -7,7 +7,13 @@ from fastapi.concurrency import run_in_threadpool
 from langfuse import get_client
 from pydantic import BaseModel, Field
 
-from core import CodePayloadError, decode_code, generate_agent_token, verdict_response
+from core import (
+    CodePayloadError,
+    decode_code,
+    generate_agent_token,
+    strip_comments,
+    verdict_response,
+)
 
 
 def _require_env(name: str) -> str:
@@ -42,7 +48,9 @@ class ScanRequest(BaseModel):
 
 def _compile_messages(langfuse_client, settings: Settings, agent_token: str, code: str):
     try:
-        prompt = langfuse_client.get_prompt(settings.prompt_name, label=settings.prompt_label)
+        prompt = langfuse_client.get_prompt(
+            settings.prompt_name, label=settings.prompt_label
+        )
         compiled = prompt.compile(agent_token=agent_token, code=code)
     except Exception as exc:
         raise HTTPException(status_code=502, detail="failed to load prompt") from exc
@@ -74,12 +82,16 @@ async def _run_inference(http_client: httpx.AsyncClient, settings: Settings, mes
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail="inference request failed") from exc
     if response.status_code >= 400:
-        raise HTTPException(status_code=502, detail="inference provider returned an error")
+        raise HTTPException(
+            status_code=502, detail="inference provider returned an error"
+        )
     try:
         data = response.json()
         content = data["choices"][0]["message"]["content"]
     except (ValueError, KeyError, IndexError, TypeError) as exc:
-        raise HTTPException(status_code=502, detail="malformed inference response") from exc
+        raise HTTPException(
+            status_code=502, detail="malformed inference response"
+        ) from exc
     if not isinstance(content, str) or not content.strip():
         raise HTTPException(status_code=502, detail="empty inference response")
     return content, data
@@ -122,7 +134,7 @@ async def scan(payload: ScanRequest, request: Request):
     settings: Settings = request.app.state.settings
     langfuse = request.app.state.langfuse
     try:
-        code = decode_code(payload.c)
+        code = strip_comments(decode_code(payload.c))
     except CodePayloadError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     agent_token = generate_agent_token()
