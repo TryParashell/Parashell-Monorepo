@@ -84,7 +84,7 @@ function NewChatBackdrop() {
     <div
       aria-hidden
       className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-0 top-[calc(75%+90px)] -z-10 overflow-hidden",
+        "pointer-events-none absolute inset-x-0 bottom-0 top-[calc(75%+min(13.75vw,90px))] -z-10 overflow-hidden",
         "transition-[transform,opacity] ease-out will-change-transform",
         hasMessages ? "duration-500" : "duration-700",
         active ? "translate-y-0 opacity-100" : "translate-y-full opacity-0",
@@ -113,7 +113,6 @@ export function Thread() {
         } as React.CSSProperties
       }
     >
-      <NewChatBackdrop />
       <ThreadTopBar />
       <ThreadPrimitive.Viewport
         turnAnchor="top"
