@@ -132,13 +132,18 @@ export function Thread() {
 }
 
 function Composer() {
+  const hasMessages = useAuiState((s) => s.thread.messages.length > 0);
+  const placeholder = hasMessages
+    ? "Ask a question, or give Parashell a task"
+    : "Ask Parashell to add features, run a simulation or get creative";
+
   return (
     <ComposerPrimitive.Root className="relative flex w-full flex-col">
       <ComposerPrimitive.AttachmentDropzone className="flex w-full flex-col rounded-2xl border border-input bg-card px-1 pt-2 outline-none transition-shadow has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/20 data-[dragging=true]:border-dashed data-[dragging=true]:border-ring data-[dragging=true]:bg-accent/50">
         <ContextGauge className="absolute top-3 right-3 z-10" />
         <ComposerAttachments />
         <ComposerPrimitive.Input
-          placeholder="Ask Parashell to add features, run a simulation or get creative"
+          placeholder={placeholder}
           className="mb-1 max-h-32 min-h-14 w-full resize-none bg-transparent pt-2 pr-10 pb-3 pl-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-0"
           rows={1}
           autoFocus
