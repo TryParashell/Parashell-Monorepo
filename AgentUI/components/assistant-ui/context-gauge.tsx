@@ -11,28 +11,11 @@ import {
 import { useModelStore } from "@/lib/model-store";
 import { cn } from "@/lib/utils";
 
-const START_ANGLE = -110;
-const END_ANGLE = 110;
-const SWEEP = END_ANGLE - START_ANGLE;
-const SIZE = 22;
-const STROKE = 3;
+const SIZE = 18;
+const STROKE = 2.5;
 const RADIUS = (SIZE - STROKE) / 2;
 const CENTER = SIZE / 2;
-
-function polarToCartesian(angleDeg: number) {
-  const rad = (angleDeg * Math.PI) / 180;
-  return {
-    x: CENTER + RADIUS * Math.sin(rad),
-    y: CENTER - RADIUS * Math.cos(rad),
-  };
-}
-
-function describeArc(startAngle: number, endAngle: number) {
-  const start = polarToCartesian(startAngle);
-  const end = polarToCartesian(endAngle);
-  const largeArc = Math.abs(endAngle - startAngle) > 180 ? 1 : 0;
-  return `M ${start.x} ${start.y} A ${RADIUS} ${RADIUS} 0 ${largeArc} 1 ${end.x} ${end.y}`;
-}
+const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 function formatTokens(value: number): string {
   if (value >= 1_000_000) {
@@ -58,15 +41,6 @@ export function ContextGauge({ className }: { className?: string }) {
     : 0;
   const percent = Math.round(fraction * 100);
 
-  const referencePath = React.useMemo(
-    () => describeArc(START_ANGLE, END_ANGLE),
-    [],
-  );
-  const valuePath = React.useMemo(
-    () => describeArc(START_ANGLE, START_ANGLE + SWEEP * fraction),
-    [fraction],
-  );
-
   const label =
     usedTokens > 0 && hasContext
       ? `Context ${percent}% used · ${formatTokens(usedTokens)} / ${formatTokens(contextLength)}`
@@ -90,22 +64,27 @@ export function ContextGauge({ className }: { className?: string }) {
             height={SIZE}
             viewBox={`0 0 ${SIZE} ${SIZE}`}
             aria-hidden
-            className="overflow-visible"
+            className="-rotate-90"
           >
-            <path
-              d={referencePath}
+            <circle
+              cx={CENTER}
+              cy={CENTER}
+              r={RADIUS}
               fill="none"
               stroke="var(--ps-border-strong)"
               strokeWidth={STROKE}
-              strokeLinecap="round"
             />
             {fraction > 0 ? (
-              <path
-                d={valuePath}
+              <circle
+                cx={CENTER}
+                cy={CENTER}
+                r={RADIUS}
                 fill="none"
                 stroke="var(--primary)"
                 strokeWidth={STROKE}
                 strokeLinecap="round"
+                strokeDasharray={CIRCUMFERENCE}
+                strokeDashoffset={CIRCUMFERENCE * (1 - fraction)}
               />
             ) : null}
           </svg>
