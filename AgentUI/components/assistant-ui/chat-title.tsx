@@ -5,8 +5,8 @@ import { useAssistantRuntime } from "@assistant-ui/react";
 import type { Icon } from "@phosphor-icons/react";
 import {
   ArchiveIcon,
+  ChatIcon,
   InfoIcon,
-  QuestionIcon,
   StarIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
@@ -28,7 +28,7 @@ import { cn } from "@/lib/utils";
 const TEXT_CLASS = "text-sm font-medium";
 const MAX_VISIBLE_CHARS = 17;
 const PLACEHOLDER_NAME = "New chat";
-const PLACEHOLDER_ICON = "Question";
+const PLACEHOLDER_ICON = "Chat";
 const BACKSPACE_MS = 32;
 const PAUSE_MS = 360;
 const TYPE_MS = 52;
@@ -59,7 +59,7 @@ function TitleIconMorph({ iconName }: { iconName: string }) {
   return (
     <span className="relative size-4">
       {layers.map((layer) => {
-        const Resolved: Icon = resolvePhosphorIcon(layer.name) ?? QuestionIcon;
+        const Resolved: Icon = resolvePhosphorIcon(layer.name) ?? ChatIcon;
         return (
           <Resolved
             key={layer.key}
