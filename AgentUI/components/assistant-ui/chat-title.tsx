@@ -2,9 +2,11 @@
 
 import * as React from "react";
 import { useAssistantRuntime } from "@assistant-ui/react";
+import type { Icon } from "@phosphor-icons/react";
 import {
   ArchiveIcon,
   InfoIcon,
+  QuestionIcon,
   StarIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
@@ -25,6 +27,56 @@ import { cn } from "@/lib/utils";
 
 const TEXT_CLASS = "text-sm font-medium";
 const MAX_VISIBLE_CHARS = 17;
+const PLACEHOLDER_NAME = "New chat";
+const PLACEHOLDER_ICON = "Question";
+const BACKSPACE_MS = 32;
+const PAUSE_MS = 360;
+const TYPE_MS = 52;
+const FRESH_SESSION_MS = 4000;
+
+function TitleIconMorph({ iconName }: { iconName: string }) {
+  const [layers, setLayers] = React.useState<
+    { key: number; name: string; out?: boolean }[]
+  >(() => [{ key: 0, name: iconName }]);
+  const keyRef = React.useRef(0);
+  const prevRef = React.useRef(iconName);
+
+  React.useEffect(() => {
+    if (iconName === prevRef.current) return;
+    prevRef.current = iconName;
+    keyRef.current += 1;
+    const nextKey = keyRef.current;
+    setLayers((current) => [
+      ...current.map((layer) => ({ ...layer, out: true })),
+      { key: nextKey, name: iconName },
+    ]);
+    const timer = setTimeout(() => {
+      setLayers([{ key: nextKey, name: iconName }]);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [iconName]);
+
+  return (
+    <span className="relative size-4">
+      {layers.map((layer) => {
+        const Resolved: Icon = resolvePhosphorIcon(layer.name) ?? QuestionIcon;
+        return (
+          <Resolved
+            key={layer.key}
+            weight="duotone"
+            aria-hidden
+            className={cn(
+              "absolute inset-0 size-4 duration-300",
+              layer.out
+                ? "animate-out fade-out-0 zoom-out-50 fill-mode-forwards"
+                : "animate-in fade-in-0 zoom-in-50",
+            )}
+          />
+        );
+      })}
+    </span>
+  );
+}
 
 export function ChatTitle({ className }: { className?: string }) {
   const runtime = useAssistantRuntime();
@@ -36,38 +88,109 @@ export function ChatTitle({ className }: { className?: string }) {
   const renameSession = useChatSessionStore((s) => s.renameSession);
   const toggleStarred = useChatSessionStore((s) => s.toggleStarred);
 
-  const name = session?.name ?? null;
-  const icon = session?.icon ?? null;
+  const hasSession = activeId !== null && session !== null;
+  const targetName = hasSession ? session!.name : PLACEHOLDER_NAME;
+  const iconName = hasSession ? session!.icon : PLACEHOLDER_ICON;
   const starred = session?.starred ?? false;
 
-  const [draft, setDraft] = React.useState(name ?? "");
+  const [displayText, setDisplayText] = React.useState(targetName);
+  const [phase, setPhase] = React.useState<"idle" | "animating">("idle");
+  const [draft, setDraft] = React.useState(targetName);
   const [focused, setFocused] = React.useState(false);
   const [menuOpen, setMenuOpen] = React.useState(false);
 
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const displayRef = React.useRef(targetName);
+  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevHasSessionRef = React.useRef(hasSession);
 
-  React.useEffect(() => {
-    setDraft(name ?? "");
-  }, [name]);
+  const setDisplay = React.useCallback((text: string) => {
+    displayRef.current = text;
+    setDisplayText(text);
+  }, []);
 
-  const Icon = React.useMemo(
-    () => (icon ? resolvePhosphorIcon(icon) : null),
-    [icon],
+  const clearTimer = React.useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const runTypewriter = React.useCallback(
+    (target: string) => {
+      clearTimer();
+      setPhase("animating");
+
+      const typeForward = (index: number) => {
+        if (index <= target.length) {
+          setDisplay(target.slice(0, index));
+          timerRef.current = setTimeout(() => typeForward(index + 1), TYPE_MS);
+        } else {
+          setPhase("idle");
+          setDraft(target);
+        }
+      };
+
+      const backspace = () => {
+        const current = displayRef.current;
+        if (current.length > 0) {
+          setDisplay(current.slice(0, -1));
+          timerRef.current = setTimeout(backspace, BACKSPACE_MS);
+        } else {
+          timerRef.current = setTimeout(() => typeForward(1), PAUSE_MS);
+        }
+      };
+
+      backspace();
+    },
+    [clearTimer, setDisplay],
   );
 
-  if (!activeId || !name || !Icon) return null;
+  React.useEffect(() => clearTimer, [clearTimer]);
+
+  React.useEffect(() => {
+    if (focused) return;
+
+    const wasSession = prevHasSessionRef.current;
+    prevHasSessionRef.current = hasSession;
+
+    const justCreated =
+      hasSession &&
+      session !== null &&
+      Date.now() - session.createdAt < FRESH_SESSION_MS;
+
+    if (!wasSession && hasSession && justCreated) {
+      runTypewriter(targetName);
+      return;
+    }
+
+    clearTimer();
+    setPhase("idle");
+    setDisplay(targetName);
+    setDraft(targetName);
+  }, [
+    activeId,
+    hasSession,
+    targetName,
+    focused,
+    session,
+    runTypewriter,
+    clearTimer,
+    setDisplay,
+  ]);
 
   const commit = () => {
     setFocused(false);
+    if (!hasSession || activeId === null) return;
     const next = draft.trim();
     if (next.length === 0) {
-      setDraft(name);
+      setDraft(targetName);
       return;
     }
-    if (next !== name) {
+    if (next !== targetName) {
       renameSession(activeId, next);
     } else {
-      setDraft(name);
+      setDraft(targetName);
     }
   };
 
@@ -77,7 +200,7 @@ export function ChatTitle({ className }: { className?: string }) {
       inputRef.current?.blur();
     } else if (event.key === "Escape") {
       event.preventDefault();
-      setDraft(name);
+      setDraft(targetName);
       inputRef.current?.blur();
     }
   };
@@ -100,91 +223,118 @@ export function ChatTitle({ className }: { className?: string }) {
     }
   };
 
+  const editingMode = hasSession && phase === "idle";
+
   return (
     <div
       className={cn("flex min-w-0 items-center gap-2", className)}
       data-slot="chat-title"
     >
-      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+      <DropdownMenu
+        open={hasSession ? menuOpen : false}
+        onOpenChange={(open) => hasSession && setMenuOpen(open)}
+      >
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label="Chat options"
+            disabled={!hasSession}
+            aria-label={hasSession ? "Chat options" : "New chat"}
             className={cn(
-              "group/title-icon relative flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border text-foreground outline-none transition-colors duration-200",
-              "hover:border-white hover:bg-white hover:text-black",
-              "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
-              "data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black",
+              "group/title-icon relative flex size-7 shrink-0 items-center justify-center rounded-lg border border-border outline-none transition-colors duration-200",
+              hasSession
+                ? "cursor-pointer text-foreground hover:border-white hover:bg-white hover:text-black focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black"
+                : "cursor-default text-muted-foreground",
             )}
           >
-            <Icon
-              weight="duotone"
-              aria-hidden
+            <span
               className={cn(
-                "absolute size-4 transition-all duration-200",
-                "opacity-100 group-hover/title-icon:opacity-0 group-hover/title-icon:scale-75",
-                "group-data-[state=open]/title-icon:opacity-0 group-data-[state=open]/title-icon:scale-75",
+                "absolute inset-0 flex items-center justify-center transition-all duration-200",
+                hasSession &&
+                  "group-hover/title-icon:scale-75 group-hover/title-icon:opacity-0 group-data-[state=open]/title-icon:scale-75 group-data-[state=open]/title-icon:opacity-0",
               )}
-            />
-            <InfoIcon
-              weight="fill"
-              aria-hidden
-              className={cn(
-                "absolute size-4 transition-all duration-200",
-                "scale-75 opacity-0 group-hover/title-icon:scale-100 group-hover/title-icon:opacity-100",
-                "group-data-[state=open]/title-icon:scale-100 group-data-[state=open]/title-icon:opacity-100",
-              )}
-            />
+            >
+              <TitleIconMorph iconName={iconName} />
+            </span>
+            {hasSession ? (
+              <InfoIcon
+                weight="fill"
+                aria-hidden
+                className="absolute size-4 scale-75 opacity-0 transition-all duration-200 group-hover/title-icon:scale-100 group-hover/title-icon:opacity-100 group-data-[state=open]/title-icon:scale-100 group-data-[state=open]/title-icon:opacity-100"
+              />
+            ) : null}
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent className="w-44" align="start">
-          <DropdownMenuGroup>
-            <DropdownMenuItem onSelect={() => toggleStarred(activeId)}>
-              <StarIcon weight={starred ? "fill" : "regular"} />
-              {starred ? "Unstar" : "Star"}
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuGroup>
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={() => deleteChatSession(runtime, activeId)}
-            >
-              <TrashIcon />
-              Delete Chat
-              <DropdownMenuShortcut>⌫</DropdownMenuShortcut>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => archiveChatSession(runtime, activeId)}
-            >
-              <ArchiveIcon />
-              Archive Chat
-              <DropdownMenuShortcut>A</DropdownMenuShortcut>
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
+        {hasSession ? (
+          <DropdownMenuContent className="w-44" align="start">
+            <DropdownMenuGroup>
+              <DropdownMenuItem onSelect={() => toggleStarred(activeId!)}>
+                <StarIcon weight={starred ? "fill" : "regular"} />
+                {starred ? "Unstar" : "Star"}
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() => deleteChatSession(runtime, activeId!)}
+              >
+                <TrashIcon />
+                Delete Chat
+                <DropdownMenuShortcut>⌫</DropdownMenuShortcut>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => archiveChatSession(runtime, activeId!)}
+              >
+                <ArchiveIcon />
+                Archive Chat
+                <DropdownMenuShortcut>A</DropdownMenuShortcut>
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        ) : null}
       </DropdownMenu>
 
-      <input
-        ref={inputRef}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onFocus={() => setFocused(true)}
-        onBlur={commit}
-        onKeyDown={handleKeyDown}
-        onWheel={handleWheel}
-        aria-label="Chat title"
-        spellCheck={false}
-        size={Math.min(Math.max(draft.length, 1), MAX_VISIBLE_CHARS)}
-        className={cn(
-          TEXT_CLASS,
-          "shrink-0 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-foreground outline-none transition-colors",
-          "overflow-x-auto text-ellipsis whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-          "hover:border-input focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
-          "selection:bg-primary selection:text-primary-foreground",
-        )}
-        style={{ width: `${Math.min(draft.length, MAX_VISIBLE_CHARS) + 2}ch` }}
-      />
+      {editingMode ? (
+        <input
+          ref={inputRef}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onFocus={() => setFocused(true)}
+          onBlur={commit}
+          onKeyDown={handleKeyDown}
+          onWheel={handleWheel}
+          aria-label="Chat title"
+          spellCheck={false}
+          size={Math.min(Math.max(draft.length, 1), MAX_VISIBLE_CHARS)}
+          className={cn(
+            TEXT_CLASS,
+            "shrink-0 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-foreground outline-none transition-colors",
+            "overflow-x-auto text-ellipsis whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+            "hover:border-input focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            "selection:bg-primary selection:text-primary-foreground",
+          )}
+          style={{
+            width: `${Math.min(draft.length, MAX_VISIBLE_CHARS) + 2}ch`,
+          }}
+        />
+      ) : (
+        <span
+          aria-label={displayText}
+          className={cn(
+            TEXT_CLASS,
+            "flex shrink-0 items-center px-1.5 py-0.5 whitespace-nowrap",
+            hasSession ? "text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {displayText}
+          {phase === "animating" ? (
+            <span
+              aria-hidden
+              className="ml-0.5 inline-block h-3.5 w-px translate-y-px animate-pulse bg-foreground"
+            />
+          ) : null}
+        </span>
+      )}
     </div>
   );
 }
