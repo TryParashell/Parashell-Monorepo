@@ -133,7 +133,7 @@ function Composer() {
   return (
     <ComposerPrimitive.Root className="relative flex w-full flex-col">
       <ComposerPrimitive.AttachmentDropzone className="flex w-full flex-col rounded-2xl border border-input bg-card px-1 pt-2 outline-none transition-shadow has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/20 data-[dragging=true]:border-dashed data-[dragging=true]:border-ring data-[dragging=true]:bg-accent/50">
-        <ContextGauge className="absolute top-2 right-2 z-10" />
+        <ContextGauge className="absolute top-3 right-3 z-10" />
         <ComposerAttachments />
         <ComposerPrimitive.Input
           placeholder="Send a message..."
