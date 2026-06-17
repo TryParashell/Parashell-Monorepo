@@ -33,6 +33,7 @@ import {
 } from "@/components/assistant-ui/attachment";
 import { ModelSelector } from "@/components/assistant-ui/model-selector";
 import { ContextGauge } from "@/components/assistant-ui/context-gauge";
+import { MessageStats } from "@/components/assistant-ui/message-stats";
 import { SettingsCommand } from "@/components/assistant-ui/settings-command";
 import { LegalNotice } from "@/components/assistant-ui/legal-notice";
 import { ChatTitle } from "@/components/assistant-ui/chat-title";
@@ -332,6 +333,7 @@ function AssistantActionBar() {
           <RefreshCwIcon />
         </TooltipIconButton>
       </ActionBarPrimitive.Reload>
+      <MessageStats />
     </ActionBarPrimitive.Root>
   );
 }
