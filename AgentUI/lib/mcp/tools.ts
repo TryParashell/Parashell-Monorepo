@@ -1,67 +1,63 @@
-import type { Tool } from "@assistant-ui/react"
+import type { Tool } from "@assistant-ui/react";
 
-import type { McpClient } from "./client"
-import type {
-  McpCallToolResult,
-  McpContent,
-  McpTool,
-} from "./types"
+import type { McpClient } from "./client";
+import type { McpCallToolResult, McpContent, McpTool } from "./types";
 
 type ModelContentPart =
   | { type: "text"; text: string }
-  | { type: "file"; data: string; mediaType: string; filename?: string }
+  | { type: "file"; data: string; mediaType: string; filename?: string };
 
-export const TOP_LEVEL_TOOLTIP_KEY = "top_lvl_tooltip"
+export const TOP_LEVEL_TOOLTIP_KEY = "top_lvl_tooltip";
 
 const TOP_LEVEL_TOOLTIP_PROPERTY: Record<string, unknown> = {
   type: "string",
   description:
     'A 1 to 5 word neutral English phrase describing what this tool call does, shown to the user on hover. Start with a capital letter. Use no commas, periods, or any other punctuation or formatting. For example a "Get World State" tool maps to "Checking state of the workspace".',
-}
+};
 
 function emptyObjectSchema(): Record<string, unknown> {
-  return { type: "object", properties: {} }
+  return { type: "object", properties: {} };
 }
 
 function normalizeSchema(
-  schema: Record<string, unknown> | undefined
+  schema: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
   if (!schema || typeof schema !== "object") {
-    return emptyObjectSchema()
+    return emptyObjectSchema();
   }
   if (schema.type !== "object") {
-    return { ...schema, type: "object" }
+    return { ...schema, type: "object" };
   }
   if (!("properties" in schema) || typeof schema.properties !== "object") {
-    return { ...schema, properties: {} }
+    return { ...schema, properties: {} };
   }
-  return schema
+  return schema;
 }
 
 function withTooltipParameter(
-  schema: Record<string, unknown> | undefined
+  schema: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
-  const base = normalizeSchema(schema)
+  const base = normalizeSchema(schema);
   const properties = {
     ...(base.properties as Record<string, unknown>),
     [TOP_LEVEL_TOOLTIP_KEY]: TOP_LEVEL_TOOLTIP_PROPERTY,
-  }
+  };
   const existingRequired = Array.isArray(base.required)
     ? (base.required as string[])
-    : []
+    : [];
   const required = Array.from(
-    new Set([...existingRequired, TOP_LEVEL_TOOLTIP_KEY])
-  )
-  return { ...base, properties, required }
+    new Set([...existingRequired, TOP_LEVEL_TOOLTIP_KEY]),
+  );
+  return { ...base, properties, required };
 }
 
 function contentToModelParts(content: McpContent[]): ModelContentPart[] {
-  const parts: ModelContentPart[] = []
+  const parts: ModelContentPart[] = [];
 
   for (const item of content) {
     if (item.type === "text" && typeof item.text === "string") {
-      parts.push({ type: "text", text: item.text })
-      continue
+      parts.push({ type: "text", text: item.text });
+      continue;
     }
 
     if (
@@ -73,15 +69,15 @@ function contentToModelParts(content: McpContent[]): ModelContentPart[] {
         type: "file",
         data: item.data,
         mediaType: item.mimeType,
-      })
-      continue
+      });
+      continue;
     }
 
     if (item.type === "resource" && typeof item.resource === "object") {
-      const resource = item.resource as Record<string, unknown>
+      const resource = item.resource as Record<string, unknown>;
       if (typeof resource.text === "string") {
-        parts.push({ type: "text", text: resource.text })
-        continue
+        parts.push({ type: "text", text: resource.text });
+        continue;
       }
       if (
         typeof resource.blob === "string" &&
@@ -94,76 +90,73 @@ function contentToModelParts(content: McpContent[]): ModelContentPart[] {
           ...(typeof resource.uri === "string"
             ? { filename: resource.uri }
             : {}),
-        })
-        continue
+        });
+        continue;
       }
     }
 
-    parts.push({ type: "text", text: JSON.stringify(item) })
+    parts.push({ type: "text", text: JSON.stringify(item) });
   }
 
-  return parts
+  return parts;
 }
 
 function resultToModelParts(result: McpCallToolResult): ModelContentPart[] {
   if (Array.isArray(result.content) && result.content.length > 0) {
-    const parts = contentToModelParts(result.content)
-    if (parts.length > 0) return parts
+    const parts = contentToModelParts(result.content);
+    if (parts.length > 0) return parts;
   }
 
   if (result.structuredContent !== undefined) {
-    return [{ type: "text", text: JSON.stringify(result.structuredContent) }]
+    return [{ type: "text", text: JSON.stringify(result.structuredContent) }];
   }
 
-  return [{ type: "text", text: "" }]
+  return [{ type: "text", text: "" }];
 }
 
-export function mcpToolToFrontendTool(
-  client: McpClient,
-  tool: McpTool
-): Tool {
+export function mcpToolToFrontendTool(client: McpClient, tool: McpTool): Tool {
   return {
     type: "frontend",
     description: tool.description ?? tool.title ?? tool.name,
     parameters: withTooltipParameter(tool.inputSchema),
     execute: async (
       args: Record<string, unknown>,
-      context: { abortSignal: AbortSignal }
+      context: { abortSignal: AbortSignal },
     ) => {
       const { [TOP_LEVEL_TOOLTIP_KEY]: _topLvlTooltip, ...toolArgs } =
-        args ?? {}
+        args ?? {};
       const result = await client.callTool(
         tool.name,
         toolArgs,
-        context.abortSignal
-      )
+        context.abortSignal,
+      );
 
       if (result.isError) {
-        const parts = resultToModelParts(result)
+        const parts = resultToModelParts(result);
         const message = parts
           .filter((part) => part.type === "text")
           .map((part) => (part as { text: string }).text)
           .join("\n")
-          .trim()
-        throw new Error(message || `Tool "${tool.name}" failed`)
+          .trim();
+        throw new Error(message || `Tool "${tool.name}" failed`);
       }
 
-      return result
+      return result;
     },
     toModelOutput: ({ output }: { output: unknown }) => {
-      return resultToModelParts(output as McpCallToolResult)
+      return resultToModelParts(output as McpCallToolResult);
     },
-  } as Tool
+  } as Tool;
 }
 
 export function buildToolMap(
   client: McpClient,
-  tools: McpTool[]
+  tools: McpTool[],
 ): Record<string, Tool> {
-  const map: Record<string, Tool> = {}
+  const map: Record<string, Tool> = {};
   for (const tool of tools) {
-    if (!tool.name) continue
-    map[tool.name] = mcpToolToFrontendTool(client, tool)
+    if (!tool.name) continue;
+    map[tool.name] = mcpToolToFrontendTool(client, tool);
   }
-  return map
+  return map;
 }
