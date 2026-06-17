@@ -9,10 +9,35 @@ type ModelContentPart =
 
 export const TOP_LEVEL_TOOLTIP_KEY = "top_lvl_tooltip";
 
+const TOP_LEVEL_TOOLTIP_MIN_WORDS = 1;
+const TOP_LEVEL_TOOLTIP_MAX_WORDS = 5;
+const TOP_LEVEL_TOOLTIP_MAX_LENGTH = 80;
+
+export function sanitizeTopLevelTooltip(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const collapsed = value.replace(/\s+/g, " ").trim();
+  if (
+    collapsed.length === 0 ||
+    collapsed.length > TOP_LEVEL_TOOLTIP_MAX_LENGTH
+  ) {
+    return null;
+  }
+  if (!/^[A-Z]/.test(collapsed)) return null;
+  const words = collapsed.split(" ");
+  if (
+    words.length < TOP_LEVEL_TOOLTIP_MIN_WORDS ||
+    words.length > TOP_LEVEL_TOOLTIP_MAX_WORDS
+  ) {
+    return null;
+  }
+  if (!words.every((word) => /^[A-Za-z]+$/.test(word))) return null;
+  return collapsed;
+}
+
 const TOP_LEVEL_TOOLTIP_PROPERTY: Record<string, unknown> = {
   type: "string",
   description:
-    'A 1 to 5 word neutral English phrase describing what this tool call does, shown to the user on hover. Start with a capital letter. Use no commas, periods, or any other punctuation or formatting. For example a "Get World State" tool maps to "Checking state of the workspace".',
+    'A 1 to 5 word neutral English phrase describing what this tool call does, shown to the user on hover. Start with a capital letter. Use only letters and single spaces between words, with no commas, periods, digits, or any other punctuation or formatting. For example a "Get World State" tool maps to "Checking state of the workspace".',
 };
 
 function emptyObjectSchema(): Record<string, unknown> {
