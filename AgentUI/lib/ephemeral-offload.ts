@@ -7,19 +7,19 @@ type OffloadConfig = {
   token: string | undefined;
 };
 
-type Candidate = {
+type ImageRef = {
+  key: "data" | "image";
   value: string;
-  mediaType: string | undefined;
+  mime: string | undefined;
 };
 
-type MutablePart = {
-  type: string;
-  data?: unknown;
-  image?: unknown;
-  mediaType?: unknown;
-  output?: unknown;
-  [key: string]: unknown;
+type Candidate = {
+  value: string;
+  mime: string | undefined;
 };
+
+const DROP = Symbol("drop-image");
+const DROPPED_IMAGE_TEXT = "[image unavailable: offload failed]";
 
 function readConfig(): OffloadConfig | null {
   const endpoint = (process.env.EPHEMERAL_URL ?? "").trim().replace(/\/+$/, "");
@@ -45,99 +45,66 @@ function readConfig(): OffloadConfig | null {
   return { endpoint, minChars, timeoutMs, token };
 }
 
+function asString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
 function mimeFromDataUrl(value: string): string | undefined {
   const match = /^data:([^;,]+)[;,]/.exec(value);
-  return match ? match[1] : undefined;
+  return match && match[1] ? match[1] : undefined;
 }
 
-function isOffloadableImage(
-  value: unknown,
-  mediaType: unknown,
-): value is string {
-  if (typeof value !== "string" || value.length === 0) return false;
-  if (value.startsWith("http://") || value.startsWith("https://")) return false;
-
-  const mime = value.startsWith("data:")
-    ? mimeFromDataUrl(value)
-    : typeof mediaType === "string"
-      ? mediaType
-      : undefined;
-
-  return typeof mime === "string" && mime.startsWith("image/");
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function collectFromParts(
-  parts: MutablePart[],
+function imageRefFromNode(node: Record<string, unknown>): ImageRef | null {
+  const keys: ("data" | "image")[] = ["data", "image"];
+  const typeStr = asString(node.type);
+  const declaredMime = asString(node.mediaType) ?? asString(node.mimeType);
+
+  for (const key of keys) {
+    const value = node[key];
+    if (typeof value !== "string" || value.length === 0) continue;
+    if (value.startsWith("http://") || value.startsWith("https://")) continue;
+
+    const mime = value.startsWith("data:")
+      ? mimeFromDataUrl(value)
+      : declaredMime;
+
+    const looksImage =
+      (typeof mime === "string" && mime.startsWith("image/")) ||
+      typeStr === "image" ||
+      typeStr === "image-data";
+
+    if (looksImage) {
+      return { key, value, mime: mime ?? declaredMime };
+    }
+  }
+
+  return null;
+}
+
+function collect(
+  node: unknown,
+  minChars: number,
   out: Map<string, Candidate>,
 ): void {
-  for (const part of parts) {
-    if (part.type === "file" && isOffloadableImage(part.data, part.mediaType)) {
-      const value = part.data as string;
-      if (!out.has(value)) {
-        out.set(value, {
-          value,
-          mediaType:
-            typeof part.mediaType === "string" ? part.mediaType : undefined,
-        });
-      }
-      continue;
-    }
-
-    if (
-      part.type === "image" &&
-      isOffloadableImage(part.image, part.mediaType)
-    ) {
-      const value = part.image as string;
-      if (!out.has(value)) {
-        out.set(value, {
-          value,
-          mediaType:
-            typeof part.mediaType === "string" ? part.mediaType : undefined,
-        });
-      }
-      continue;
-    }
-
-    if (part.type === "tool-result") {
-      const output = part.output as
-        | { type?: unknown; value?: unknown }
-        | undefined;
-      if (output && output.type === "content" && Array.isArray(output.value)) {
-        for (const item of output.value as MutablePart[]) {
-          if (isOffloadableImage(item.data, item.mediaType)) {
-            const value = item.data as string;
-            if (!out.has(value)) {
-              out.set(value, {
-                value,
-                mediaType:
-                  typeof item.mediaType === "string"
-                    ? item.mediaType
-                    : undefined,
-              });
-            }
-          }
-        }
-      }
-    }
+  if (Array.isArray(node)) {
+    for (const item of node) collect(item, minChars, out);
+    return;
   }
-}
+  if (!isPlainObject(node)) return;
 
-function collectCandidates(
-  messages: ModelMessage[],
-  minChars: number,
-): Map<string, Candidate> {
-  const candidates = new Map<string, Candidate>();
-  for (const message of messages) {
-    const content = (message as { content?: unknown }).content;
-    if (!Array.isArray(content)) continue;
-    collectFromParts(content as MutablePart[], candidates);
+  const ref = imageRefFromNode(node);
+  if (ref) {
+    if (ref.value.length >= minChars && !out.has(ref.value)) {
+      out.set(ref.value, { value: ref.value, mime: ref.mime });
+    }
+    return;
   }
 
-  for (const [key, candidate] of candidates) {
-    if (candidate.value.length < minChars) candidates.delete(key);
-  }
-
-  return candidates;
+  for (const value of Object.values(node)) collect(value, minChars, out);
 }
 
 async function offloadOne(
@@ -148,7 +115,7 @@ async function offloadOne(
     ? { data_url: candidate.value }
     : {
         data: candidate.value,
-        content_type: candidate.mediaType ?? "application/octet-stream",
+        content_type: candidate.mime ?? "application/octet-stream",
       };
 
   const headers: Record<string, string> = {
@@ -179,57 +146,68 @@ async function offloadOne(
   }
 }
 
-const DROPPED_IMAGE_TEXT = "[image unavailable: offload failed]";
-
-function rewriteParts(
-  parts: MutablePart[],
+function transform(
+  node: unknown,
   resolved: Map<string, string | null>,
-): MutablePart[] {
-  const rewritten: MutablePart[] = [];
-
-  for (const part of parts) {
-    if (part.type === "file" && typeof part.data === "string") {
-      if (resolved.has(part.data)) {
-        const url = resolved.get(part.data);
-        if (url) rewritten.push({ ...part, data: url });
-        continue;
-      }
+): unknown | typeof DROP {
+  if (Array.isArray(node)) {
+    const next: unknown[] = [];
+    for (const item of node) {
+      const result = transform(item, resolved);
+      if (result === DROP) continue;
+      next.push(result);
     }
-
-    if (part.type === "image" && typeof part.image === "string") {
-      if (resolved.has(part.image)) {
-        const url = resolved.get(part.image);
-        if (url) rewritten.push({ ...part, image: url });
-        continue;
-      }
-    }
-
-    if (part.type === "tool-result") {
-      const output = part.output as
-        | { type?: unknown; value?: unknown }
-        | undefined;
-      if (output && output.type === "content" && Array.isArray(output.value)) {
-        const value: MutablePart[] = [];
-        for (const item of output.value as MutablePart[]) {
-          if (typeof item.data === "string" && resolved.has(item.data)) {
-            const url = resolved.get(item.data);
-            if (url) value.push({ ...item, data: url });
-            continue;
-          }
-          value.push(item);
-        }
-        if (value.length === 0) {
-          value.push({ type: "text", text: DROPPED_IMAGE_TEXT });
-        }
-        rewritten.push({ ...part, output: { ...output, value } });
-        continue;
-      }
-    }
-
-    rewritten.push(part);
+    return next;
   }
 
-  return rewritten;
+  if (!isPlainObject(node)) return node;
+
+  const ref = imageRefFromNode(node);
+  if (ref && resolved.has(ref.value)) {
+    const url = resolved.get(ref.value);
+    if (!url) return DROP;
+    return { ...node, [ref.key]: url };
+  }
+
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) {
+    const result = transform(value, resolved);
+    if (result === DROP) continue;
+    next[key] = result;
+  }
+  return next;
+}
+
+function ensureNonEmptyContentArrays(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.map(ensureNonEmptyContentArrays);
+  }
+  if (!isPlainObject(node)) return node;
+
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (
+      key === "content" &&
+      Array.isArray(value) &&
+      value.length === 0 &&
+      isPlainObject(node) &&
+      asString(node.type) === undefined
+    ) {
+      next[key] = [{ type: "text", text: DROPPED_IMAGE_TEXT }];
+      continue;
+    }
+    if (
+      key === "value" &&
+      Array.isArray(value) &&
+      value.length === 0 &&
+      asString(node.type) === "content"
+    ) {
+      next[key] = [{ type: "text", text: DROPPED_IMAGE_TEXT }];
+      continue;
+    }
+    next[key] = ensureNonEmptyContentArrays(value);
+  }
+  return next;
 }
 
 export async function offloadImagesInMessages(
@@ -238,7 +216,11 @@ export async function offloadImagesInMessages(
   const config = readConfig();
   if (!config) return messages;
 
-  const candidates = collectCandidates(messages, config.minChars);
+  const candidates = new Map<string, Candidate>();
+  for (const message of messages) {
+    const content = (message as { content?: unknown }).content;
+    if (Array.isArray(content)) collect(content, config.minChars, candidates);
+  }
   if (candidates.size === 0) return messages;
 
   const list = [...candidates.values()];
@@ -256,9 +238,12 @@ export async function offloadImagesInMessages(
       rewritten.push(message);
       continue;
     }
-    const newContent = rewriteParts(content as MutablePart[], resolved);
-    if (newContent.length === 0) continue;
-    rewritten.push({ ...message, content: newContent } as ModelMessage);
+
+    const transformed = transform(content, resolved) as unknown[];
+    if (transformed.length === 0) continue;
+
+    const cleaned = ensureNonEmptyContentArrays(transformed) as unknown[];
+    rewritten.push({ ...message, content: cleaned } as ModelMessage);
   }
 
   return rewritten;
