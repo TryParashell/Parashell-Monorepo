@@ -3,9 +3,7 @@ locals {
 
   required_services = [
     "run.googleapis.com",
-    "storage.googleapis.com",
     "artifactregistry.googleapis.com",
-    "iamcredentials.googleapis.com",
   ]
 }
 
@@ -39,42 +37,47 @@ data "google_artifact_registry_docker_image" "ephemeral" {
   image_name    = "${var.image_name}:${var.image_tag}"
 }
 
-resource "google_storage_bucket" "payloads" {
-  project                     = var.gcp_project_id
-  name                        = local.bucket_name
-  location                    = var.gcp_region
-  force_destroy               = true
-  uniform_bucket_level_access = true
-  public_access_prevention    = "enforced"
+resource "cloudflare_r2_bucket" "payloads" {
+  account_id    = var.cloudflare_account_id
+  name          = local.bucket_name
+  location      = var.r2_location
+  storage_class = "Standard"
+}
 
-  lifecycle_rule {
-    action {
-      type = "Delete"
-    }
-    condition {
-      age = var.object_ttl_days
-    }
-  }
+resource "cloudflare_r2_bucket_lifecycle" "payloads" {
+  account_id  = var.cloudflare_account_id
+  bucket_name = cloudflare_r2_bucket.payloads.name
 
-  depends_on = [google_project_service.required]
+  rules = [
+    {
+      id      = "expire-offloaded-objects"
+      enabled = true
+
+      conditions = {
+        prefix = var.object_prefix
+      }
+
+      delete_objects_transition = {
+        condition = {
+          max_age = var.object_ttl_days * 86400
+          type    = "Age"
+        }
+      }
+
+      abort_multipart_uploads_transition = {
+        condition = {
+          max_age = var.object_ttl_days * 86400
+          type    = "Age"
+        }
+      }
+    }
+  ]
 }
 
 resource "google_service_account" "ephemeral" {
   project      = var.gcp_project_id
   account_id   = "${var.service_name}-sa"
   display_name = "Parashell Ephemeral offload (Cloud Run)"
-}
-
-resource "google_storage_bucket_iam_member" "object_admin" {
-  bucket = google_storage_bucket.payloads.name
-  role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${google_service_account.ephemeral.email}"
-}
-
-resource "google_service_account_iam_member" "token_creator" {
-  service_account_id = google_service_account.ephemeral.name
-  role               = "roles/iam.serviceAccountTokenCreator"
-  member             = "serviceAccount:${google_service_account.ephemeral.email}"
 }
 
 resource "google_cloud_run_v2_service" "ephemeral" {
@@ -114,12 +117,27 @@ resource "google_cloud_run_v2_service" "ephemeral" {
 
       env {
         name  = "EPHEMERAL_BUCKET"
-        value = google_storage_bucket.payloads.name
+        value = cloudflare_r2_bucket.payloads.name
       }
 
       env {
-        name  = "GCS_SIGNER_SA"
-        value = google_service_account.ephemeral.email
+        name  = "R2_ACCOUNT_ID"
+        value = var.cloudflare_account_id
+      }
+
+      env {
+        name  = "R2_ACCESS_KEY_ID"
+        value = var.r2_access_key_id
+      }
+
+      env {
+        name  = "R2_SECRET_ACCESS_KEY"
+        value = var.r2_secret_access_key
+      }
+
+      env {
+        name  = "OBJECT_PREFIX"
+        value = var.object_prefix
       }
 
       env {
@@ -155,8 +173,7 @@ resource "google_cloud_run_v2_service" "ephemeral" {
   }
 
   depends_on = [
-    google_storage_bucket_iam_member.object_admin,
-    google_service_account_iam_member.token_creator,
+    cloudflare_r2_bucket.payloads,
   ]
 }
 

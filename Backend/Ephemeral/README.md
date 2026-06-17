@@ -2,7 +2,9 @@
 
 Offloads oversized base64 payloads out of LLM requests.
 
-Ephemeral is a Google Cloud Run microservice. It accepts a base64 payload (typically an inline `data:` image URL pulled from a chat completion request), stores it in a Cloud Storage bucket, and returns a V4 presigned read URL valid for one hour. The LiteLLM API replaces the inline base64 with that URL before forwarding the request to OpenRouter, so the model fetches the asset from the link instead of consuming context on the encoded bytes.
+Ephemeral is a Google Cloud Run microservice. It accepts a base64 payload (typically an inline `data:` image URL pulled from a chat completion request), stores it in a Cloudflare R2 bucket, and returns an S3 V4 presigned read URL valid for one hour. The LiteLLM API replaces the inline base64 with that URL before forwarding the request to OpenRouter, so the model fetches the asset from the link instead of consuming context on the encoded bytes.
+
+Objects are written under `tmp/00000000-0000-0000-0000-000000000000/` and an R2 lifecycle rule deletes them one day after creation.
 
 ## API
 
@@ -22,7 +24,7 @@ Response:
 
 ```json
 {
-  "url": "https://storage.googleapis.com/...&X-Goog-Signature=...",
+  "url": "https://<account>.r2.cloudflarestorage.com/...&X-Amz-Signature=...",
   "expires_at": "2026-06-11T13:00:00+00:00",
   "expires_in": 3600
 }
@@ -34,16 +36,19 @@ Response:
 
 All configuration is read from environment variables. Terraform injects them on the Cloud Run service.
 
-| Variable            | Required | Default    | Description                                          |
-| ------------------- | -------- | ---------- | ---------------------------------------------------- |
-| `EPHEMERAL_BUCKET`  | yes      |            | Cloud Storage bucket that stores offloaded payloads. |
-| `GCS_SIGNER_SA`     | yes      |            | Service account email used to sign URLs via IAM.     |
-| `URL_TTL_SECONDS`   | no       | `3600`     | Lifetime of generated presigned URLs.                |
-| `MAX_PAYLOAD_BYTES` | no       | `26214400` | Maximum decoded payload size accepted.               |
-| `OBJECT_PREFIX`     | no       | `offload`  | Key prefix applied to stored objects.                |
-| `PORT`              | no       | `8080`     | Listen port.                                         |
+| Variable               | Required | Default                                      | Description                                            |
+| ---------------------- | -------- | -------------------------------------------- | ------------------------------------------------------ |
+| `EPHEMERAL_BUCKET`     | yes      |                                              | R2 bucket that stores offloaded payloads.              |
+| `R2_ACCOUNT_ID`        | yes      |                                              | Cloudflare account ID; used to derive the S3 endpoint. |
+| `R2_ACCESS_KEY_ID`     | yes      |                                              | R2 S3 API access key ID.                               |
+| `R2_SECRET_ACCESS_KEY` | yes      |                                              | R2 S3 API secret access key.                           |
+| `R2_ENDPOINT`          | no       | `https://<account>.r2.cloudflarestorage.com` | Override the S3-compatible endpoint.                   |
+| `URL_TTL_SECONDS`      | no       | `3600`                                       | Lifetime of generated presigned URLs.                  |
+| `MAX_PAYLOAD_BYTES`    | no       | `26214400`                                   | Maximum decoded payload size accepted.                 |
+| `OBJECT_PREFIX`        | no       | `tmp/00000000-0000-0000-0000-000000000000`   | Key prefix applied to stored objects.                  |
+| `PORT`                 | no       | `8080`                                       | Listen port.                                           |
 
-The runtime service account signs URLs through the IAM `signBlob` API, so it is granted `roles/iam.serviceAccountTokenCreator` on itself and `roles/storage.objectAdmin` on the bucket. No service account key file is required.
+The service signs URLs locally with AWS Signature V4 using the R2 S3 API credentials, so no GCP IAM signing role is required. Generate the access key pair from the R2 dashboard (Manage R2 API Tokens) and provide it through `r2_access_key_id` / `r2_secret_access_key` (sensitive Terraform variables) or an HCP Terraform sensitive variable.
 
 ## Caller integration
 
@@ -61,7 +66,7 @@ The API reaches a private Ephemeral service with a Google-signed identity token 
 
 ```
 pip install -r requirements.txt
-EPHEMERAL_BUCKET=my-bucket GCS_SIGNER_SA=signer@project.iam.gserviceaccount.com uvicorn main:app --host 0.0.0.0 --port 8080
+EPHEMERAL_BUCKET=my-bucket R2_ACCOUNT_ID=<account> R2_ACCESS_KEY_ID=<key> R2_SECRET_ACCESS_KEY=<secret> uvicorn main:app --host 0.0.0.0 --port 8080
 ```
 
 ## Custom domain

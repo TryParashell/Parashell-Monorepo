@@ -9,8 +9,13 @@ output "service_account_email" {
 }
 
 output "bucket_name" {
-  description = "Storage bucket holding offloaded payloads."
-  value       = google_storage_bucket.payloads.name
+  description = "R2 bucket holding offloaded payloads."
+  value       = cloudflare_r2_bucket.payloads.name
+}
+
+output "r2_endpoint" {
+  description = "S3-compatible endpoint the Ephemeral service uses to reach R2."
+  value       = "https://${var.cloudflare_account_id}.r2.cloudflarestorage.com"
 }
 
 output "artifact_registry_repository" {

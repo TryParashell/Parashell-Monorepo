@@ -4,11 +4,15 @@ service_name      = "ephemeral"
 image_name        = "ephemeral"
 image_tag         = "latest"
 bucket_name       = ""
+object_prefix     = "tmp/00000000-0000-0000-0000-000000000000"
 object_ttl_days   = 1
 url_ttl_seconds   = 3600
 max_payload_bytes = 26214400
 min_instances     = 0
 max_instances     = 10
+
+cloudflare_account_id = "your-cloudflare-account-id"
+r2_location           = "WNAM"
 
 allow_unauthenticated = false
 invoker_members = [

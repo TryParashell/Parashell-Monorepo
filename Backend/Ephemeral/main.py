@@ -2,17 +2,16 @@ import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
-import google.auth
+import boto3
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from google.auth.transport.requests import Request as GoogleAuthRequest
-from google.api_core.exceptions import GoogleAPIError
-from google.cloud import storage
 from pydantic import BaseModel, model_validator
 
 from core import PayloadError, object_name, parse_payload
 
-_SIGNING_SCOPES = ["https://www.googleapis.com/auth/cloud-platform"]
+_DEFAULT_OBJECT_PREFIX = "tmp/00000000-0000-0000-0000-000000000000"
 
 
 def _require_env(name: str) -> str:
@@ -25,12 +24,20 @@ def _require_env(name: str) -> str:
 class Settings:
     def __init__(self) -> None:
         self.bucket_name = _require_env("EPHEMERAL_BUCKET")
-        self.signer_email = _require_env("GCS_SIGNER_SA")
-        self.url_ttl_seconds = int(os.environ.get("URL_TTL_SECONDS", "3600"))
+        self.account_id = _require_env("R2_ACCOUNT_ID")
+        self.access_key_id = _require_env("R2_ACCESS_KEY_ID")
+        self.secret_access_key = _require_env("R2_SECRET_ACCESS_KEY")
+        configured_endpoint = os.environ.get("R2_ENDPOINT").strip()
+        self.endpoint_url = (
+            configured_endpoint or f"https://{self.account_id}.r2.cloudflarestorage.com"
+        )
+        self.url_ttl_seconds = int(os.environ.get("URL_TTL_SECONDS"))
         self.max_payload_bytes = int(
             os.environ.get("MAX_PAYLOAD_BYTES", str(25 * 1024 * 1024))
         )
-        self.object_prefix = os.environ.get("OBJECT_PREFIX", "offload").strip()
+        self.object_prefix = os.environ.get(
+            "OBJECT_PREFIX", _DEFAULT_OBJECT_PREFIX
+        ).strip()
         if self.url_ttl_seconds <= 0 or self.url_ttl_seconds > 7 * 24 * 3600:
             raise RuntimeError("URL_TTL_SECONDS must be between 1 and 604800")
         if self.max_payload_bytes <= 0:
@@ -40,30 +47,38 @@ class Settings:
 class Signer:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
-        self._client = storage.Client()
-        self._bucket = self._client.bucket(settings.bucket_name)
-        self._credentials, _ = google.auth.default(scopes=_SIGNING_SCOPES)
-
-    def _access_token(self) -> str:
-        if not self._credentials.valid:
-            self._credentials.refresh(GoogleAuthRequest())
-        return self._credentials.token
+        self._client = boto3.client(
+            "s3",
+            endpoint_url=settings.endpoint_url,
+            aws_access_key_id=settings.access_key_id,
+            aws_secret_access_key=settings.secret_access_key,
+            region_name="auto",
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "path"},
+                retries={"max_attempts": 3, "mode": "standard"},
+            ),
+        )
 
     def store_and_sign(self, payload: bytes, content_type: str) -> tuple[str, datetime]:
         name = object_name(content_type, self._settings.object_prefix)
-        blob = self._bucket.blob(name)
-        blob.upload_from_string(payload, content_type=content_type)
-        token = self._access_token()
-        expiration = timedelta(seconds=self._settings.url_ttl_seconds)
-        url = blob.generate_signed_url(
-            version="v4",
-            expiration=expiration,
-            method="GET",
-            response_type=content_type,
-            service_account_email=self._settings.signer_email,
-            access_token=token,
+        self._client.put_object(
+            Bucket=self._settings.bucket_name,
+            Key=name,
+            Body=payload,
+            ContentType=content_type,
         )
-        expires_at = datetime.now(timezone.utc) + expiration
+        expires_in = self._settings.url_ttl_seconds
+        url = self._client.generate_presigned_url(
+            "get_object",
+            Params={
+                "Bucket": self._settings.bucket_name,
+                "Key": name,
+                "ResponseContentType": content_type,
+            },
+            ExpiresIn=expires_in,
+        )
+        expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
         return url, expires_at
 
 
@@ -122,7 +137,7 @@ async def offload(payload: OffloadRequest, request: Request):
         url, expires_at = await run_in_threadpool(
             signer.store_and_sign, raw, content_type
         )
-    except GoogleAPIError as exc:
+    except (BotoCoreError, ClientError) as exc:
         raise HTTPException(status_code=502, detail="failed to store payload") from exc
 
     return OffloadResponse(

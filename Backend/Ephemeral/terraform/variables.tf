@@ -29,19 +29,48 @@ variable "image_tag" {
 
 variable "bucket_name" {
   type        = string
-  description = "Globally unique name of the storage bucket holding offloaded payloads. Defaults to <project>-<service> when empty."
+  description = "Name of the R2 bucket holding offloaded payloads. Unique within the Cloudflare account. Defaults to <project>-<service> when empty."
   default     = ""
 }
 
 variable "object_ttl_days" {
   type        = number
-  description = "Age in days after which offloaded objects are deleted by the bucket lifecycle rule."
+  description = "Age in days after which offloaded objects are deleted by the R2 bucket lifecycle rule."
   default     = 1
 
   validation {
     condition     = var.object_ttl_days >= 1
     error_message = "object_ttl_days must be at least 1."
   }
+}
+
+variable "object_prefix" {
+  type        = string
+  description = "Key prefix applied to stored objects and scoped by the R2 lifecycle rule."
+  default     = "tmp/00000000-0000-0000-0000-000000000000"
+}
+
+variable "cloudflare_account_id" {
+  type        = string
+  description = "Cloudflare account ID that owns the R2 bucket."
+}
+
+variable "r2_location" {
+  type        = string
+  description = "R2 bucket location hint (e.g. WNAM, ENAM, WEUR, EEUR, APAC)."
+  default     = "WNAM"
+}
+
+variable "r2_access_key_id" {
+  type        = string
+  description = "R2 S3 API access key ID used by the Ephemeral service to store payloads and sign URLs."
+  sensitive   = true
+}
+
+variable "r2_secret_access_key" {
+  type        = string
+  description = "R2 S3 API secret access key used by the Ephemeral service to store payloads and sign URLs."
+  sensitive   = true
 }
 
 variable "url_ttl_seconds" {
