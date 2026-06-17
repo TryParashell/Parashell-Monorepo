@@ -11,6 +11,14 @@ type ModelContentPart =
   | { type: "text"; text: string }
   | { type: "file"; data: string; mediaType: string; filename?: string }
 
+export const TOP_LEVEL_TOOLTIP_KEY = "top_lvl_tooltip"
+
+const TOP_LEVEL_TOOLTIP_PROPERTY: Record<string, unknown> = {
+  type: "string",
+  description:
+    'A 1 to 5 word neutral English phrase describing what this tool call does, shown to the user on hover. Start with a capital letter. Use no commas, periods, or any other punctuation or formatting. For example a "Get World State" tool maps to "Checking state of the workspace".',
+}
+
 function emptyObjectSchema(): Record<string, unknown> {
   return { type: "object", properties: {} }
 }
@@ -28,6 +36,23 @@ function normalizeSchema(
     return { ...schema, properties: {} }
   }
   return schema
+}
+
+function withTooltipParameter(
+  schema: Record<string, unknown> | undefined
+): Record<string, unknown> {
+  const base = normalizeSchema(schema)
+  const properties = {
+    ...(base.properties as Record<string, unknown>),
+    [TOP_LEVEL_TOOLTIP_KEY]: TOP_LEVEL_TOOLTIP_PROPERTY,
+  }
+  const existingRequired = Array.isArray(base.required)
+    ? (base.required as string[])
+    : []
+  const required = Array.from(
+    new Set([...existingRequired, TOP_LEVEL_TOOLTIP_KEY])
+  )
+  return { ...base, properties, required }
 }
 
 function contentToModelParts(content: McpContent[]): ModelContentPart[] {
@@ -100,14 +125,16 @@ export function mcpToolToFrontendTool(
   return {
     type: "frontend",
     description: tool.description ?? tool.title ?? tool.name,
-    parameters: normalizeSchema(tool.inputSchema),
+    parameters: withTooltipParameter(tool.inputSchema),
     execute: async (
       args: Record<string, unknown>,
       context: { abortSignal: AbortSignal }
     ) => {
+      const { [TOP_LEVEL_TOOLTIP_KEY]: _topLvlTooltip, ...toolArgs } =
+        args ?? {}
       const result = await client.callTool(
         tool.name,
-        args ?? {},
+        toolArgs,
         context.abortSignal
       )
 

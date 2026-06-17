@@ -3,6 +3,12 @@
 import { memo, useMemo } from "react";
 import Image from "next/image";
 import { type ToolCallMessagePartComponent } from "@assistant-ui/react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { TOP_LEVEL_TOOLTIP_KEY } from "@/lib/mcp/tools";
 import { cn } from "@/lib/utils";
 
 const TCONTROL_ICON_COUNT = 4;
@@ -25,11 +31,47 @@ function pickIconIndex(toolName: string): number {
   return (Math.abs(hash) % TCONTROL_ICON_COUNT) + 1;
 }
 
-const ToolFallbackImpl: ToolCallMessagePartComponent = ({ toolName }) => {
+const ToolFallbackImpl: ToolCallMessagePartComponent = ({ toolName, args }) => {
   const label = useMemo(() => formatToolName(toolName), [toolName]);
   const iconSrc = useMemo(
     () => `/ui-assets/icons/TControl-${pickIconIndex(toolName)}.svg`,
     [toolName],
+  );
+
+  const tooltip = useMemo(() => {
+    const value = (args as Record<string, unknown> | undefined)?.[
+      TOP_LEVEL_TOOLTIP_KEY
+    ];
+    return typeof value === "string" && value.trim().length > 0
+      ? value.trim()
+      : null;
+  }, [args]);
+
+  const trigger = (
+    <div
+      data-slot="tool-fallback-trigger"
+      aria-disabled
+      className={cn(
+        "aui-tool-fallback-trigger flex items-center gap-1.5 py-0.5 opacity-50",
+        "cursor-pointer select-none",
+      )}
+    >
+      <Image
+        src={iconSrc}
+        alt=""
+        aria-hidden
+        width={14}
+        height={14}
+        data-slot="tool-fallback-trigger-icon"
+        className="aui-tool-fallback-trigger-icon size-3.5 shrink-0"
+      />
+      <span
+        data-slot="tool-fallback-trigger-label"
+        className="text-xs text-foreground/40"
+      >
+        {label}
+      </span>
+    </div>
   );
 
   return (
@@ -37,30 +79,18 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({ toolName }) => {
       data-slot="tool-fallback-root"
       className="aui-tool-fallback-root mb-3 w-full"
     >
-      <div
-        data-slot="tool-fallback-trigger"
-        aria-disabled
-        className={cn(
-          "aui-tool-fallback-trigger flex items-center gap-1.5 py-0.5 opacity-50",
-          "cursor-pointer select-none",
-        )}
-      >
-        <Image
-          src={iconSrc}
-          alt=""
-          aria-hidden
-          width={14}
-          height={14}
-          data-slot="tool-fallback-trigger-icon"
-          className="aui-tool-fallback-trigger-icon size-3.5 shrink-0"
-        />
-        <span
-          data-slot="tool-fallback-trigger-label"
-          className="text-xs text-foreground/40"
-        >
-          {label}
-        </span>
-      </div>
+      {tooltip ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <div className="w-fit">{trigger}</div>
+          </TooltipTrigger>
+          <TooltipContent side="top" sideOffset={6}>
+            {tooltip}
+          </TooltipContent>
+        </Tooltip>
+      ) : (
+        trigger
+      )}
     </div>
   );
 };
