@@ -5,9 +5,10 @@ import type { AssistantRuntime, Tool } from "@assistant-ui/react";
 
 export const SUGGEST_FOLLOW_UPS_TOOL = "suggest_follow_ups";
 
-const MIN_SUGGESTIONS = 2;
 const MAX_SUGGESTIONS = 3;
-const MAX_LENGTH = 120;
+const MIN_WORDS = 1;
+const MAX_WORDS = 10;
+const MAX_LENGTH = 80;
 
 type SuggestFollowUpsArgs = {
   suggestions?: unknown;
@@ -24,18 +25,26 @@ const parameters: Record<string, unknown> = {
   properties: {
     suggestions: {
       type: "array",
-      minItems: MIN_SUGGESTIONS,
+      minItems: 1,
       maxItems: MAX_SUGGESTIONS,
       items: {
         type: "string",
         minLength: 1,
         maxLength: MAX_LENGTH,
+        description:
+          "A short follow-up question phrased from the user's point of view, between 1 and 10 words.",
       },
       description:
-        "Between 2 and 3 short, natural follow-up questions the user is likely to ask next, phrased from the user's point of view. Each should be a single concise sentence under 120 characters, end with a question mark, and avoid duplicating each other.",
+        "Up to 3 short, distinct follow-up questions the user is likely to ask next, phrased from the user's point of view. Each must be 1 to 10 words. Only include genuinely useful next steps; omit the call entirely when there are none.",
     },
   },
 };
+
+function countWords(value: string): number {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return 0;
+  return trimmed.split(/\s+/).length;
+}
 
 export function parseFollowUpSuggestions(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -44,11 +53,12 @@ export function parseFollowUpSuggestions(value: unknown): string[] {
   for (const entry of value) {
     if (typeof entry !== "string") continue;
     const trimmed = entry.trim();
-    if (trimmed.length === 0) continue;
+    const words = countWords(trimmed);
+    if (words < MIN_WORDS || words > MAX_WORDS) continue;
     const key = trimmed.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    result.push(trimmed.slice(0, MAX_LENGTH));
+    result.push(trimmed);
     if (result.length >= MAX_SUGGESTIONS) break;
   }
   return result;
@@ -58,17 +68,17 @@ function createSuggestFollowUpsTool(): Tool {
   return {
     type: "frontend",
     description:
-      "Propose 2-3 follow-up questions the user might want to ask next. Call this once at the very end of your reply, after you have finished answering. The questions are shown to the user as one-click suggestions; they are never displayed as a tool call. Do not mention this tool to the user.",
+      "Propose up to 3 short follow-up questions the user might want to ask next. Calling this is optional: only call it when there are genuinely useful follow-ups, and call it once at the very end of your reply. Each question must be 1 to 10 words, phrased from the user's point of view. The questions are shown to the user as one-click suggestions; they are never displayed as a tool call. Do not mention this tool to the user.",
     parameters,
     execute: async (
       rawArgs: SuggestFollowUpsArgs,
     ): Promise<SuggestFollowUpsResult> => {
       const suggestions = parseFollowUpSuggestions(rawArgs?.suggestions);
 
-      if (suggestions.length < MIN_SUGGESTIONS) {
+      if (suggestions.length === 0) {
         return {
           success: false,
-          error: `Provide between ${MIN_SUGGESTIONS} and ${MAX_SUGGESTIONS} distinct, non-empty follow-up questions. After deduplicating and trimming, only ${suggestions.length} valid suggestion(s) remained.`,
+          error: `Provide 1 to ${MAX_SUGGESTIONS} follow-up questions, each between ${MIN_WORDS} and ${MAX_WORDS} words. None of the provided suggestions met those requirements. If there are no useful follow-ups, do not call this tool at all.`,
         };
       }
 
