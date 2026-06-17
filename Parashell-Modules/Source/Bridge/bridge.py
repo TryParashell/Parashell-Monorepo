@@ -24,6 +24,14 @@ logging.basicConfig(
 )
 logger = logging.getLogger("ParashellMCPserver")
 
+for _noisy in (
+    "mcp",
+    "mcp.server",
+    "mcp.server.lowlevel",
+    "mcp.server.lowlevel.server",
+):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
+
 _cortex_url: str | None = None
 
 

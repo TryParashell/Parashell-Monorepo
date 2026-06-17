@@ -20,6 +20,25 @@ from mcp.shared.message import SessionMessage
 
 import agent_config
 
+_existing_chromium_flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+if "--log-level" not in _existing_chromium_flags:
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (
+        _existing_chromium_flags + " --log-level=3 --disable-gpu-process-crash-limit"
+    ).strip()
+
+
+class _QuietWebEnginePage(QWebEnginePage):
+    _SUPPRESSED = (
+        "ResizeObserver loop completed with undelivered notifications",
+        "ResizeObserver loop limit exceeded",
+    )
+
+    def javaScriptConsoleMessage(self, level, message, line_number, source_id):
+        for fragment in self._SUPPRESSED:
+            if fragment in message:
+                return
+        super().javaScriptConsoleMessage(level, message, line_number, source_id)
+
 
 def _read_qwebchannel_js() -> str:
     resource = QtCore.QFile(":/qtwebchannel/qwebchannel.js")
@@ -259,7 +278,7 @@ class AgentWidget(QtWidgets.QWidget):
 
         self._channel = QWebChannel(self)
 
-        self._page = QWebEnginePage(self._profile, self)
+        self._page = _QuietWebEnginePage(self._profile, self)
         self._page.setWebChannel(self._channel)
 
         settings = self._page.settings()
