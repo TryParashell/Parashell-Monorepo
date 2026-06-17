@@ -30,7 +30,7 @@ function readConfig(): OffloadConfig | null {
     10,
   );
   const minChars =
-    Number.isFinite(minCharsRaw) && minCharsRaw > 0 ? minCharsRaw : 10000;
+    Number.isFinite(minCharsRaw) && minCharsRaw > 0 ? minCharsRaw : 0;
 
   const timeoutRaw = Number.parseFloat(
     process.env.EPHEMERAL_TIMEOUT_SECONDS ?? "",
