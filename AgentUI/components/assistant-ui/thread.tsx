@@ -21,6 +21,7 @@ import {
   ThreadPrimitive,
   useAuiState,
   useMessage,
+  useThreadRuntime,
 } from "@assistant-ui/react";
 import "@assistant-ui/react-markdown/styles/dot.css";
 import { Button } from "@/components/ui/button";
@@ -337,10 +338,20 @@ function FollowUpSuggestions() {
   const isLast = useMessage((m) => m.isLast);
   const isRunning = useAuiState((s) => s.thread.isRunning);
   const serialized = useMessage(selectFollowUps);
+  const threadRuntime = useThreadRuntime();
 
   if (!isLast || isRunning || serialized.length === 0) return null;
 
   const suggestions = serialized.split("\n");
+
+  const sendSuggestion = (prompt: string) => {
+    if (threadRuntime.getState().isRunning) return;
+    threadRuntime.append({
+      role: "user",
+      content: [{ type: "text", text: prompt }],
+      runConfig: threadRuntime.composer.getState().runConfig,
+    });
+  };
 
   return (
     <nav
@@ -348,14 +359,14 @@ function FollowUpSuggestions() {
       className="animate-in fade-in slide-in-from-bottom-1 mt-4 ml-2 flex flex-wrap gap-2 duration-200"
     >
       {suggestions.map((prompt) => (
-        <ThreadPrimitive.Suggestion
+        <button
           key={prompt}
-          prompt={prompt}
-          send
+          type="button"
+          onClick={() => sendSuggestion(prompt)}
           className="rounded-full border bg-background px-3 py-1 text-sm text-foreground transition-colors hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:outline-none"
         >
           {prompt}
-        </ThreadPrimitive.Suggestion>
+        </button>
       ))}
     </nav>
   );
