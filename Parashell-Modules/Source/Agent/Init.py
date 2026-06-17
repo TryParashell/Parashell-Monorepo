@@ -3,8 +3,6 @@ import os
 import FreeCAD
 
 _chromium_flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").split()
-if "--disable-gpu" in _chromium_flags:
-    _chromium_flags.remove("--disable-gpu")
 for _flag in (
     "--disable-background-timer-throttling",
     "--disable-renderer-backgrounding",
