@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useAuiState, useMessageTiming } from "@assistant-ui/react";
+import { useAuiState } from "@assistant-ui/react";
 import { getThreadMessageTokenUsage } from "@assistant-ui/react-ai-sdk";
 import { CurrencyDollarIcon, InfoIcon } from "@phosphor-icons/react";
 
@@ -11,6 +11,12 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useModelStore } from "@/lib/model-store";
+
+type StatsCustomMetadata = {
+  modelId?: string;
+  ttftMs?: number;
+  totalMs?: number;
+};
 
 const STAT_BUTTON_CLASS =
   "flex size-6 items-center justify-center rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
@@ -29,16 +35,21 @@ function formatDuration(ms: number): string {
   return `${parseFloat((ms / 3_600_000).toFixed(2))}h`;
 }
 
-function MessageCost() {
-  const metadata = useAuiState((s) => s.message.metadata);
+function useMessageStats() {
   const role = useAuiState((s) => s.message.role);
+  const metadata = useAuiState((s) => s.message.metadata);
+  const usage = getThreadMessageTokenUsage({ role, metadata });
+  const custom = (metadata?.custom ?? {}) as StatsCustomMetadata;
+  return { usage, custom };
+}
+
+function MessageCost() {
+  const { usage, custom } = useMessageStats();
   const models = useModelStore((s) => s.models);
   const selectedModel = useModelStore((s) => s.selectedModel);
 
-  const usage = getThreadMessageTokenUsage({ role, metadata });
-  const modelId = (metadata as { modelId?: string } | undefined)?.modelId;
   const model =
-    models.find((m) => m.id === modelId) ??
+    models.find((m) => m.id === custom.modelId) ??
     models.find((m) => m.id === selectedModel);
 
   const inputRate = model?.inputCostPerMillion;
@@ -79,19 +90,21 @@ function MessageCost() {
 }
 
 function MessageTimingInfo() {
-  const timing = useMessageTiming();
+  const { usage, custom } = useMessageStats();
 
-  if (!timing) return null;
+  const ttftMs = custom.ttftMs;
+  const totalMs = custom.totalMs;
+  const outputTokens = usage?.outputTokens;
 
-  const ttft =
-    typeof timing.firstTokenTime === "number"
-      ? Math.max(0, Math.round(timing.firstTokenTime - timing.streamStartTime))
-      : undefined;
-  const tps = timing.tokensPerSecond;
-  const total = timing.totalStreamTime;
-
-  if (ttft === undefined && tps === undefined && total === undefined) {
+  if (ttftMs === undefined && totalMs === undefined) {
     return null;
+  }
+
+  let tps: number | undefined;
+  if (typeof outputTokens === "number" && typeof totalMs === "number") {
+    const generationMs =
+      typeof ttftMs === "number" ? Math.max(totalMs - ttftMs, 1) : totalMs;
+    tps = outputTokens / (generationMs / 1000);
   }
 
   return (
@@ -108,10 +121,10 @@ function MessageTimingInfo() {
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={8}>
         <div className="flex flex-col gap-0.5 text-left">
-          <span>TTFT: {ttft === undefined ? "—" : `${ttft}ms`}</span>
+          <span>TTFT: {ttftMs === undefined ? "—" : `${Math.round(ttftMs)}ms`}</span>
           <span>TPS: {tps === undefined ? "—" : tps.toFixed(1)}</span>
           <span>
-            Total Time: {total === undefined ? "—" : formatDuration(total)}
+            Total Time: {totalMs === undefined ? "—" : formatDuration(totalMs)}
           </span>
         </div>
       </TooltipContent>
