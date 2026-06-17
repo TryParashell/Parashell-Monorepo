@@ -76,6 +76,7 @@ export function Thread() {
         } as React.CSSProperties
       }
     >
+      <NewChatBackdrop />
       <ThreadTopBar />
       <ThreadPrimitive.Viewport
         turnAnchor="top"
