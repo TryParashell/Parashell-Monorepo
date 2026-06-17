@@ -20,6 +20,7 @@ import {
   MessagePrimitive,
   ThreadPrimitive,
   useAuiState,
+  useMessage,
 } from "@assistant-ui/react";
 import "@assistant-ui/react-markdown/styles/dot.css";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,10 @@ import { LegalNotice } from "@/components/assistant-ui/legal-notice";
 import { ChatTitle } from "@/components/assistant-ui/chat-title";
 import { ChatsCommand } from "@/components/assistant-ui/chats-command";
 import { SET_CHAT_NAME_TOOL } from "@/lib/chat-title-tool";
+import {
+  SUGGEST_FOLLOW_UPS_TOOL,
+  parseFollowUpSuggestions,
+} from "@/lib/follow-up-tool";
 import { useChatSessionStore } from "@/lib/chat-session-store";
 import { KeyReturnIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
@@ -280,7 +285,10 @@ function AssistantMessage() {
           components={{
             Text: MarkdownText,
             tools: {
-              by_name: { [SET_CHAT_NAME_TOOL]: HiddenTool },
+              by_name: {
+                [SET_CHAT_NAME_TOOL]: HiddenTool,
+                [SUGGEST_FOLLOW_UPS_TOOL]: HiddenTool,
+              },
               Fallback: ToolFallback,
             },
             Reasoning,
@@ -303,7 +311,53 @@ function AssistantMessage() {
         <BranchPicker />
         <AssistantActionBar />
       </div>
+      <FollowUpSuggestions />
     </MessagePrimitive.Root>
+  );
+}
+
+function selectFollowUps(state: { parts: readonly unknown[] }): string {
+  for (let i = state.parts.length - 1; i >= 0; i -= 1) {
+    const part = state.parts[i] as {
+      type?: string;
+      toolName?: string;
+      args?: { suggestions?: unknown };
+    };
+    if (
+      part?.type === "tool-call" &&
+      part.toolName === SUGGEST_FOLLOW_UPS_TOOL
+    ) {
+      return parseFollowUpSuggestions(part.args?.suggestions).join("\n");
+    }
+  }
+  return "";
+}
+
+function FollowUpSuggestions() {
+  const isLast = useMessage((m) => m.isLast);
+  const isRunning = useAuiState((s) => s.thread.isRunning);
+  const serialized = useMessage(selectFollowUps);
+
+  if (!isLast || isRunning || serialized.length === 0) return null;
+
+  const suggestions = serialized.split("\n");
+
+  return (
+    <nav
+      aria-label="Suggested follow-up questions"
+      className="animate-in fade-in slide-in-from-bottom-1 mt-4 ml-2 flex flex-wrap gap-2 duration-200"
+    >
+      {suggestions.map((prompt) => (
+        <ThreadPrimitive.Suggestion
+          key={prompt}
+          prompt={prompt}
+          send
+          className="rounded-full border bg-background px-3 py-1 text-sm text-foreground transition-colors hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:outline-none"
+        >
+          {prompt}
+        </ThreadPrimitive.Suggestion>
+      ))}
+    </nav>
   );
 }
 

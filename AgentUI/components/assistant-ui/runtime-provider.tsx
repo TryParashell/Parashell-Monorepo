@@ -1,45 +1,46 @@
-"use client"
+"use client";
 
-import * as React from "react"
-import { AssistantRuntimeProvider } from "@assistant-ui/react"
+import * as React from "react";
+import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import {
   AssistantChatTransport,
   useChatRuntime,
-} from "@assistant-ui/react-ai-sdk"
-import { lastAssistantMessageIsCompleteWithToolCalls } from "ai"
+} from "@assistant-ui/react-ai-sdk";
+import { lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 
-import { FileUploadAttachmentAdapter } from "@/lib/attachment-adapter"
-import { useModelStore } from "@/lib/model-store"
-import { useMcp } from "@/lib/mcp/use-mcp"
-import { useChatTitleTool } from "@/lib/chat-title-tool"
-import { useChatSessionSaver } from "@/lib/chat-session-sync"
+import { FileUploadAttachmentAdapter } from "@/lib/attachment-adapter";
+import { useModelStore } from "@/lib/model-store";
+import { useMcp } from "@/lib/mcp/use-mcp";
+import { useChatTitleTool } from "@/lib/chat-title-tool";
+import { useFollowUpTool } from "@/lib/follow-up-tool";
+import { useChatSessionSaver } from "@/lib/chat-session-sync";
 
 export function RuntimeProvider({ children }: { children: React.ReactNode }) {
   const selectedModelRef = React.useRef<string | null>(
-    useModelStore.getState().selectedModel
-  )
-  const reasoningRef = React.useRef<boolean>(false)
-  const reasoningEffortRef = React.useRef<string>("medium")
+    useModelStore.getState().selectedModel,
+  );
+  const reasoningRef = React.useRef<boolean>(false);
+  const reasoningEffortRef = React.useRef<string>("medium");
 
   const computeReasoning = React.useCallback((modelId: string | null) => {
-    if (!modelId) return false
-    const state = useModelStore.getState()
-    const model = state.models.find((m) => m.id === modelId)
-    if (model?.supportsReasoning !== true) return false
-    return state.getReasoningEffort(modelId) !== "off"
-  }, [])
+    if (!modelId) return false;
+    const state = useModelStore.getState();
+    const model = state.models.find((m) => m.id === modelId);
+    if (model?.supportsReasoning !== true) return false;
+    return state.getReasoningEffort(modelId) !== "off";
+  }, []);
 
   React.useEffect(() => {
     const sync = (modelId: string | null) => {
-      selectedModelRef.current = modelId
-      reasoningRef.current = computeReasoning(modelId)
+      selectedModelRef.current = modelId;
+      reasoningRef.current = computeReasoning(modelId);
       reasoningEffortRef.current = useModelStore
         .getState()
-        .getReasoningEffort(modelId)
-    }
-    sync(useModelStore.getState().selectedModel)
-    return useModelStore.subscribe((state) => sync(state.selectedModel))
-  }, [computeReasoning])
+        .getReasoningEffort(modelId);
+    };
+    sync(useModelStore.getState().selectedModel);
+    return useModelStore.subscribe((state) => sync(state.selectedModel));
+  }, [computeReasoning]);
 
   const transport = React.useMemo(
     () =>
@@ -53,7 +54,7 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
           requestMetadata,
           body,
         }) => {
-          const model = selectedModelRef.current
+          const model = selectedModelRef.current;
           return {
             body: {
               ...body,
@@ -70,11 +71,11 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
                   }
                 : {}),
             },
-          }
+          };
         },
       }),
-    []
-  )
+    [],
+  );
 
   const runtime = useChatRuntime({
     transport,
@@ -82,15 +83,16 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
     adapters: {
       attachments: new FileUploadAttachmentAdapter(),
     },
-  })
+  });
 
-  useMcp(runtime)
-  useChatTitleTool(runtime)
-  useChatSessionSaver(runtime)
+  useMcp(runtime);
+  useChatTitleTool(runtime);
+  useFollowUpTool(runtime);
+  useChatSessionSaver(runtime);
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       {children}
     </AssistantRuntimeProvider>
-  )
+  );
 }

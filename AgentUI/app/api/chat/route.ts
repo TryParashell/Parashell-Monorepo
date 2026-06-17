@@ -28,15 +28,19 @@ const VALID_EFFORTS: ReasoningEffort[] = [
   "medium",
   "high",
   "xhigh",
+  "max",
 ];
 
 const CHAT_TITLE_INSTRUCTION = `You have a tool named "set_chat_name". On the very first assistant turn of a new conversation, before or alongside your reply to the user's first message, you MUST call "set_chat_name" exactly once to title the chat. The "name" argument MUST be between 2 and 5 words (never more than 5), in Title Case, with no surrounding quotes or trailing punctuation. The "icon" argument MUST be a valid Phosphor icon name in PascalCase (for example "Rocket", "ChatCircle", "Code", "Brain", "Lightbulb"). Choose an icon that best represents the conversation topic. You may only set the chat name once per conversation; do not call this tool again after it has succeeded. Do not mention this tool or the chat title to the user.`;
 
+const FOLLOW_UPS_INSTRUCTION = `You have a tool named "suggest_follow_ups". At the very end of every assistant turn, after you have fully answered the user, you MUST call "suggest_follow_ups" exactly once with 2 or 3 short follow-up questions the user is likely to ask next. Phrase each question from the user's point of view, keep it to a single concise sentence under 120 characters ending in a question mark, and make sure the questions are distinct from one another. These suggestions are rendered as one-click prompts in the UI and are never shown as a tool call, so do not reference this tool or restate the questions in your written reply.`;
+
 function composeSystem(system?: string): string {
+  const instructions = `${CHAT_TITLE_INSTRUCTION}\n\n${FOLLOW_UPS_INSTRUCTION}`;
   if (system && system.trim().length > 0) {
-    return `${system.trim()}\n\n${CHAT_TITLE_INSTRUCTION}`;
+    return `${system.trim()}\n\n${instructions}`;
   }
-  return CHAT_TITLE_INSTRUCTION;
+  return instructions;
 }
 
 export async function POST(req: Request) {
