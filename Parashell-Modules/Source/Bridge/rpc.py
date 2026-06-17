@@ -15,7 +15,6 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from functools import cache
 from typing import Any
 from xmlrpc.server import SimpleXMLRPCRequestHandler, SimpleXMLRPCServer
 
@@ -1868,11 +1867,10 @@ def _dependency_cycles(objects) -> list[list[str]]:
     return unique
 
 
-@cache
 def _get_parts_list() -> list[str]:
     parts_lib_path = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "parts_library")
     if not os.path.exists(parts_lib_path):
-        raise FileNotFoundError(f"Not found: {parts_lib_path}")
+        return []
     parts = []
     for root, _, files in os.walk(parts_lib_path):
         for file in files:
@@ -1945,6 +1943,7 @@ class _WakingQueue(queue.Queue):
 
 rpc_request_queue = _WakingQueue()
 rpc_response_queue = queue.Queue()
+_rpc_dispatch_lock = threading.Lock()
 
 
 def process_gui_tasks():
@@ -1955,9 +1954,11 @@ def process_gui_tasks():
     try:
         while not rpc_request_queue.empty():
             task = rpc_request_queue.get()
-            res = task()
-            if res is not None:
-                rpc_response_queue.put(res)
+            try:
+                res = task()
+            except Exception as e:
+                res = f"GUI task error: {e}"
+            rpc_response_queue.put(res)
     finally:
         _gui_tasks_running = False
 
@@ -3596,6 +3597,15 @@ def _point_for_distance(
 
 class FreeCADRPC:
     TIMEOUT = 30
+
+    def _dispatch(self, method, params):
+        if method.startswith("_"):
+            raise Exception(f'method "{method}" is not supported')
+        func = getattr(self, method, None)
+        if not callable(func):
+            raise Exception(f'method "{method}" is not supported')
+        with _rpc_dispatch_lock:
+            return func(*params)
 
     def ping(self):
         return True
