@@ -10,8 +10,8 @@ type ModelContentPart =
 export const TOP_LEVEL_TOOLTIP_KEY = "top_lvl_tooltip";
 
 const TOP_LEVEL_TOOLTIP_MIN_WORDS = 1;
-const TOP_LEVEL_TOOLTIP_MAX_WORDS = 5;
-const TOP_LEVEL_TOOLTIP_MAX_LENGTH = 80;
+const TOP_LEVEL_TOOLTIP_MAX_WORDS = 8;
+const TOP_LEVEL_TOOLTIP_MAX_LENGTH = 100;
 
 export function sanitizeTopLevelTooltip(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -30,14 +30,14 @@ export function sanitizeTopLevelTooltip(value: unknown): string | null {
   ) {
     return null;
   }
-  if (!words.every((word) => /^[A-Za-z]+$/.test(word))) return null;
+  if (!words.every((word) => /^[A-Za-z0-9]+$/.test(word))) return null;
   return collapsed;
 }
 
 const TOP_LEVEL_TOOLTIP_PROPERTY: Record<string, unknown> = {
   type: "string",
   description:
-    'A 1 to 5 word neutral English phrase describing what this tool call does, shown to the user on hover. Start with a capital letter. Use only letters and single spaces between words, with no commas, periods, digits, or any other punctuation or formatting. For example a "Get World State" tool maps to "Checking state of the workspace".',
+    'A 1 to 8 word introspective status note describing what this tool call is doing right now, shown to the user on hover. Write it like a quick note an overworked mechanical engineer would mutter to themselves, grounded in the specific thing being worked on, for example "Checking hole 12" or "Measuring the mounting bracket". Start with a capital letter. Use only letters, digits, and single spaces between words, with no commas, periods, or any other punctuation or formatting.',
 };
 
 function emptyObjectSchema(): Record<string, unknown> {
@@ -153,7 +153,7 @@ export function mcpToolToFrontendTool(client: McpClient, tool: McpTool): Tool {
       );
       if (tooltip === null) {
         throw new Error(
-          `Rejected: "${TOP_LEVEL_TOOLTIP_KEY}" is mandatory. It must be a 1 to 5 word neutral English phrase that starts with a capital letter and uses only letters and single spaces between words (no digits, commas, periods, or any other punctuation or formatting). Resend this exact tool call with a valid "${TOP_LEVEL_TOOLTIP_KEY}".`,
+          `Rejected: "${TOP_LEVEL_TOOLTIP_KEY}" is mandatory. It must be a 1 to 8 word introspective status note that starts with a capital letter and uses only letters, digits, and single spaces between words (no commas, periods, or any other punctuation or formatting), for example "Checking hole 12". Resend this exact tool call with a valid "${TOP_LEVEL_TOOLTIP_KEY}".`,
         );
       }
 
