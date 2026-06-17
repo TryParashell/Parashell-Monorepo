@@ -14,6 +14,7 @@ import {
   type ReasoningEffort,
 } from "@/lib/openrouter-reasoning";
 import { applyImageContextWindow, isOpenAiModel } from "@/lib/image-context";
+import { offloadImagesInMessages } from "@/lib/ephemeral-offload";
 import { extractReadableError } from "@/lib/error-message";
 
 export const runtime = "edge";
@@ -86,9 +87,10 @@ export async function POST(req: Request) {
       })
     : baseModel;
 
-  const modelMessages = applyImageContextWindow(
-    await convertToModelMessages(messages),
-    { openAiDetail: isOpenAiModel(model ?? MODEL) },
+  const modelMessages = await offloadImagesInMessages(
+    applyImageContextWindow(await convertToModelMessages(messages), {
+      openAiDetail: isOpenAiModel(model ?? MODEL),
+    }),
   );
 
   const startTime = Date.now();
