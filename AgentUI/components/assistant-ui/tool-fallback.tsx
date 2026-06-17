@@ -8,7 +8,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { TOP_LEVEL_TOOLTIP_KEY, sanitizeTopLevelTooltip } from "@/lib/mcp/tools";
+import {
+  TOP_LEVEL_TOOLTIP_KEY,
+  sanitizeTopLevelTooltip,
+} from "@/lib/mcp/tools";
 import { cn } from "@/lib/utils";
 
 const TCONTROL_ICON_COUNT = 4;
