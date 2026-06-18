@@ -45,6 +45,7 @@ import { LegalNotice } from "@/components/assistant-ui/legal-notice";
 import { ChatTitle } from "@/components/assistant-ui/chat-title";
 import { ChatsCommand } from "@/components/assistant-ui/chats-command";
 import { Backlight } from "@/components/magicui/backlight";
+import { ShineBorder } from "@/components/magicui/shine-border";
 import { SET_CHAT_NAME_TOOL } from "@/lib/chat-title-tool";
 import {
   SUGGEST_FOLLOW_UPS_TOOL,
@@ -159,6 +160,21 @@ export function Thread() {
   );
 }
 
+function ComposerShineBorder() {
+  const isRunning = useAuiState((s) => s.thread.isRunning);
+  return (
+    <ShineBorder
+      borderWidth={2}
+      duration={8}
+      shineColor={["#BF364C", "#6647B4"]}
+      className={cn(
+        "z-10 rounded-2xl transition-opacity duration-700 ease-out",
+        isRunning ? "opacity-100" : "opacity-0",
+      )}
+    />
+  );
+}
+
 function Composer() {
   const hasMessages = useAuiState((s) => s.thread.messages.length > 0);
   const placeholder = hasMessages
@@ -167,7 +183,8 @@ function Composer() {
 
   return (
     <ComposerPrimitive.Root className="relative flex w-full flex-col">
-      <ComposerPrimitive.AttachmentDropzone className="flex w-full flex-col rounded-2xl border border-input bg-card px-1 pt-2 outline-none transition-shadow has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/20 data-[dragging=true]:border-dashed data-[dragging=true]:border-ring data-[dragging=true]:bg-accent/50">
+      <ComposerPrimitive.AttachmentDropzone className="relative flex w-full flex-col rounded-2xl border border-input bg-card px-1 pt-2 outline-none transition-shadow has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/20 data-[dragging=true]:border-dashed data-[dragging=true]:border-ring data-[dragging=true]:bg-accent/50">
+        <ComposerShineBorder />
         <ContextGauge className="absolute top-3 right-3 z-10" />
         <ComposerAttachments />
         <ComposerPrimitive.Input

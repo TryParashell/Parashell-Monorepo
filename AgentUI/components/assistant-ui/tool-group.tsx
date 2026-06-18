@@ -10,12 +10,14 @@ import {
 } from "react";
 import Image from "next/image";
 import { ChevronDownIcon } from "lucide-react";
+import NumberFlow from "@number-flow/react";
 import { useAuiState, useScrollLock } from "@assistant-ui/react";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { StatusText } from "@/components/assistant-ui/status-text";
 import { formatToolName, toolIconSrc } from "@/lib/tool-display";
 import { cn } from "@/lib/utils";
 
@@ -92,27 +94,13 @@ function ToolCallGroupImpl({
           className="aui-tool-group-trigger-icon size-3.5 shrink-0"
         />
         {active ? (
-          <span
-            data-slot="tool-group-trigger-label"
-            className="shimmer text-xs"
-            style={
-              {
-                color: "#BF364C",
-                "--shimmer-color": "#6647B4",
-              } as React.CSSProperties
-            }
-          >
-            {label}
-          </span>
+          <StatusText shimmer>{label}</StatusText>
         ) : (
-          <span
-            data-slot="tool-group-trigger-label"
-            className="text-xs text-foreground/40"
-          >
-            {label}
-          </span>
+          <StatusText>{label}</StatusText>
         )}
-        <span className="text-xs tabular-nums text-foreground/30">{count}</span>
+        <span className="text-xs tabular-nums text-foreground/30">
+          <NumberFlow value={count} />
+        </span>
         <ChevronDownIcon
           data-slot="tool-group-trigger-chevron"
           className={cn(

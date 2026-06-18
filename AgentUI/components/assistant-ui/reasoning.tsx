@@ -9,6 +9,7 @@ import {
   type ReasoningGroupComponent,
 } from "@assistant-ui/react";
 import { MarkdownText } from "@/components/assistant-ui/markdown-text";
+import { StatusText } from "@/components/assistant-ui/status-text";
 import {
   Collapsible,
   CollapsibleContent,
@@ -109,25 +110,9 @@ function ReasoningTrigger({
         className="aui-reasoning-trigger-icon size-3.5 shrink-0"
       />
       {active ? (
-        <span
-          data-slot="reasoning-trigger-label"
-          className="shimmer text-xs"
-          style={
-            {
-              color: "#BF364C",
-              "--shimmer-color": "#6647B4",
-            } as React.CSSProperties
-          }
-        >
-          Pondering...
-        </span>
+        <StatusText shimmer>Pondering...</StatusText>
       ) : (
-        <span
-          data-slot="reasoning-trigger-label"
-          className="text-xs text-foreground/40"
-        >
-          {doneLabel}
-        </span>
+        <StatusText>{doneLabel}</StatusText>
       )}
     </CollapsibleTrigger>
   );
