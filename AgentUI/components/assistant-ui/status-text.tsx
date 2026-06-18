@@ -1,7 +1,6 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { TextAnimate } from "@/components/magicui/text-animate";
 import { cn } from "@/lib/utils";
 
 const SHIMMER_STYLE = {
@@ -22,31 +21,15 @@ export function StatusText({
 }: StatusTextProps) {
   if (shimmer) {
     return (
-      <TextAnimate
-        as="span"
-        by="character"
-        animation="blurInUp"
-        duration={0.4}
-        once
-        className={cn("shimmer-container inline-block text-xs", className)}
-        segmentClassName="shimmer"
-        style={SHIMMER_STYLE}
-      >
+      <span className={cn("shimmer text-xs", className)} style={SHIMMER_STYLE}>
         {children}
-      </TextAnimate>
+      </span>
     );
   }
 
   return (
-    <TextAnimate
-      as="span"
-      by="character"
-      animation="blurInUp"
-      duration={0.4}
-      once
-      className={cn("inline-block text-xs text-foreground/40", className)}
-    >
+    <span className={cn("text-xs text-foreground/40", className)}>
       {children}
-    </TextAnimate>
+    </span>
   );
 }
