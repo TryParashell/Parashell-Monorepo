@@ -177,13 +177,20 @@ function ComposerShineBorder() {
 
 function Composer() {
   const hasMessages = useAuiState((s) => s.thread.messages.length > 0);
+  const isRunning = useAuiState((s) => s.thread.isRunning);
   const placeholder = hasMessages
     ? "Ask a question, or give Parashell a task"
     : "Ask Parashell to add features, run a simulation or get creative";
 
   return (
     <ComposerPrimitive.Root className="relative flex w-full flex-col">
-      <ComposerPrimitive.AttachmentDropzone className="relative flex w-full flex-col rounded-2xl border border-input bg-card px-1 pt-2 outline-none transition-shadow has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/20 data-[dragging=true]:border-dashed data-[dragging=true]:border-ring data-[dragging=true]:bg-accent/50">
+      <ComposerPrimitive.AttachmentDropzone
+        className={cn(
+          "relative flex w-full flex-col rounded-2xl border border-input bg-card px-1 pt-2 outline-none transition-shadow data-[dragging=true]:border-dashed data-[dragging=true]:border-ring data-[dragging=true]:bg-accent/50",
+          !isRunning &&
+            "has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/20",
+        )}
+      >
         <ComposerShineBorder />
         <ContextGauge className="absolute top-3 right-3 z-10" />
         <ComposerAttachments />
