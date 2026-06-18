@@ -22,13 +22,16 @@ import {
   useAuiState,
   useMessage,
   useThreadRuntime,
+  type PartState,
 } from "@assistant-ui/react";
 import "@assistant-ui/react-markdown/styles/dot.css";
 import { Button } from "@/components/ui/button";
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
 import { MarkdownText } from "@/components/assistant-ui/markdown-text";
 import { ToolFallback } from "@/components/assistant-ui/tool-fallback";
-import { Reasoning, ReasoningGroup } from "@/components/assistant-ui/reasoning";
+import { ToolCallGroup } from "@/components/assistant-ui/tool-group";
+import { Reasoning } from "@/components/assistant-ui/reasoning";
+import { ReasoningGroupByIndices } from "@/components/assistant-ui/reasoning-group";
 import {
   ComposerAddAttachment,
   ComposerAttachments,
@@ -51,7 +54,24 @@ import { KeyReturnIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
 
-const HiddenTool = () => null;
+const TOOL_GROUP_PREFIX = "group-tool:";
+const REASONING_GROUP_KEY = "group-reasoning";
+
+const HIDDEN_TOOLS = new Set<string>([
+  SET_CHAT_NAME_TOOL,
+  SUGGEST_FOLLOW_UPS_TOOL,
+]);
+
+function groupAssistantParts(
+  part: PartState,
+): readonly `group-${string}`[] | null {
+  if (part.type === "reasoning") return [REASONING_GROUP_KEY];
+  if (part.type === "tool-call") {
+    if (HIDDEN_TOOLS.has(part.toolName)) return null;
+    return [`${TOOL_GROUP_PREFIX}${part.toolName}`];
+  }
+  return null;
+}
 
 function ThreadTopBar() {
   return (
@@ -83,6 +103,7 @@ export function Thread() {
       <ThreadTopBar />
       <ThreadPrimitive.Viewport
         turnAnchor="top"
+        autoScroll
         className={cn(
           "relative flex flex-1 flex-col overflow-x-hidden overflow-y-auto scroll-smooth px-4 pt-4 transition-[padding] duration-300",
           "pt-16",
@@ -282,20 +303,40 @@ function AssistantMessage() {
       data-role="assistant"
     >
       <div className="break-words px-2 leading-relaxed text-foreground">
-        <MessagePrimitive.Parts
-          components={{
-            Text: MarkdownText,
-            tools: {
-              by_name: {
-                [SET_CHAT_NAME_TOOL]: HiddenTool,
-                [SUGGEST_FOLLOW_UPS_TOOL]: HiddenTool,
-              },
-              Fallback: ToolFallback,
-            },
-            Reasoning,
-            ReasoningGroup,
+        <MessagePrimitive.GroupedParts groupBy={groupAssistantParts}>
+          {({ part, children }) => {
+            if ("indices" in part) {
+              if (part.type.startsWith(TOOL_GROUP_PREFIX)) {
+                const toolName = part.type.slice(TOOL_GROUP_PREFIX.length);
+                return (
+                  <ToolCallGroup toolName={toolName} indices={part.indices}>
+                    {children}
+                  </ToolCallGroup>
+                );
+              }
+              if (part.type === REASONING_GROUP_KEY) {
+                return (
+                  <ReasoningGroupByIndices indices={part.indices}>
+                    {children}
+                  </ReasoningGroupByIndices>
+                );
+              }
+              return <>{children}</>;
+            }
+
+            switch (part.type) {
+              case "text":
+                return <MarkdownText />;
+              case "reasoning":
+                return <Reasoning {...part} />;
+              case "tool-call":
+                if (HIDDEN_TOOLS.has(part.toolName)) return null;
+                return <ToolFallback {...part} />;
+              default:
+                return null;
+            }
           }}
-        />
+        </MessagePrimitive.GroupedParts>
         <MessageError />
         <AuiIf
           condition={(s) =>
