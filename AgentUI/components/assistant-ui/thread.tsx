@@ -7,7 +7,6 @@ import {
   ChevronRightIcon,
   CopyIcon,
   LoaderIcon,
-  PencilIcon,
   RefreshCwIcon,
   SquareIcon,
 } from "lucide-react";
@@ -41,7 +40,6 @@ import { ModelSelector } from "@/components/assistant-ui/model-selector";
 import { ContextGauge } from "@/components/assistant-ui/context-gauge";
 import { MessageStats } from "@/components/assistant-ui/message-stats";
 import { SettingsCommand } from "@/components/assistant-ui/settings-command";
-import { LegalNotice } from "@/components/assistant-ui/legal-notice";
 import { ChatTitle } from "@/components/assistant-ui/chat-title";
 import { ChatsCommand } from "@/components/assistant-ui/chats-command";
 import { Backlight } from "@/components/magicui/backlight";
@@ -153,7 +151,6 @@ export function Thread() {
         <ThreadPrimitive.ViewportFooter className="sticky bottom-0 mx-auto mt-auto flex w-full max-w-[var(--thread-max-width)] flex-col gap-3 overflow-visible rounded-t-3xl bg-background pb-4">
           <ThreadScrollToBottom />
           <Composer />
-          <LegalNotice />
         </ThreadPrimitive.ViewportFooter>
       </ThreadPrimitive.Viewport>
     </ThreadPrimitive.Root>
@@ -186,7 +183,7 @@ function Composer() {
     <ComposerPrimitive.Root className="relative flex w-full flex-col">
       <ComposerPrimitive.AttachmentDropzone
         className={cn(
-          "relative flex w-full flex-col rounded-2xl border border-input bg-card px-1 pt-2 outline-none transition-shadow data-[dragging=true]:border-dashed data-[dragging=true]:border-ring data-[dragging=true]:bg-accent/50",
+          "relative flex w-full flex-col rounded-2xl border border-input bg-transparent px-1 pt-2 outline-none transition-shadow data-[dragging=true]:border-dashed data-[dragging=true]:border-ring data-[dragging=true]:bg-accent/50",
           !isRunning &&
             "has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/20",
         )}
@@ -268,45 +265,30 @@ function ThreadScrollToBottom() {
 function UserMessage() {
   return (
     <MessagePrimitive.Root
-      className="fade-in slide-in-from-bottom-1 animate-in mx-auto grid w-full max-w-[var(--thread-max-width)] auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 py-3 duration-150"
+      className="fade-in slide-in-from-bottom-1 animate-in mx-auto flex w-full max-w-[var(--thread-max-width)] flex-col gap-2 px-2 py-3 duration-150"
       data-role="user"
     >
       <UserMessageAttachments />
-      <div className="relative col-start-2 min-w-0">
-        <div className="rounded-2xl bg-muted px-4 py-2.5 break-words text-foreground">
-          <MessagePrimitive.Parts />
-        </div>
-        <div className="absolute top-1/2 left-0 -translate-x-full -translate-y-1/2 pr-2">
-          <UserActionBar />
-        </div>
-      </div>
-      <BranchPicker className="col-span-full col-start-1 row-start-3 -mr-1 justify-end" />
-    </MessagePrimitive.Root>
-  );
-}
-
-function UserActionBar() {
-  return (
-    <ActionBarPrimitive.Root
-      hideWhenRunning
-      autohide="not-last"
-      className="flex flex-col items-end"
-    >
       <ActionBarPrimitive.Edit asChild>
-        <TooltipIconButton tooltip="Edit" className="p-4">
-          <PencilIcon />
-        </TooltipIconButton>
+        <button
+          type="button"
+          aria-label="Edit message"
+          className="w-full cursor-pointer rounded-2xl border border-input bg-muted/40 px-4 py-3 text-left break-words whitespace-pre-wrap text-foreground transition-colors hover:border-ring/60 hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:outline-none"
+        >
+          <MessagePrimitive.Parts />
+        </button>
       </ActionBarPrimitive.Edit>
-    </ActionBarPrimitive.Root>
+      <BranchPicker className="-mr-1 justify-end" />
+    </MessagePrimitive.Root>
   );
 }
 
 function EditComposer() {
   return (
     <MessagePrimitive.Root className="mx-auto flex w-full max-w-[var(--thread-max-width)] flex-col px-2 py-3">
-      <ComposerPrimitive.Root className="ml-auto flex w-full max-w-[85%] flex-col rounded-2xl bg-muted">
+      <ComposerPrimitive.Root className="flex w-full flex-col rounded-2xl border border-input bg-muted/40">
         <ComposerPrimitive.Input
-          className="min-h-14 w-full resize-none bg-transparent p-4 text-sm text-foreground outline-none"
+          className="max-h-64 min-h-14 w-full resize-none bg-transparent p-4 text-sm text-foreground outline-none"
           autoFocus
         />
         <div className="mx-3 mb-3 flex items-center gap-2 self-end">
