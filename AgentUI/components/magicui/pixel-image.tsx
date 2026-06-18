@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import Image from "next/image";
 
 import { cn } from "@/lib/utils";
@@ -32,6 +32,22 @@ interface PixelImageProps {
   className?: string;
 }
 
+const MIN_GRID = 1;
+const MAX_GRID = 16;
+
+const isValidGrid = (grid?: Grid) => {
+  if (!grid) return false;
+  const { rows, cols } = grid;
+  return (
+    Number.isInteger(rows) &&
+    Number.isInteger(cols) &&
+    rows >= MIN_GRID &&
+    cols >= MIN_GRID &&
+    rows <= MAX_GRID &&
+    cols <= MAX_GRID
+  );
+};
+
 export const PixelImage = ({
   src,
   alt = "",
@@ -43,36 +59,9 @@ export const PixelImage = ({
   customGrid,
   className,
 }: PixelImageProps) => {
-  const [isVisible, setIsVisible] = useState(false);
-  const [showColor, setShowColor] = useState(false);
-
-  const MIN_GRID = 1;
-  const MAX_GRID = 16;
-
-  const { rows, cols } = useMemo(() => {
-    const isValidGrid = (value?: Grid) => {
-      if (!value) return false;
-      const { rows: r, cols: c } = value;
-      return (
-        Number.isInteger(r) &&
-        Number.isInteger(c) &&
-        r >= MIN_GRID &&
-        c >= MIN_GRID &&
-        r <= MAX_GRID &&
-        c <= MAX_GRID
-      );
-    };
-
-    return isValidGrid(customGrid) ? customGrid! : DEFAULT_GRIDS[grid];
-  }, [customGrid, grid]);
-
-  useEffect(() => {
-    setIsVisible(true);
-    const colorTimeout = setTimeout(() => {
-      setShowColor(true);
-    }, colorRevealDelay);
-    return () => clearTimeout(colorTimeout);
-  }, [colorRevealDelay]);
+  const { rows, cols } = isValidGrid(customGrid)
+    ? customGrid!
+    : DEFAULT_GRIDS[grid];
 
   const pieces = useMemo(() => {
     const total = rows * cols;
@@ -89,6 +78,7 @@ export const PixelImage = ({
 
       const delay = Math.random() * maxAnimationDelay;
       return {
+        id: `${row}-${col}`,
         clipPath,
         delay,
       };
@@ -102,17 +92,13 @@ export const PixelImage = ({
         className,
       )}
     >
-      {pieces.map((piece, index) => (
+      {pieces.map((piece) => (
         <div
-          key={index}
-          className={cn(
-            "absolute inset-0 transition-all ease-out",
-            isVisible ? "opacity-100" : "opacity-0",
-          )}
+          key={piece.id}
+          className="absolute inset-0"
           style={{
             clipPath: piece.clipPath,
-            transitionDelay: `${piece.delay}ms`,
-            transitionDuration: `${pixelFadeInDuration}ms`,
+            animation: `pixel-image-fade-in ${pixelFadeInDuration}ms ease-out ${piece.delay}ms both`,
           }}
         >
           <Image
@@ -121,14 +107,11 @@ export const PixelImage = ({
             fill
             unoptimized
             sizes="(max-width: 768px) 100vw, 384px"
-            className={cn(
-              "rounded-lg object-cover",
-              grayscaleAnimation && (showColor ? "grayscale-0" : "grayscale"),
-            )}
+            className="rounded-lg object-cover"
             style={{
-              transition: grayscaleAnimation
-                ? `filter ${pixelFadeInDuration}ms cubic-bezier(0.4, 0, 0.2, 1)`
-                : "none",
+              animation: grayscaleAnimation
+                ? `pixel-image-color-reveal ${pixelFadeInDuration}ms cubic-bezier(0.4, 0, 0.2, 1) ${colorRevealDelay}ms both`
+                : undefined,
             }}
             draggable={false}
             onContextMenu={(event) => event.preventDefault()}

@@ -44,6 +44,7 @@ import { SettingsCommand } from "@/components/assistant-ui/settings-command";
 import { LegalNotice } from "@/components/assistant-ui/legal-notice";
 import { ChatTitle } from "@/components/assistant-ui/chat-title";
 import { ChatsCommand } from "@/components/assistant-ui/chats-command";
+import { Backlight } from "@/components/magicui/backlight";
 import { SET_CHAT_NAME_TOOL } from "@/lib/chat-title-tool";
 import {
   SUGGEST_FOLLOW_UPS_TOOL,
@@ -183,6 +184,7 @@ function Composer() {
 }
 
 function ComposerAction() {
+  const canSend = useAuiState((s) => s.composer.canSend);
   return (
     <div className="relative mx-2 mb-2 flex items-center justify-between gap-2">
       <div className="flex items-center gap-1.5">
@@ -192,18 +194,20 @@ function ComposerAction() {
       </div>
       <div className="flex items-center gap-2.5">
         <AuiIf condition={(s) => !s.thread.isRunning}>
-          <ComposerPrimitive.Send asChild>
-            <TooltipIconButton
-              tooltip="Send message"
-              side="bottom"
-              variant="default"
-              size="icon"
-              className="size-8 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
-              aria-label="Send message"
-            >
-              <KeyReturnIcon className="size-4" weight="bold" />
-            </TooltipIconButton>
-          </ComposerPrimitive.Send>
+          <Backlight blur={8} saturate={2.2} active={canSend}>
+            <ComposerPrimitive.Send asChild>
+              <TooltipIconButton
+                tooltip="Send message"
+                side="bottom"
+                variant="default"
+                size="icon"
+                className="size-8 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+                aria-label="Send message"
+              >
+                <KeyReturnIcon className="size-4" weight="bold" />
+              </TooltipIconButton>
+            </ComposerPrimitive.Send>
+          </Backlight>
         </AuiIf>
         <AuiIf condition={(s) => s.thread.isRunning}>
           <ComposerPrimitive.Cancel asChild>
