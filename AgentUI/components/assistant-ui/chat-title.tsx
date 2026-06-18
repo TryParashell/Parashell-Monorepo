@@ -219,7 +219,7 @@ export function ChatTitle({ className }: { className?: string }) {
 
   return (
     <div
-      className={cn("flex min-w-0 items-center gap-2", className)}
+      className={cn("flex min-w-0 items-center gap-1", className)}
       data-slot="chat-title"
     >
       <DropdownMenu
