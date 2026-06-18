@@ -23,15 +23,20 @@ import {
 import { useChatSessionStore } from "@/lib/chat-session-store";
 import { archiveChatSession, deleteChatSession } from "@/lib/chat-session-sync";
 import { resolvePhosphorIcon } from "@/lib/phosphor-icon";
+import { DiaTextReveal } from "@/components/magicui/dia-text-reveal";
 import { cn } from "@/lib/utils";
 
 const TEXT_CLASS = "text-sm font-medium";
 const MAX_VISIBLE_CHARS = 17;
 const PLACEHOLDER_NAME = "New chat";
 const PLACEHOLDER_ICON = "Chat";
-const BACKSPACE_MS = 32;
-const PAUSE_MS = 360;
-const TYPE_MS = 52;
+const REVEAL_DURATION = 1.4;
+const REVEAL_DELAY = 0.12;
+const REVEAL_COLORS = [
+  "var(--ps-accent)",
+  "var(--ps-accent-2)",
+  "var(--ps-link)",
+];
 const FRESH_SESSION_MS = 4000;
 
 function TitleIconMorph({ iconName }: { iconName: string }) {
@@ -116,32 +121,19 @@ export function ChatTitle({ className }: { className?: string }) {
     }
   }, []);
 
-  const runTypewriter = React.useCallback(
+  const runReveal = React.useCallback(
     (target: string) => {
       clearTimer();
+      setDisplay(target);
+      setDraft(target);
       setPhase("animating");
-
-      const typeForward = (index: number) => {
-        if (index <= target.length) {
-          setDisplay(target.slice(0, index));
-          timerRef.current = setTimeout(() => typeForward(index + 1), TYPE_MS);
-        } else {
+      timerRef.current = setTimeout(
+        () => {
           setPhase("idle");
           setDraft(target);
-        }
-      };
-
-      const backspace = () => {
-        const current = displayRef.current;
-        if (current.length > 0) {
-          setDisplay(current.slice(0, -1));
-          timerRef.current = setTimeout(backspace, BACKSPACE_MS);
-        } else {
-          timerRef.current = setTimeout(() => typeForward(1), PAUSE_MS);
-        }
-      };
-
-      backspace();
+        },
+        Math.round((REVEAL_DELAY + REVEAL_DURATION) * 1000) + 150,
+      );
     },
     [clearTimer, setDisplay],
   );
@@ -160,7 +152,7 @@ export function ChatTitle({ className }: { className?: string }) {
       Date.now() - session.createdAt < FRESH_SESSION_MS;
 
     if (!wasSession && hasSession && justCreated) {
-      runTypewriter(targetName);
+      runReveal(targetName);
       return;
     }
 
@@ -174,7 +166,7 @@ export function ChatTitle({ className }: { className?: string }) {
     targetName,
     focused,
     session,
-    runTypewriter,
+    runReveal,
     clearTimer,
     setDisplay,
   ]);
@@ -326,13 +318,18 @@ export function ChatTitle({ className }: { className?: string }) {
             hasSession ? "text-foreground" : "text-muted-foreground",
           )}
         >
-          {displayText}
           {phase === "animating" ? (
-            <span
-              aria-hidden
-              className="ml-0.5 inline-block h-3.5 w-px translate-y-px animate-pulse bg-foreground"
+            <DiaTextReveal
+              key={`${activeId ?? "none"}-${displayText}`}
+              text={displayText}
+              colors={REVEAL_COLORS}
+              duration={REVEAL_DURATION}
+              delay={REVEAL_DELAY}
+              className={TEXT_CLASS}
             />
-          ) : null}
+          ) : (
+            displayText
+          )}
         </span>
       )}
     </div>
