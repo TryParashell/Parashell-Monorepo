@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import {
   ArrowDownIcon,
   CheckIcon,
@@ -283,34 +284,66 @@ function UserMessage() {
   );
 }
 
+const EDIT_DISMISS_IGNORE_SELECTOR =
+  "[data-radix-popper-content-wrapper],[data-slot=select-content],[data-reasoning-effort-popover],[role=dialog],[role=listbox],[role=menu]";
+
 function EditComposer() {
+  const wrapperRef = React.useRef<HTMLDivElement>(null);
+  const cancelRef = React.useRef<HTMLButtonElement>(null);
+
+  React.useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      const wrapper = wrapperRef.current;
+      if (!wrapper) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (wrapper.contains(target)) return;
+      if (target.closest(EDIT_DISMISS_IGNORE_SELECTOR)) return;
+      cancelRef.current?.click();
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () =>
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+  }, []);
+
   return (
     <MessagePrimitive.Root className="mx-auto flex w-full max-w-[calc(var(--thread-max-width)+2rem)] flex-col px-2 py-3">
-      <ComposerPrimitive.Root className="flex w-full flex-col rounded-lg border border-border/40 bg-muted/40 px-1 pt-1">
-        <ComposerAttachments />
-        <ComposerPrimitive.Input
-          className="max-h-40 min-h-9 w-full resize-none bg-transparent px-3 py-2 text-sm text-foreground outline-none"
-          autoFocus
-        />
-        <div className="mx-1 mb-1 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <ComposerAddAttachment />
-            <ModelSelector />
+      <div ref={wrapperRef}>
+        <ComposerPrimitive.Root className="flex w-full flex-col rounded-lg border border-border/40 bg-muted/40 px-1 pt-1">
+          <ComposerAttachments />
+          <ComposerPrimitive.Input
+            className="max-h-40 min-h-9 w-full resize-none bg-transparent px-3 py-2 text-sm text-foreground outline-none"
+            autoFocus
+          />
+          <div className="mx-1 mb-1 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <ComposerAddAttachment />
+              <ModelSelector />
+            </div>
+            <ComposerPrimitive.Send asChild>
+              <TooltipIconButton
+                tooltip="Update message"
+                side="bottom"
+                variant="default"
+                size="icon"
+                className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+                aria-label="Update message"
+              >
+                <ArrowUpIcon className="size-3.5" weight="bold" />
+              </TooltipIconButton>
+            </ComposerPrimitive.Send>
           </div>
-          <ComposerPrimitive.Send asChild>
-            <TooltipIconButton
-              tooltip="Update message"
-              side="bottom"
-              variant="default"
-              size="icon"
-              className="size-8 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
-              aria-label="Update message"
-            >
-              <ArrowUpIcon className="size-4" weight="bold" />
-            </TooltipIconButton>
-          </ComposerPrimitive.Send>
-        </div>
-      </ComposerPrimitive.Root>
+          <ComposerPrimitive.Cancel asChild>
+            <button
+              ref={cancelRef}
+              type="button"
+              tabIndex={-1}
+              aria-hidden
+              className="sr-only"
+            />
+          </ComposerPrimitive.Cancel>
+        </ComposerPrimitive.Root>
+      </div>
     </MessagePrimitive.Root>
   );
 }
@@ -423,7 +456,7 @@ function FollowUpSuggestions() {
           key={prompt}
           type="button"
           onClick={() => sendSuggestion(prompt)}
-          className="rounded-full border bg-background px-3 py-1 text-sm text-foreground transition-colors hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:outline-none"
+          className="cursor-pointer rounded-full border bg-background px-3 py-1 text-sm text-foreground transition-colors hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:outline-none"
         >
           {prompt}
         </button>
