@@ -302,26 +302,13 @@ class AgentWidget(QtWidgets.QWidget):
             )
             self._page.scripts().insert(bootstrap)
 
-        self._host_window = QtWidgets.QWidget()
-        self._host_window.setObjectName("ParashellAgentWebHost")
-        host_layout = QtWidgets.QVBoxLayout(self._host_window)
-        host_layout.setContentsMargins(0, 0, 0, 0)
-        host_layout.setSpacing(0)
-
-        self._view = QWebEngineView(self._host_window)
+        self._view = QWebEngineView(self)
         self._view.setPage(self._page)
-        host_layout.addWidget(self._view)
-
-        self._host_window.winId()
-        self._container = QtWidgets.QWidget.createWindowContainer(
-            self._host_window.windowHandle(), self
-        )
-        self._container.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
 
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self._container)
+        layout.addWidget(self._view)
 
     def load(self) -> None:
         if self._loaded:
@@ -335,9 +322,6 @@ class AgentWidget(QtWidgets.QWidget):
     def shutdown(self) -> None:
         if self._bridge is not None:
             self._bridge.shutdown()
-        if self._host_window is not None:
-            self._host_window.deleteLater()
-            self._host_window = None
 
     def closeEvent(self, event) -> None:
         self.shutdown()
