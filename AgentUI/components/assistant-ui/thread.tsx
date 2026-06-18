@@ -273,7 +273,7 @@ function UserMessage() {
         <button
           type="button"
           aria-label="Edit message"
-          className="w-full cursor-pointer rounded-2xl border border-border/40 bg-muted/40 px-4 py-1 text-left break-words whitespace-pre-wrap text-foreground transition-colors hover:border-ring/50 hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:outline-none"
+          className="w-full cursor-pointer rounded-lg border border-border/40 bg-muted/40 px-4 py-1 text-left break-words whitespace-pre-wrap text-foreground transition-colors hover:border-ring/50 hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:outline-none"
         >
           <MessagePrimitive.Parts />
         </button>
