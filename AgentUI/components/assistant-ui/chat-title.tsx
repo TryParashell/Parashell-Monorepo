@@ -232,9 +232,9 @@ export function ChatTitle({ className }: { className?: string }) {
             disabled={!hasSession}
             aria-label={hasSession ? "Chat options" : "New chat"}
             className={cn(
-              "group/title-icon relative flex size-7 shrink-0 items-center justify-center rounded-lg border border-border outline-none transition-colors duration-200",
+              "group/title-icon relative flex size-6 shrink-0 items-center justify-center rounded-lg outline-none transition-colors duration-200",
               hasSession
-                ? "cursor-pointer text-foreground hover:border-white hover:bg-white hover:text-black focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black"
+                ? "cursor-pointer text-foreground hover:bg-white hover:text-black focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-white data-[state=open]:text-black"
                 : "cursor-default text-muted-foreground",
             )}
           >
