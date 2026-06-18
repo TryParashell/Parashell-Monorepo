@@ -76,7 +76,9 @@ export const PixelImage = ({
         ${col * (100 / cols)}% ${(row + 1) * (100 / rows)}%
       )`;
 
-      const delay = Math.random() * maxAnimationDelay;
+      const seed = row * cols + col + 1;
+      const noise = Math.abs(Math.sin(seed * 12.9898) * 43758.5453);
+      const delay = (noise - Math.floor(noise)) * maxAnimationDelay;
       return {
         id: `${row}-${col}`,
         clipPath,
