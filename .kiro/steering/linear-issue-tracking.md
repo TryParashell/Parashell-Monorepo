@@ -20,15 +20,32 @@ If you are unsure whether a request qualifies, default to logging it. When a sin
 - Workflow states (in order): `Backlog` → `Todo` → `In Progress` → `Done`. There is no state literally named "Resolved"; "resolved" means the completed state `Done`. `Duplicate` and `Canceled` are the other terminal states.
 - Always confirm the live state names with `list_issue_statuses` if a tool call rejects a state value.
 
+### Classification (priority + labels)
+
+Every issue MUST be created with a deliberate priority and at least one label. Never leave an issue at `No priority` or unlabeled.
+
+- **Priority** (the `priority` arg on `save_issue`): `1` = Urgent, `2` = High, `3` = Medium, `4` = Low. Do not use `0` (None) — always choose a real priority. Guidance:
+  - `1` Urgent — broken builds/CI, crashes, data loss, security issues, or anything actively blocking the user right now.
+  - `2` High — important bugs or features the user is waiting on, with no clean workaround.
+  - `3` Medium — normal bugs, features, refactors, and improvements (the default for most work).
+  - `4` Low — minor polish, nice-to-haves, cosmetic or non-urgent cleanup.
+- **Labels** (the `labels` arg on `save_issue`): apply exactly one type label, adding more only when genuinely warranted. Current team labels:
+  - `Bug` — something is broken or behaving incorrectly (build failures, crashes, wrong output).
+  - `Feature` — new capability or net-new functionality.
+  - `Improvement` — refactor, performance, docs/steering, tooling, or polish of existing behavior.
+- Confirm the live label set with `list_issue_labels` (team `Parashell`) before creating. If none of the existing labels fit, create an appropriate one with `create_issue_label` rather than leaving the issue unlabeled, and never invent a label name without creating it.
+
 ## The Loop
 
-1. **Log first.** Before touching code or running commands, create the issue with `save_issue` (team `Odin Glynn-Martin`, state `Todo`). Title it as a concise problem statement. The description MUST contain a structured problem analysis, in the spirit of a Kiro spec / SWOT / problem breakdown:
+1. **Log first.** Before touching code or running commands, create the issue with `save_issue` (team `Parashell`, state `Todo`). Set a deliberate `priority` and at least one `label` on creation per the Classification rules above — an issue at `No priority` or with no label is not properly logged. Title it as a concise problem statement. The description MUST contain a structured problem analysis, in the spirit of a Kiro spec / SWOT / problem breakdown:
 
    - **Problem** — what the user asked for, in their terms, plus the observable symptom or goal.
    - **Context** — affected files, components, domains, and any relevant current behavior you have confirmed.
    - **Analysis** — root-cause hypotheses or a short SWOT (strengths/weaknesses/opportunities/threats, or risks and constraints) for the approaches considered.
    - **Plan** — the concrete steps you intend to take, in order.
    - **Acceptance criteria** — the checklist that, when all true, means the problem is solved (build passes, tests pass, formatter/React Doctor clean, behavior verified, etc.).
+
+   The issue is not properly logged until it has a real priority and at least one label set, in addition to the structured description above.
 
 2. **Start.** Move the issue to `In Progress` with `save_issue` the moment you begin executing the plan.
 
@@ -44,4 +61,4 @@ In your chat reply, reference the issue by its identifier (e.g. `OGM-123`) when 
 
 ## Honesty
 
-Treat Linear state as ground truth, not aspiration. Do not mark an issue `Done` if anything in the acceptance criteria is unmet or unverified. Do not claim a comment or status change happened unless the tool call returned success. If a Linear tool call fails, report the failure and keep the work item open rather than pretending it is tracked.
+Treat Linear state as ground truth, not aspiration. Do not mark an issue `Done` if anything in the acceptance criteria is unmet or unverified. Do not claim a comment or status change happened unless the tool call returned success. If a Linear tool call fails, report the failure and keep the work item open rather than pretending it is tracked. An issue created without a deliberate priority and at least one label is not properly tracked — set them, do not rely on defaults.
