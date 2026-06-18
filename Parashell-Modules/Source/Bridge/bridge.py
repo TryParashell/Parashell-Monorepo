@@ -923,6 +923,18 @@ class ParashellConnection:
     def list_documents(self) -> list[str]:
         return self.server.list_documents()
 
+    def list_techdraw_pages(self, doc_name: str | None = None) -> dict[str, Any]:
+        return self.server.list_techdraw_pages(doc_name)
+
+    def render_techdraw_page(
+        self,
+        page_name: str | None = None,
+        doc_name: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> dict[str, Any]:
+        return self.server.render_techdraw_page(page_name, doc_name, width, height)
+
     def create_objects(
         self, doc_name: str, items: list[dict[str, Any]], recompute: bool
     ) -> dict[str, Any]:
@@ -1500,7 +1512,9 @@ def get_view(
             "available. Try a different view or verify that geometry exists."
         )
     return text_response(
-        "Cannot get screenshot in the current view type (such as TechDraw or Spreadsheet)"
+        "Cannot get screenshot in the current view type (such as TechDraw or "
+        "Spreadsheet). For TechDraw drawing pages, use get_techdraw_page to render "
+        "the page to an image, or list_techdraw_pages to discover available pages."
     )
 
 
@@ -4356,6 +4370,78 @@ def rollback_transaction(
 def list_documents(ctx: Context) -> list[TextContent]:
     """Get the list of currently open documents in Parashell."""
     return json_response(get_parashell_connection().list_documents())
+
+
+@mcp.tool()
+def list_techdraw_pages(ctx: Context, doc_name: str | None = None) -> list[TextContent]:
+    """List the TechDraw drawing pages in a Parashell document.
+
+    Returns each TechDraw::DrawPage with its label, template size (Width/Height in
+    mm and orientation), page scale, and the child views placed on it (name, type,
+    scale, projection direction, and source object). Use this to discover which
+    page or view to render with get_techdraw_page.
+
+    Args:
+        doc_name: Name of the document to inspect. Defaults to the active document.
+    """
+    result = get_parashell_connection().list_techdraw_pages(doc_name)
+    if not result.get("success"):
+        return text_response(result.get("error", "Could not list TechDraw pages."))
+    pages = result.get("pages") or []
+    if not pages:
+        return text_response(
+            f"Document '{result.get('document')}' has no TechDraw pages. "
+            "Create one with execute_code (App.activeDocument().addObject"
+            "('TechDraw::DrawPage', 'Page') plus a template and views)."
+        )
+    return json_response(result)
+
+
+@mcp.tool()
+def get_techdraw_page(
+    ctx: Context,
+    page_name: str | None = None,
+    doc_name: str | None = None,
+    width: int | None = None,
+    height: int | None = None,
+) -> list[ImageContent | TextContent]:
+    """Render a TechDraw drawing page to a PNG image.
+
+    TechDraw pages cannot be captured with the 3D viewport screenshot tools
+    (get_view / get_ortho) because the drawing view has no offscreen 3D renderer.
+    This tool exports the page to SVG via TechDraw and rasterizes it to a PNG so
+    the drawing — its projected views, dimensions, annotations, and title block —
+    can be seen directly. The page does not need to be the foreground tab.
+
+    Args:
+        page_name: Name or label of the TechDraw page to render. Defaults to the
+                   first page in the document. Use list_techdraw_pages to discover names.
+        doc_name: Name of the document. Defaults to the active document.
+        width: Output width in pixels. If only one of width/height is given, the
+               other is derived from the page aspect ratio. If both are omitted,
+               the page is rendered at a legible resolution preserving its aspect ratio.
+        height: Output height in pixels. See width.
+    """
+    result = get_parashell_connection().render_techdraw_page(
+        page_name, doc_name, width, height
+    )
+    if result.get("success"):
+        image_b64 = result.get("image")
+        if image_b64 and _is_valid_png_b64(image_b64):
+            size_kb = len(image_b64) * 3 / 4 / 1024
+            target = page_name or "first page"
+            size_part = f"{width}x{height}" if width and height else "auto-scaled"
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Rendered TechDraw page ({target}, {size_part}). PNG ~{size_kb:.1f} KB.",
+                ),
+                make_image_content(image_b64),
+            ]
+        return text_response(
+            "TechDraw page rendered but the image was empty or invalid."
+        )
+    return text_response(result.get("error", "Failed to render the TechDraw page."))
 
 
 @mcp.tool()

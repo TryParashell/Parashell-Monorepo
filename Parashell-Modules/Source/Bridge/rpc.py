@@ -100,6 +100,28 @@ def _resolve_qtwidgets():
     raise RuntimeError("Cannot import QtWidgets from PySide6, PySide2, or PySide")
 
 
+def _resolve_qtsvg():
+    try:
+        from PySide6 import QtSvg as _qs
+
+        return _qs
+    except Exception:
+        pass
+    try:
+        from PySide2 import QtSvg as _qs
+
+        return _qs
+    except Exception:
+        pass
+    try:
+        from PySide import QtSvg as _qs
+
+        return _qs
+    except Exception:
+        pass
+    raise RuntimeError("Cannot import QtSvg from PySide6, PySide2, or PySide")
+
+
 _approval_state = {"auto_approve_session": False}
 
 
@@ -2195,6 +2217,239 @@ def _read_valid_screenshot(tmp_path: str) -> str | None:
     if not data.rstrip().endswith(b"IEND\xaeB`\x82"):
         return None
     return base64.b64encode(data).decode("utf-8")
+
+
+_TECHDRAW_PAGE_TYPE = "TechDraw::DrawPage"
+
+
+def _find_techdraw_page(doc, page_name: str | None):
+    pages = [o for o in doc.Objects if getattr(o, "TypeId", "") == _TECHDRAW_PAGE_TYPE]
+    if not pages:
+        return None
+    if page_name:
+        for page in pages:
+            if page.Name == page_name or page.Label == page_name:
+                return page
+        return None
+    return pages[0]
+
+
+def _quantity_to_float(value):
+    if value is None:
+        return None
+    inner = getattr(value, "Value", value)
+    try:
+        return float(inner)
+    except (TypeError, ValueError):
+        return None
+
+
+def _serialize_techdraw_view(view) -> dict[str, Any]:
+    info: dict[str, Any] = {
+        "Name": getattr(view, "Name", None),
+        "Label": getattr(view, "Label", None),
+        "TypeId": getattr(view, "TypeId", None),
+    }
+    scale = _quantity_to_float(getattr(view, "Scale", None))
+    if scale is not None:
+        info["Scale"] = scale
+    direction = getattr(view, "Direction", None)
+    if direction is not None:
+        try:
+            info["Direction"] = {
+                "x": float(direction.x),
+                "y": float(direction.y),
+                "z": float(direction.z),
+            }
+        except Exception:
+            pass
+    source = getattr(view, "Source", None)
+    if source is None:
+        source = getattr(view, "SourceView", None)
+    if source is not None:
+        try:
+            if isinstance(source, (list, tuple)):
+                info["Source"] = [getattr(s, "Name", str(s)) for s in source if s]
+            else:
+                info["Source"] = getattr(source, "Name", str(source))
+        except Exception:
+            pass
+    return info
+
+
+def _serialize_techdraw_page(page) -> dict[str, Any]:
+    info: dict[str, Any] = {
+        "Name": page.Name,
+        "Label": page.Label,
+        "TypeId": page.TypeId,
+    }
+    scale = _quantity_to_float(getattr(page, "Scale", None))
+    if scale is not None:
+        info["Scale"] = scale
+    template = getattr(page, "Template", None)
+    if template is not None:
+        tinfo: dict[str, Any] = {
+            "Name": getattr(template, "Name", None),
+            "Label": getattr(template, "Label", None),
+        }
+        width = _quantity_to_float(getattr(template, "Width", None))
+        height = _quantity_to_float(getattr(template, "Height", None))
+        if width is not None:
+            tinfo["Width"] = width
+        if height is not None:
+            tinfo["Height"] = height
+        if width and height:
+            tinfo["Orientation"] = "Landscape" if width >= height else "Portrait"
+        template_file = getattr(template, "Template", None)
+        if template_file:
+            tinfo["TemplateFile"] = str(template_file)
+        info["Template"] = tinfo
+    views = []
+    for view in getattr(page, "Views", []) or []:
+        try:
+            views.append(_serialize_techdraw_view(view))
+        except Exception as e:
+            views.append({"error": f"<view serialize error: {e}>"})
+    info["Views"] = views
+    info["ViewCount"] = len(views)
+    return info
+
+
+def _list_techdraw_pages_gui(doc_name: str | None) -> dict[str, Any]:
+    doc = FreeCAD.getDocument(doc_name) if doc_name else FreeCAD.ActiveDocument
+    if doc is None:
+        return {
+            "success": False,
+            "error": "No document is open or the named document was not found.",
+        }
+    pages = [
+        _serialize_techdraw_page(o)
+        for o in doc.Objects
+        if getattr(o, "TypeId", "") == _TECHDRAW_PAGE_TYPE
+    ]
+    return {"success": True, "document": doc.Name, "pages": pages}
+
+
+def _ensure_techdraw_page_open(page) -> None:
+    view_object = getattr(page, "ViewObject", None)
+    if view_object is None:
+        return
+    try:
+        view_object.doubleClicked()
+    except Exception:
+        pass
+    try:
+        FreeCADGui.updateGui()
+    except Exception:
+        pass
+
+
+def _export_techdraw_svg(page, svg_path: str):
+    try:
+        import TechDrawGui
+    except Exception as e:
+        return f"TechDrawGui module is unavailable: {e}"
+
+    last_error: str | None = None
+    for attempt in range(2):
+        if attempt == 1:
+            _ensure_techdraw_page_open(page)
+        try:
+            TechDrawGui.exportPageAsSvg(page, svg_path)
+        except Exception as e:
+            last_error = f"exportPageAsSvg failed: {e}"
+            continue
+        if os.path.exists(svg_path) and os.path.getsize(svg_path) > 0:
+            return True
+        last_error = "TechDraw produced an empty SVG export."
+    return last_error or "TechDraw produced an empty SVG export."
+
+
+def _qimage_format_argb32(QtGui):
+    fmt_scope = getattr(QtGui.QImage, "Format", None)
+    if fmt_scope is not None and hasattr(fmt_scope, "Format_ARGB32"):
+        return fmt_scope.Format_ARGB32
+    return QtGui.QImage.Format_ARGB32
+
+
+def _set_paint_quality(painter, QtGui) -> None:
+    hint_scope = getattr(QtGui.QPainter, "RenderHint", None)
+    for name in ("Antialiasing", "TextAntialiasing", "SmoothPixmapTransform"):
+        hint = None
+        if hint_scope is not None:
+            hint = getattr(hint_scope, name, None)
+        if hint is None:
+            hint = getattr(QtGui.QPainter, name, None)
+        if hint is not None:
+            try:
+                painter.setRenderHint(hint, True)
+            except Exception:
+                pass
+
+
+def _compute_techdraw_target_size(
+    base_w: float, base_h: float, width: int | None, height: int | None
+) -> tuple[int, int]:
+    base_w = max(1.0, float(base_w))
+    base_h = max(1.0, float(base_h))
+    if width and height:
+        return max(1, int(width)), max(1, int(height))
+    if width and not height:
+        out_w = max(1, int(width))
+        return out_w, max(1, int(round(out_w * base_h / base_w)))
+    if height and not width:
+        out_h = max(1, int(height))
+        return max(1, int(round(out_h * base_w / base_h))), out_h
+    target_long = 1600.0
+    max_long = 4000.0
+    long_side = max(base_w, base_h)
+    scale = target_long / long_side
+    if scale < 1.0:
+        scale = 1.0
+    if long_side * scale > max_long:
+        scale = max_long / long_side
+    return max(1, int(round(base_w * scale))), max(1, int(round(base_h * scale)))
+
+
+def _rasterize_svg_to_png(
+    svg_path: str, png_path: str, width: int | None, height: int | None
+):
+    QtSvg = _resolve_qtsvg()
+    QtGui = _resolve_qtgui()
+
+    renderer = QtSvg.QSvgRenderer(svg_path)
+    if not renderer.isValid():
+        return "The exported SVG could not be parsed by the SVG renderer."
+
+    default_size = renderer.defaultSize()
+    base_w = default_size.width()
+    base_h = default_size.height()
+    if base_w <= 0 or base_h <= 0:
+        try:
+            view_box = renderer.viewBoxF()
+            base_w = int(round(view_box.width()))
+            base_h = int(round(view_box.height()))
+        except Exception:
+            base_w = 0
+            base_h = 0
+    if base_w <= 0 or base_h <= 0:
+        return "The exported page reported no usable dimensions."
+
+    out_w, out_h = _compute_techdraw_target_size(base_w, base_h, width, height)
+
+    image = QtGui.QImage(out_w, out_h, _qimage_format_argb32(QtGui))
+    image.fill(QtGui.QColor(255, 255, 255))
+
+    painter = QtGui.QPainter(image)
+    try:
+        _set_paint_quality(painter, QtGui)
+        renderer.render(painter)
+    finally:
+        painter.end()
+
+    if not image.save(png_path, "PNG"):
+        return "Failed to encode the rendered page as PNG."
+    return True
 
 
 _VALID_DISPLAY_MODES = (
@@ -6682,6 +6937,79 @@ class FreeCADRPC:
             else:
                 view.saveImage(save_path)
             return True
+        except Exception as e:
+            return str(e)
+
+    def list_techdraw_pages(self, doc_name: str | None = None) -> dict[str, Any]:
+        rpc_request_queue.put(lambda: _list_techdraw_pages_gui(doc_name))
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict):
+            return res
+        return {"success": False, "error": str(res)}
+
+    def render_techdraw_page(
+        self,
+        page_name: str | None = None,
+        doc_name: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> dict[str, Any]:
+        fd, svg_path = tempfile.mkstemp(suffix=".svg")
+        os.close(fd)
+        fd, png_path = tempfile.mkstemp(suffix=".png")
+        os.close(fd)
+
+        def render_task():
+            return self._render_techdraw_page_gui(
+                page_name, doc_name, svg_path, png_path, width, height
+            )
+
+        rpc_request_queue.put(render_task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        try:
+            if res is True:
+                encoded = _read_valid_screenshot(png_path)
+                if encoded is None:
+                    return {
+                        "success": False,
+                        "error": "The rendered page produced an empty or invalid PNG.",
+                    }
+                return {"success": True, "image": encoded}
+            return {"success": False, "error": str(res)}
+        finally:
+            for path in (svg_path, png_path):
+                if os.path.exists(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+
+    def _render_techdraw_page_gui(
+        self,
+        page_name: str | None,
+        doc_name: str | None,
+        svg_path: str,
+        png_path: str,
+        width: int | None,
+        height: int | None,
+    ):
+        try:
+            doc = FreeCAD.getDocument(doc_name) if doc_name else FreeCAD.ActiveDocument
+            if doc is None:
+                return "No document is open or the named document was not found."
+            page = _find_techdraw_page(doc, page_name)
+            if page is None:
+                if page_name:
+                    return f"TechDraw page '{page_name}' was not found in the document."
+                return "The document contains no TechDraw pages."
+            try:
+                doc.recompute()
+            except Exception:
+                pass
+            export_result = _export_techdraw_svg(page, svg_path)
+            if export_result is not True:
+                return export_result
+            return _rasterize_svg_to_png(svg_path, png_path, width, height)
         except Exception as e:
             return str(e)
 
