@@ -309,7 +309,13 @@ function EditComposer() {
   return (
     <MessagePrimitive.Root className="mx-auto flex w-full max-w-[calc(var(--thread-max-width)+2rem)] flex-col px-2 py-3">
       <div ref={wrapperRef}>
-        <ComposerPrimitive.Root className="flex w-full flex-col rounded-lg border border-border/40 bg-muted/40 px-1 pt-1">
+        <ComposerPrimitive.Root className="relative flex w-full flex-col rounded-lg border border-border/40 bg-muted/40 px-1 pt-1">
+          <ShineBorder
+            borderWidth={2}
+            duration={8}
+            shineColor={["#BF364C", "#6647B4"]}
+            className="z-10 rounded-[inherit]"
+          />
           <ComposerAttachments />
           <ComposerPrimitive.Input
             className="max-h-40 min-h-9 w-full resize-none bg-transparent px-3 py-2 text-sm text-foreground outline-none"

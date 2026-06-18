@@ -132,15 +132,20 @@ const defaultComponents = memoizeMarkdownComponents({
       {...props}
     />
   ),
-  p: ({ className, ...props }) => (
-    <p
-      className={cn(
-        "aui-md-p my-2.5 leading-normal first:mt-0 last:mb-0",
-        className,
-      )}
-      {...props}
-    />
-  ),
+  p: ({ className, node, ...props }) => {
+    const hasImageChild =
+      node?.children?.some(
+        (child) => child.type === "element" && child.tagName === "img",
+      ) ?? false;
+    const paragraphClassName = cn(
+      "aui-md-p my-2.5 leading-normal first:mt-0 last:mb-0",
+      className,
+    );
+    if (hasImageChild) {
+      return <div className={paragraphClassName} {...props} />;
+    }
+    return <p className={paragraphClassName} {...props} />;
+  },
   a: ({ className, ...props }) => (
     <a
       className={cn(
