@@ -16,7 +16,7 @@ If you are unsure whether a request qualifies, default to logging it. When a sin
 
 ## Workspace Settings
 
-- Team: `Odin Glynn-Martin`.
+- Team: `Parashell`.
 - Workflow states (in order): `Backlog` → `Todo` → `In Progress` → `Done`. There is no state literally named "Resolved"; "resolved" means the completed state `Done`. `Duplicate` and `Canceled` are the other terminal states.
 - Always confirm the live state names with `list_issue_statuses` if a tool call rejects a state value.
 
