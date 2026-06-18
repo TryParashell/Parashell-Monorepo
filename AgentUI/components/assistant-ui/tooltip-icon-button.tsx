@@ -1,19 +1,19 @@
-"use client"
+"use client";
 
-import * as React from "react"
+import * as React from "react";
 
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/ui/button";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip"
-import { cn } from "@/lib/utils"
+} from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
 export type TooltipIconButtonProps = React.ComponentProps<typeof Button> & {
-  tooltip: string
-  side?: "top" | "bottom" | "left" | "right"
-}
+  tooltip: string;
+  side?: "top" | "bottom" | "left" | "right";
+};
 
 export const TooltipIconButton = React.forwardRef<
   HTMLButtonElement,
@@ -23,6 +23,7 @@ export const TooltipIconButton = React.forwardRef<
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
+          type="button"
           variant="ghost"
           size="icon"
           {...rest}
@@ -35,7 +36,7 @@ export const TooltipIconButton = React.forwardRef<
       </TooltipTrigger>
       <TooltipContent side={side}>{tooltip}</TooltipContent>
     </Tooltip>
-  )
-})
+  );
+});
 
-TooltipIconButton.displayName = "TooltipIconButton"
+TooltipIconButton.displayName = "TooltipIconButton";
