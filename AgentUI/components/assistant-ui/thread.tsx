@@ -50,7 +50,7 @@ import {
   parseFollowUpSuggestions,
 } from "@/lib/follow-up-tool";
 import { useChatSessionStore } from "@/lib/chat-session-store";
-import { KeyReturnIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, KeyReturnIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
 
@@ -285,20 +285,29 @@ function UserMessage() {
 
 function EditComposer() {
   return (
-    <MessagePrimitive.Root className="mx-auto flex w-full max-w-[var(--thread-max-width)] flex-col px-2 py-3">
-      <ComposerPrimitive.Root className="flex w-full flex-col rounded-2xl border border-input bg-muted/40">
+    <MessagePrimitive.Root className="mx-auto flex w-full max-w-[calc(var(--thread-max-width)+2rem)] flex-col px-2 py-3">
+      <ComposerPrimitive.Root className="flex w-full flex-col rounded-lg border border-border/40 bg-muted/40 px-1 pt-1">
+        <ComposerAttachments />
         <ComposerPrimitive.Input
-          className="max-h-64 min-h-14 w-full resize-none bg-transparent p-4 text-sm text-foreground outline-none"
+          className="max-h-40 min-h-9 w-full resize-none bg-transparent px-3 py-2 text-sm text-foreground outline-none"
           autoFocus
         />
-        <div className="mx-3 mb-3 flex items-center gap-2 self-end">
-          <ComposerPrimitive.Cancel asChild>
-            <Button variant="ghost" size="sm">
-              Cancel
-            </Button>
-          </ComposerPrimitive.Cancel>
+        <div className="mx-1 mb-1 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <ComposerAddAttachment />
+            <ModelSelector />
+          </div>
           <ComposerPrimitive.Send asChild>
-            <Button size="sm">Update</Button>
+            <TooltipIconButton
+              tooltip="Update message"
+              side="bottom"
+              variant="default"
+              size="icon"
+              className="size-8 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+              aria-label="Update message"
+            >
+              <ArrowUpIcon className="size-4" weight="bold" />
+            </TooltipIconButton>
           </ComposerPrimitive.Send>
         </div>
       </ComposerPrimitive.Root>
