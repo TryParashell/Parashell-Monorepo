@@ -265,7 +265,7 @@ function ThreadScrollToBottom() {
 function UserMessage() {
   return (
     <MessagePrimitive.Root
-      className="fade-in slide-in-from-bottom-1 animate-in mx-auto flex w-full max-w-[var(--thread-max-width)] flex-col gap-2 px-2 py-3 duration-150"
+      className="fade-in slide-in-from-bottom-1 animate-in mx-auto flex w-full max-w-[calc(var(--thread-max-width)+2rem)] flex-col gap-2 px-2 py-3 duration-150"
       data-role="user"
     >
       <UserMessageAttachments />
@@ -273,7 +273,7 @@ function UserMessage() {
         <button
           type="button"
           aria-label="Edit message"
-          className="w-full cursor-pointer rounded-2xl border border-input bg-muted/40 px-4 py-3 text-left break-words whitespace-pre-wrap text-foreground transition-colors hover:border-ring/60 hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:outline-none"
+          className="w-full cursor-pointer rounded-2xl border border-border/40 bg-muted/40 px-4 py-1 text-left break-words whitespace-pre-wrap text-foreground transition-colors hover:border-ring/50 hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:outline-none"
         >
           <MessagePrimitive.Parts />
         </button>
