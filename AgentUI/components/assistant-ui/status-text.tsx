@@ -21,7 +21,10 @@ export function StatusText({
 }: StatusTextProps) {
   if (shimmer) {
     return (
-      <span className={cn("shimmer text-xs", className)} style={SHIMMER_STYLE}>
+      <span
+        className={`shimmer text-xs${className ? ` ${className}` : ""}`}
+        style={SHIMMER_STYLE}
+      >
         {children}
       </span>
     );

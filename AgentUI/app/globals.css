@@ -2,6 +2,9 @@
 @import "tw-animate-css";
 @import "tw-shimmer";
 
+@source inline("shimmer");
+@source inline("shimmer-container");
+
 @font-face {
   font-family: CursorGothic;
   src: url("/fonts/CursorGothic-Regular.woff2") format("woff2");
