@@ -10,6 +10,7 @@ import ipaddress
 import math
 import os
 import queue
+import re
 import secrets
 import tempfile
 import threading
@@ -3850,6 +3851,145 @@ def _point_for_distance(
         return None, text
 
 
+_SPREADSHEET_TYPE_ID = "Spreadsheet::Sheet"
+_CELL_RE = re.compile(r"^([A-Za-z]+)([1-9][0-9]*)$")
+_RANGE_RE = re.compile(r"^([A-Za-z]+[1-9][0-9]*):([A-Za-z]+[1-9][0-9]*)$")
+_STYLE_OPTIONS = ("replace", "add", "remove")
+_STRUCTURE_OPERATIONS = (
+    "insert_rows",
+    "remove_rows",
+    "insert_columns",
+    "remove_columns",
+)
+
+
+def _column_to_index(column: str) -> int:
+    value = 0
+    for char in column.upper():
+        value = value * 26 + (ord(char) - ord("A") + 1)
+    return value - 1
+
+
+def _index_to_column(index: int) -> str:
+    result = ""
+    current = index + 1
+    while current > 0:
+        current, remainder = divmod(current - 1, 26)
+        result = chr(ord("A") + remainder) + result
+    return result
+
+
+def _split_cell(address: str) -> tuple[str, int]:
+    match = _CELL_RE.match(str(address).strip())
+    if not match:
+        raise ValueError(
+            f"Invalid cell address '{address}'. Expected a form like 'B3'."
+        )
+    return match.group(1).upper(), int(match.group(2))
+
+
+def _normalize_cell(address: str) -> str:
+    column, row = _split_cell(address)
+    return f"{column}{row}"
+
+
+def _expand_cell_range(span: str) -> list[str]:
+    text = str(span).strip()
+    range_match = _RANGE_RE.match(text)
+    if not range_match:
+        return [_normalize_cell(text)]
+    start_col, start_row = _split_cell(range_match.group(1))
+    end_col, end_row = _split_cell(range_match.group(2))
+    col_start = _column_to_index(start_col)
+    col_end = _column_to_index(end_col)
+    if col_start > col_end:
+        col_start, col_end = col_end, col_start
+    if start_row > end_row:
+        start_row, end_row = end_row, start_row
+    cells: list[str] = []
+    for row in range(start_row, end_row + 1):
+        for col in range(col_start, col_end + 1):
+            cells.append(f"{_index_to_column(col)}{row}")
+    return cells
+
+
+def _color_to_list(color) -> list[float] | None:
+    if color is None:
+        return None
+    try:
+        if hasattr(color, "r"):
+            values = [color.r, color.g, color.b, color.a]
+        else:
+            values = list(color)
+    except TypeError:
+        return None
+    if not values:
+        return None
+    return [round(float(v), 6) for v in values]
+
+
+def _list_to_color(value) -> tuple:
+    if not isinstance(value, (list, tuple)) or len(value) not in (3, 4):
+        raise ValueError("Color must be a list of 3 or 4 floats in the range 0..1.")
+    channels = [float(v) for v in value]
+    if any(c < 0.0 or c > 1.0 for c in channels):
+        raise ValueError("Color channels must be between 0.0 and 1.0.")
+    if len(channels) == 3:
+        channels.append(1.0)
+    return tuple(channels)
+
+
+def _safe_sheet_call(func, *args):
+    try:
+        return func(*args)
+    except Exception:
+        return None
+
+
+def _resolve_spreadsheet(doc, sheet_name):
+    sheet = doc.getObject(sheet_name)
+    if sheet is None:
+        return None, f"Object '{sheet_name}' not found in document '{doc.Name}'."
+    if str(getattr(sheet, "TypeId", "")) != _SPREADSHEET_TYPE_ID:
+        return None, (
+            f"Object '{sheet_name}' is not a {_SPREADSHEET_TYPE_ID} "
+            f"(TypeId={getattr(sheet, 'TypeId', 'unknown')})."
+        )
+    return sheet, None
+
+
+def _serialize_spreadsheet_cell(sheet, address: str) -> dict[str, Any]:
+    entry: dict[str, Any] = {"address": address}
+    content = _safe_sheet_call(sheet.getContents, address)
+    entry["content"] = content if content is not None else ""
+    value = _safe_sheet_call(sheet.get, address)
+    if value is None or isinstance(value, (bool, int, float, str)):
+        entry["value"] = value
+    else:
+        entry["value"] = str(value)
+    alias = _safe_sheet_call(sheet.getAlias, address)
+    if alias:
+        entry["alias"] = alias
+    display_unit = _safe_sheet_call(sheet.getDisplayUnit, address)
+    if display_unit:
+        entry["display_unit"] = str(display_unit)
+    style = _safe_sheet_call(sheet.getStyle, address)
+    if style:
+        entry["style"] = sorted(str(s) for s in style)
+    alignment = _safe_sheet_call(sheet.getAlignment, address)
+    if alignment:
+        entry["alignment"] = (
+            alignment if isinstance(alignment, str) else [str(a) for a in alignment]
+        )
+    foreground = _color_to_list(_safe_sheet_call(sheet.getForeground, address))
+    if foreground is not None:
+        entry["foreground"] = foreground
+    background = _color_to_list(_safe_sheet_call(sheet.getBackground, address))
+    if background is not None:
+        entry["background"] = background
+    return entry
+
+
 class FreeCADRPC:
     TIMEOUT = 30
 
@@ -4029,6 +4169,215 @@ class FreeCADRPC:
             obj = doc.getObject(obj_name)
             return serialize_object(obj) if obj else None
         return None
+
+    def create_spreadsheet(self, doc_name, name="Spreadsheet", label=None):
+        rpc_request_queue.put(
+            lambda: self._create_spreadsheet_gui(doc_name, name, label)
+        )
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict) and res.get("__ok__"):
+            return {
+                "success": True,
+                "sheet_name": res["name"],
+                "label": res["label"],
+            }
+        return {"success": False, "error": str(res)}
+
+    def list_spreadsheets(self, doc_name):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            return {"success": False, "error": f"Document '{doc_name}' not found."}
+        sheets = []
+        for obj in doc.Objects:
+            if str(getattr(obj, "TypeId", "")) == _SPREADSHEET_TYPE_ID:
+                used = _safe_sheet_call(obj.getUsedCells) or ()
+                sheets.append(
+                    {
+                        "name": obj.Name,
+                        "label": obj.Label,
+                        "used_cell_count": len(used),
+                    }
+                )
+        return {"success": True, "spreadsheets": sheets}
+
+    def get_spreadsheet(self, doc_name, sheet_name, cell_range=None):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            return {"success": False, "error": f"Document '{doc_name}' not found."}
+        sheet, error = _resolve_spreadsheet(doc, sheet_name)
+        if error:
+            return {"success": False, "error": error}
+        try:
+            if cell_range:
+                spans = cell_range if isinstance(cell_range, list) else [cell_range]
+                addresses: list[str] = []
+                for span in spans:
+                    addresses.extend(_expand_cell_range(span))
+            else:
+                used = _safe_sheet_call(sheet.getUsedCells) or ()
+                addresses = sorted(
+                    (_normalize_cell(a) for a in used),
+                    key=lambda a: (
+                        _split_cell(a)[1],
+                        _column_to_index(_split_cell(a)[0]),
+                    ),
+                )
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
+        cells = [_serialize_spreadsheet_cell(sheet, addr) for addr in addresses]
+        return {
+            "success": True,
+            "sheet_name": sheet.Name,
+            "label": sheet.Label,
+            "cell_count": len(cells),
+            "cells": cells,
+        }
+
+    def set_spreadsheet_cells(self, doc_name, sheet_name, cells, recompute=True):
+        rpc_request_queue.put(
+            lambda: self._set_spreadsheet_cells_gui(
+                doc_name, sheet_name, cells, recompute
+            )
+        )
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict) and res.get("__ok__"):
+            return {"success": True, "updated": res["updated"]}
+        return {"success": False, "error": str(res)}
+
+    def clear_spreadsheet_cells(self, doc_name, sheet_name, ranges, recompute=True):
+        rpc_request_queue.put(
+            lambda: self._clear_spreadsheet_cells_gui(
+                doc_name, sheet_name, ranges, recompute
+            )
+        )
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict) and res.get("__ok__"):
+            return {"success": True, "cleared": res["cleared"]}
+        return {"success": False, "error": str(res)}
+
+    def set_spreadsheet_aliases(self, doc_name, sheet_name, aliases, recompute=True):
+        rpc_request_queue.put(
+            lambda: self._set_spreadsheet_aliases_gui(
+                doc_name, sheet_name, aliases, recompute
+            )
+        )
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict) and res.get("__ok__"):
+            return {"success": True, "aliases": res["aliases"]}
+        return {"success": False, "error": str(res)}
+
+    def style_spreadsheet_cells(
+        self,
+        doc_name,
+        sheet_name,
+        targets,
+        style=None,
+        foreground=None,
+        background=None,
+        alignment=None,
+        display_unit=None,
+        style_options="replace",
+        recompute=True,
+    ):
+        rpc_request_queue.put(
+            lambda: self._style_spreadsheet_cells_gui(
+                doc_name,
+                sheet_name,
+                targets,
+                style,
+                foreground,
+                background,
+                alignment,
+                display_unit,
+                style_options,
+                recompute,
+            )
+        )
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict) and res.get("__ok__"):
+            return {"success": True, "styled": res["styled"]}
+        return {"success": False, "error": str(res)}
+
+    def set_spreadsheet_dimensions(
+        self,
+        doc_name,
+        sheet_name,
+        column_widths=None,
+        row_heights=None,
+        recompute=True,
+    ):
+        rpc_request_queue.put(
+            lambda: self._set_spreadsheet_dimensions_gui(
+                doc_name, sheet_name, column_widths, row_heights, recompute
+            )
+        )
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict) and res.get("__ok__"):
+            return {
+                "success": True,
+                "columns": res["columns"],
+                "rows": res["rows"],
+            }
+        return {"success": False, "error": str(res)}
+
+    def merge_spreadsheet_cells(
+        self, doc_name, sheet_name, ranges, action="merge", recompute=True
+    ):
+        rpc_request_queue.put(
+            lambda: self._merge_spreadsheet_cells_gui(
+                doc_name, sheet_name, ranges, action, recompute
+            )
+        )
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict) and res.get("__ok__"):
+            return {
+                "success": True,
+                "action": res["action"],
+                "ranges": res["ranges"],
+            }
+        return {"success": False, "error": str(res)}
+
+    def modify_spreadsheet_structure(
+        self, doc_name, sheet_name, operation, index, count=1, recompute=True
+    ):
+        rpc_request_queue.put(
+            lambda: self._modify_spreadsheet_structure_gui(
+                doc_name, sheet_name, operation, index, count, recompute
+            )
+        )
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict) and res.get("__ok__"):
+            return {
+                "success": True,
+                "operation": operation,
+                "index": res["index"],
+                "count": res["count"],
+            }
+        return {"success": False, "error": str(res)}
+
+    def import_spreadsheet_csv(
+        self, doc_name, sheet_name, file_path, delimiter="\t", recompute=True
+    ):
+        rpc_request_queue.put(
+            lambda: self._import_spreadsheet_csv_gui(
+                doc_name, sheet_name, file_path, delimiter, recompute
+            )
+        )
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict) and res.get("__ok__"):
+            return {"success": True, "sheet_name": res["name"], "file": res["file"]}
+        return {"success": False, "error": str(res)}
+
+    def export_spreadsheet_csv(self, doc_name, sheet_name, file_path, delimiter="\t"):
+        rpc_request_queue.put(
+            lambda: self._export_spreadsheet_csv_gui(
+                doc_name, sheet_name, file_path, delimiter
+            )
+        )
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict) and res.get("__ok__"):
+            return {"success": True, "file": res["file"]}
+        return {"success": False, "error": str(res)}
 
     def insert_part_from_library(self, relative_path):
         rpc_request_queue.put(lambda: self._insert_part_from_library_gui(relative_path))
@@ -6821,6 +7170,287 @@ class FreeCADRPC:
         try:
             _insert_part_from_library(relative_path)
             return True
+        except Exception as e:
+            return str(e)
+
+    def _create_spreadsheet_gui(self, doc_name, name, label):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            return f"Document '{doc_name}' not found."
+        try:
+            sheet = doc.addObject(_SPREADSHEET_TYPE_ID, name or "Spreadsheet")
+            if label:
+                sheet.Label = str(label)
+            doc.recompute()
+            FreeCAD.Console.PrintMessage(
+                f"Spreadsheet '{sheet.Name}' created in '{doc_name}'.\n"
+            )
+            return {"__ok__": True, "name": sheet.Name, "label": sheet.Label}
+        except Exception as e:
+            return str(e)
+
+    def _set_spreadsheet_cells_gui(self, doc_name, sheet_name, cells, recompute):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            return f"Document '{doc_name}' not found."
+        sheet, error = _resolve_spreadsheet(doc, sheet_name)
+        if error:
+            return error
+        if not isinstance(cells, dict) or not cells:
+            return "cells must be a non-empty mapping of cell address to content."
+        try:
+            updated = []
+            for address, content in cells.items():
+                target = _normalize_cell(address)
+                sheet.set(target, "" if content is None else str(content))
+                updated.append(target)
+            if recompute:
+                doc.recompute()
+            return {"__ok__": True, "updated": updated}
+        except Exception as e:
+            return str(e)
+
+    def _clear_spreadsheet_cells_gui(self, doc_name, sheet_name, ranges, recompute):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            return f"Document '{doc_name}' not found."
+        sheet, error = _resolve_spreadsheet(doc, sheet_name)
+        if error:
+            return error
+        targets = ranges if isinstance(ranges, list) else [ranges]
+        if not targets:
+            return "Provide at least one cell or range to clear."
+        try:
+            cleared = []
+            for span in targets:
+                for address in _expand_cell_range(span):
+                    sheet.clear(address)
+                    cleared.append(address)
+            if recompute:
+                doc.recompute()
+            return {"__ok__": True, "cleared": cleared}
+        except Exception as e:
+            return str(e)
+
+    def _set_spreadsheet_aliases_gui(self, doc_name, sheet_name, aliases, recompute):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            return f"Document '{doc_name}' not found."
+        sheet, error = _resolve_spreadsheet(doc, sheet_name)
+        if error:
+            return error
+        if not isinstance(aliases, dict) or not aliases:
+            return "aliases must be a non-empty mapping of cell address to alias."
+        try:
+            applied = {}
+            for address, alias in aliases.items():
+                target = _normalize_cell(address)
+                resolved = "" if alias is None else str(alias)
+                sheet.setAlias(target, resolved)
+                applied[target] = resolved
+            if recompute:
+                doc.recompute()
+            return {"__ok__": True, "aliases": applied}
+        except Exception as e:
+            return str(e)
+
+    def _style_spreadsheet_cells_gui(
+        self,
+        doc_name,
+        sheet_name,
+        targets,
+        style,
+        foreground,
+        background,
+        alignment,
+        display_unit,
+        style_options,
+        recompute,
+    ):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            return f"Document '{doc_name}' not found."
+        sheet, error = _resolve_spreadsheet(doc, sheet_name)
+        if error:
+            return error
+        spans = targets if isinstance(targets, list) else [targets]
+        if not spans:
+            return "Provide at least one cell or range to style."
+        if (
+            style is None
+            and foreground is None
+            and background is None
+            and alignment is None
+            and display_unit is None
+        ):
+            return (
+                "Provide at least one of style, foreground, background, "
+                "alignment, or display_unit."
+            )
+        options = style_options if style_options in _STYLE_OPTIONS else "replace"
+        try:
+            addresses: list[str] = []
+            for span in spans:
+                addresses.extend(_expand_cell_range(span))
+            fg = _list_to_color(foreground) if foreground is not None else None
+            bg = _list_to_color(background) if background is not None else None
+            style_list = None
+            if style is not None:
+                raw_style = style if isinstance(style, list) else [style]
+                style_list = [str(s) for s in raw_style]
+            align_list = None
+            if alignment is not None:
+                raw_align = alignment if isinstance(alignment, list) else [alignment]
+                align_list = [str(a) for a in raw_align]
+            for address in addresses:
+                if style_list is not None:
+                    sheet.setStyle(address, style_list, options)
+                if fg is not None:
+                    sheet.setForeground(address, fg)
+                if bg is not None:
+                    sheet.setBackground(address, bg)
+                if align_list is not None:
+                    sheet.setAlignment(address, align_list, options)
+                if display_unit is not None:
+                    sheet.setDisplayUnit(address, str(display_unit))
+            if recompute:
+                doc.recompute()
+            return {"__ok__": True, "styled": addresses}
+        except Exception as e:
+            return str(e)
+
+    def _set_spreadsheet_dimensions_gui(
+        self, doc_name, sheet_name, column_widths, row_heights, recompute
+    ):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            return f"Document '{doc_name}' not found."
+        sheet, error = _resolve_spreadsheet(doc, sheet_name)
+        if error:
+            return error
+        if not column_widths and not row_heights:
+            return "Provide column_widths and/or row_heights to apply."
+        try:
+            columns = {}
+            for column, width in (column_widths or {}).items():
+                key = str(column).upper()
+                sheet.setColumnWidth(key, int(width))
+                columns[key] = int(width)
+            rows = {}
+            for row, height in (row_heights or {}).items():
+                key = str(row)
+                sheet.setRowHeight(key, int(height))
+                rows[key] = int(height)
+            if recompute:
+                doc.recompute()
+            return {"__ok__": True, "columns": columns, "rows": rows}
+        except Exception as e:
+            return str(e)
+
+    def _merge_spreadsheet_cells_gui(
+        self, doc_name, sheet_name, ranges, action, recompute
+    ):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            return f"Document '{doc_name}' not found."
+        sheet, error = _resolve_spreadsheet(doc, sheet_name)
+        if error:
+            return error
+        if action not in ("merge", "split"):
+            return "action must be either 'merge' or 'split'."
+        spans = ranges if isinstance(ranges, list) else [ranges]
+        if not spans:
+            return "Provide at least one cell range."
+        try:
+            applied = []
+            for span in spans:
+                text = str(span).strip()
+                if action == "merge":
+                    sheet.mergeCells(text)
+                else:
+                    sheet.splitCell(_expand_cell_range(text)[0])
+                applied.append(text)
+            if recompute:
+                doc.recompute()
+            return {"__ok__": True, "action": action, "ranges": applied}
+        except Exception as e:
+            return str(e)
+
+    def _modify_spreadsheet_structure_gui(
+        self, doc_name, sheet_name, operation, index, count, recompute
+    ):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            return f"Document '{doc_name}' not found."
+        sheet, error = _resolve_spreadsheet(doc, sheet_name)
+        if error:
+            return error
+        if operation not in _STRUCTURE_OPERATIONS:
+            return f"operation must be one of {', '.join(_STRUCTURE_OPERATIONS)}."
+        try:
+            amount = int(count)
+            if amount < 1:
+                return "count must be a positive integer."
+            if operation in ("insert_columns", "remove_columns"):
+                key = str(index).upper()
+                if operation == "insert_columns":
+                    sheet.insertColumns(key, amount)
+                else:
+                    sheet.removeColumns(key, amount)
+            else:
+                key = str(index)
+                if operation == "insert_rows":
+                    sheet.insertRows(key, amount)
+                else:
+                    sheet.removeRows(key, amount)
+            if recompute:
+                doc.recompute()
+            return {"__ok__": True, "index": key, "count": amount}
+        except Exception as e:
+            return str(e)
+
+    def _import_spreadsheet_csv_gui(
+        self, doc_name, sheet_name, file_path, delimiter, recompute
+    ):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            return f"Document '{doc_name}' not found."
+        if not os.path.isfile(file_path):
+            return f"File '{file_path}' does not exist."
+        try:
+            sheet = doc.getObject(sheet_name)
+            if sheet is None:
+                sheet = doc.addObject(_SPREADSHEET_TYPE_ID, sheet_name or "Spreadsheet")
+            elif str(getattr(sheet, "TypeId", "")) != _SPREADSHEET_TYPE_ID:
+                return f"Object '{sheet_name}' is not a {_SPREADSHEET_TYPE_ID}."
+            sep = (delimiter or "\t")[:1]
+            sheet.importFile(file_path, sep)
+            if recompute:
+                doc.recompute()
+            FreeCAD.Console.PrintMessage(
+                f"Imported '{file_path}' into spreadsheet '{sheet.Name}'.\n"
+            )
+            return {"__ok__": True, "name": sheet.Name, "file": file_path}
+        except Exception as e:
+            return str(e)
+
+    def _export_spreadsheet_csv_gui(self, doc_name, sheet_name, file_path, delimiter):
+        doc = FreeCAD.getDocument(doc_name)
+        if not doc:
+            return f"Document '{doc_name}' not found."
+        sheet, error = _resolve_spreadsheet(doc, sheet_name)
+        if error:
+            return error
+        try:
+            directory = os.path.dirname(os.path.abspath(file_path))
+            if directory:
+                os.makedirs(directory, exist_ok=True)
+            sep = (delimiter or "\t")[:1]
+            sheet.exportFile(file_path, sep)
+            FreeCAD.Console.PrintMessage(
+                f"Exported spreadsheet '{sheet.Name}' to '{file_path}'.\n"
+            )
+            return {"__ok__": True, "file": file_path}
         except Exception as e:
             return str(e)
 

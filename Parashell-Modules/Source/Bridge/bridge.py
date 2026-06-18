@@ -776,6 +776,132 @@ class ParashellConnection:
     def get_object(self, doc_name: str, obj_name: str) -> dict[str, Any]:
         return self.server.get_object(doc_name, obj_name)
 
+    def create_spreadsheet(
+        self, doc_name: str, name: str, label: str | None = None
+    ) -> dict[str, Any]:
+        return self.server.create_spreadsheet(doc_name, name, label)
+
+    def list_spreadsheets(self, doc_name: str) -> dict[str, Any]:
+        return self.server.list_spreadsheets(doc_name)
+
+    def get_spreadsheet(
+        self, doc_name: str, sheet_name: str, cell_range: list[str] | str | None = None
+    ) -> dict[str, Any]:
+        return self.server.get_spreadsheet(doc_name, sheet_name, cell_range)
+
+    def set_spreadsheet_cells(
+        self,
+        doc_name: str,
+        sheet_name: str,
+        cells: dict[str, Any],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        return self.server.set_spreadsheet_cells(doc_name, sheet_name, cells, recompute)
+
+    def clear_spreadsheet_cells(
+        self,
+        doc_name: str,
+        sheet_name: str,
+        ranges: list[str],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        return self.server.clear_spreadsheet_cells(
+            doc_name, sheet_name, ranges, recompute
+        )
+
+    def set_spreadsheet_aliases(
+        self,
+        doc_name: str,
+        sheet_name: str,
+        aliases: dict[str, str],
+        recompute: bool = True,
+    ) -> dict[str, Any]:
+        return self.server.set_spreadsheet_aliases(
+            doc_name, sheet_name, aliases, recompute
+        )
+
+    def style_spreadsheet_cells(
+        self,
+        doc_name: str,
+        sheet_name: str,
+        targets: list[str],
+        style: list[str] | None,
+        foreground: list[float] | None,
+        background: list[float] | None,
+        alignment: list[str] | None,
+        display_unit: str | None,
+        style_options: str,
+        recompute: bool,
+    ) -> dict[str, Any]:
+        return self.server.style_spreadsheet_cells(
+            doc_name,
+            sheet_name,
+            targets,
+            style,
+            foreground,
+            background,
+            alignment,
+            display_unit,
+            style_options,
+            recompute,
+        )
+
+    def set_spreadsheet_dimensions(
+        self,
+        doc_name: str,
+        sheet_name: str,
+        column_widths: dict[str, int] | None,
+        row_heights: dict[str, int] | None,
+        recompute: bool,
+    ) -> dict[str, Any]:
+        return self.server.set_spreadsheet_dimensions(
+            doc_name, sheet_name, column_widths, row_heights, recompute
+        )
+
+    def merge_spreadsheet_cells(
+        self,
+        doc_name: str,
+        sheet_name: str,
+        ranges: list[str],
+        action: str,
+        recompute: bool,
+    ) -> dict[str, Any]:
+        return self.server.merge_spreadsheet_cells(
+            doc_name, sheet_name, ranges, action, recompute
+        )
+
+    def modify_spreadsheet_structure(
+        self,
+        doc_name: str,
+        sheet_name: str,
+        operation: str,
+        index: str,
+        count: int,
+        recompute: bool,
+    ) -> dict[str, Any]:
+        return self.server.modify_spreadsheet_structure(
+            doc_name, sheet_name, operation, index, count, recompute
+        )
+
+    def import_spreadsheet_csv(
+        self,
+        doc_name: str,
+        sheet_name: str,
+        file_path: str,
+        delimiter: str,
+        recompute: bool,
+    ) -> dict[str, Any]:
+        return self.server.import_spreadsheet_csv(
+            doc_name, sheet_name, file_path, delimiter, recompute
+        )
+
+    def export_spreadsheet_csv(
+        self, doc_name: str, sheet_name: str, file_path: str, delimiter: str
+    ) -> dict[str, Any]:
+        return self.server.export_spreadsheet_csv(
+            doc_name, sheet_name, file_path, delimiter
+        )
+
     def get_parts_list(self) -> list[str]:
         return self.server.get_parts_list()
 
@@ -4737,6 +4863,418 @@ def calc_constant(ctx: Context, name: str) -> list[TextContent]:
             return suggestions.
     """
     return json_response(calcinator.constant(name))
+
+
+@mcp.tool()
+def create_spreadsheet(
+    ctx: Context,
+    doc_name: str,
+    name: str = "Spreadsheet",
+    label: str | None = None,
+) -> list[TextContent]:
+    """Create a new Spreadsheet::Sheet object in a Parashell document.
+
+    Spreadsheets hold tabular data and parametric values. Cells can carry
+    literal text, numbers, or formulas (prefix with '='), and any cell can be
+    given an alias so model expressions reference it by a readable name.
+
+    Args:
+        doc_name: Document to create the spreadsheet in.
+        name: Internal object name. Parashell may adjust it to keep it unique.
+        label: Optional human-readable label shown in the tree.
+    """
+    try:
+        res = get_parashell_connection().create_spreadsheet(doc_name, name, label)
+        if res.get("success"):
+            return text_response(
+                f"Spreadsheet '{res['sheet_name']}' (label '{res['label']}') "
+                f"created in '{doc_name}'."
+            )
+        return text_response(f"Failed to create spreadsheet: {res.get('error')}")
+    except Exception as e:
+        logger.error(f"create_spreadsheet failed: {e}")
+        return text_response(f"create_spreadsheet failed: {e}")
+
+
+@mcp.tool()
+def list_spreadsheets(ctx: Context, doc_name: str) -> list[TextContent]:
+    """List every Spreadsheet::Sheet in a document with its used-cell count.
+
+    Args:
+        doc_name: Document to inspect.
+    """
+    try:
+        res = get_parashell_connection().list_spreadsheets(doc_name)
+        if not res.get("success"):
+            return text_response(f"list_spreadsheets failed: {res.get('error')}")
+        return json_response(res.get("spreadsheets", []))
+    except Exception as e:
+        logger.error(f"list_spreadsheets failed: {e}")
+        return text_response(f"list_spreadsheets failed: {e}")
+
+
+@mcp.tool()
+def read_spreadsheet(
+    ctx: Context,
+    doc_name: str,
+    sheet_name: str,
+    cell_range: list[str] | str | None = None,
+) -> list[TextContent]:
+    """Read cells from a spreadsheet, returning content, computed value, alias, and styling.
+
+    For each cell this returns the stored content (the literal or formula text),
+    the evaluated value, and any alias, display unit, style, alignment, and
+    foreground/background colors that are set.
+
+    Args:
+        doc_name: Document containing the spreadsheet.
+        sheet_name: Spreadsheet object name.
+        cell_range: A single cell ("B3"), a range ("A1:C10"), or a list of cells
+            and ranges. If omitted, every used cell in the sheet is returned.
+    """
+    try:
+        res = get_parashell_connection().get_spreadsheet(
+            doc_name, sheet_name, cell_range
+        )
+        if not res.get("success"):
+            return text_response(f"read_spreadsheet failed: {res.get('error')}")
+        return json_response(
+            {
+                "sheet_name": res.get("sheet_name"),
+                "label": res.get("label"),
+                "cell_count": res.get("cell_count"),
+                "cells": res.get("cells", []),
+            }
+        )
+    except Exception as e:
+        logger.error(f"read_spreadsheet failed: {e}")
+        return text_response(f"read_spreadsheet failed: {e}")
+
+
+@mcp.tool()
+def set_spreadsheet_cells(
+    ctx: Context,
+    doc_name: str,
+    sheet_name: str,
+    cells: dict[str, Any],
+    recompute: bool = True,
+) -> list[TextContent]:
+    """Write content to one or more spreadsheet cells (create or update).
+
+    Each value is stored as cell content: plain text stays text, a numeric
+    string becomes a number, and a string starting with '=' becomes a formula
+    (e.g. "=A1*B1" or "=Box.Length"). Setting a value to an empty string clears
+    that cell's content.
+
+    Args:
+        doc_name: Document containing the spreadsheet.
+        sheet_name: Spreadsheet object name.
+        cells: Mapping of cell address to content, e.g.
+            {"A1": "Width", "B1": "100", "B2": "=B1*2"}.
+        recompute: Recompute the document after writing. Default True.
+    """
+    try:
+        res = get_parashell_connection().set_spreadsheet_cells(
+            doc_name, sheet_name, cells, recompute
+        )
+        if not res.get("success"):
+            return text_response(f"set_spreadsheet_cells failed: {res.get('error')}")
+        updated = res.get("updated", [])
+        return text_response(
+            f"Updated {len(updated)} cell(s) in '{sheet_name}': {', '.join(updated)}"
+        )
+    except Exception as e:
+        logger.error(f"set_spreadsheet_cells failed: {e}")
+        return text_response(f"set_spreadsheet_cells failed: {e}")
+
+
+@mcp.tool()
+def clear_spreadsheet_cells(
+    ctx: Context,
+    doc_name: str,
+    sheet_name: str,
+    ranges: list[str] | str,
+    recompute: bool = True,
+) -> list[TextContent]:
+    """Clear the content and style of cells (delete).
+
+    Args:
+        doc_name: Document containing the spreadsheet.
+        sheet_name: Spreadsheet object name.
+        ranges: A single cell ("B3"), a range ("A1:C10"), or a list of cells and
+            ranges to clear.
+        recompute: Recompute the document after clearing. Default True.
+    """
+    try:
+        res = get_parashell_connection().clear_spreadsheet_cells(
+            doc_name, sheet_name, ranges, recompute
+        )
+        if not res.get("success"):
+            return text_response(f"clear_spreadsheet_cells failed: {res.get('error')}")
+        cleared = res.get("cleared", [])
+        return text_response(f"Cleared {len(cleared)} cell(s) in '{sheet_name}'.")
+    except Exception as e:
+        logger.error(f"clear_spreadsheet_cells failed: {e}")
+        return text_response(f"clear_spreadsheet_cells failed: {e}")
+
+
+@mcp.tool()
+def set_spreadsheet_aliases(
+    ctx: Context,
+    doc_name: str,
+    sheet_name: str,
+    aliases: dict[str, str],
+    recompute: bool = True,
+) -> list[TextContent]:
+    """Assign or remove cell aliases so model expressions can reference them by name.
+
+    Once cell B1 has the alias "width", expressions elsewhere can use
+    "Spreadsheet.width" and object properties can bind to it. Pass an empty
+    string as the alias to remove an existing alias from a cell.
+
+    Args:
+        doc_name: Document containing the spreadsheet.
+        sheet_name: Spreadsheet object name.
+        aliases: Mapping of cell address to alias, e.g. {"B1": "width", "B2": "height"}.
+        recompute: Recompute the document afterward. Default True.
+    """
+    try:
+        res = get_parashell_connection().set_spreadsheet_aliases(
+            doc_name, sheet_name, aliases, recompute
+        )
+        if not res.get("success"):
+            return text_response(f"set_spreadsheet_aliases failed: {res.get('error')}")
+        return json_response({"aliases": res.get("aliases", {})})
+    except Exception as e:
+        logger.error(f"set_spreadsheet_aliases failed: {e}")
+        return text_response(f"set_spreadsheet_aliases failed: {e}")
+
+
+@mcp.tool()
+def style_spreadsheet_cells(
+    ctx: Context,
+    doc_name: str,
+    sheet_name: str,
+    targets: list[str] | str,
+    style: list[str] | None = None,
+    foreground: list[float] | None = None,
+    background: list[float] | None = None,
+    alignment: list[str] | None = None,
+    display_unit: str | None = None,
+    style_options: Literal["replace", "add", "remove"] = "replace",
+    recompute: bool = True,
+) -> list[TextContent]:
+    """Apply text styling, colors, alignment, and display units to cells.
+
+    Args:
+        doc_name: Document containing the spreadsheet.
+        sheet_name: Spreadsheet object name.
+        targets: A cell, a range ("A1:C1"), or a list of cells/ranges to style.
+        style: Font styles to apply, any of "bold", "italic", "underline".
+        foreground: Text color as [r, g, b] or [r, g, b, a] floats in 0..1.
+        background: Cell fill color as [r, g, b] or [r, g, b, a] floats in 0..1.
+        alignment: Alignment keywords, e.g. ["left"], ["center"], ["right"],
+            ["top"], ["vcenter"], ["bottom"].
+        display_unit: Display unit string applied to the cells, e.g. "mm".
+        style_options: How to apply style/alignment — "replace" (default),
+            "add", or "remove".
+        recompute: Recompute the document afterward. Default True.
+    """
+    try:
+        res = get_parashell_connection().style_spreadsheet_cells(
+            doc_name,
+            sheet_name,
+            targets,
+            style,
+            foreground,
+            background,
+            alignment,
+            display_unit,
+            style_options,
+            recompute,
+        )
+        if not res.get("success"):
+            return text_response(f"style_spreadsheet_cells failed: {res.get('error')}")
+        styled = res.get("styled", [])
+        return text_response(f"Styled {len(styled)} cell(s) in '{sheet_name}'.")
+    except Exception as e:
+        logger.error(f"style_spreadsheet_cells failed: {e}")
+        return text_response(f"style_spreadsheet_cells failed: {e}")
+
+
+@mcp.tool()
+def set_spreadsheet_dimensions(
+    ctx: Context,
+    doc_name: str,
+    sheet_name: str,
+    column_widths: dict[str, int] | None = None,
+    row_heights: dict[str, int] | None = None,
+    recompute: bool = True,
+) -> list[TextContent]:
+    """Set column widths and row heights in pixels.
+
+    Args:
+        doc_name: Document containing the spreadsheet.
+        sheet_name: Spreadsheet object name.
+        column_widths: Mapping of column letter to width in pixels, e.g. {"A": 120}.
+        row_heights: Mapping of row number to height in pixels, e.g. {"1": 30}.
+        recompute: Recompute the document afterward. Default True.
+    """
+    try:
+        res = get_parashell_connection().set_spreadsheet_dimensions(
+            doc_name, sheet_name, column_widths, row_heights, recompute
+        )
+        if not res.get("success"):
+            return text_response(
+                f"set_spreadsheet_dimensions failed: {res.get('error')}"
+            )
+        return json_response(
+            {"columns": res.get("columns", {}), "rows": res.get("rows", {})}
+        )
+    except Exception as e:
+        logger.error(f"set_spreadsheet_dimensions failed: {e}")
+        return text_response(f"set_spreadsheet_dimensions failed: {e}")
+
+
+@mcp.tool()
+def merge_spreadsheet_cells(
+    ctx: Context,
+    doc_name: str,
+    sheet_name: str,
+    ranges: list[str] | str,
+    action: Literal["merge", "split"] = "merge",
+    recompute: bool = True,
+) -> list[TextContent]:
+    """Merge a rectangular range into one logical cell, or split a merged cell.
+
+    Args:
+        doc_name: Document containing the spreadsheet.
+        sheet_name: Spreadsheet object name.
+        ranges: For "merge", one or more ranges like "A1:C1". For "split", the
+            top-left cell (or range) of each merged block to split.
+        action: "merge" to combine cells, "split" to undo a merge. Default "merge".
+        recompute: Recompute the document afterward. Default True.
+    """
+    try:
+        res = get_parashell_connection().merge_spreadsheet_cells(
+            doc_name, sheet_name, ranges, action, recompute
+        )
+        if not res.get("success"):
+            return text_response(f"merge_spreadsheet_cells failed: {res.get('error')}")
+        applied = res.get("ranges", [])
+        return text_response(
+            f"{action.capitalize()} applied to {len(applied)} range(s) in "
+            f"'{sheet_name}': {', '.join(applied)}"
+        )
+    except Exception as e:
+        logger.error(f"merge_spreadsheet_cells failed: {e}")
+        return text_response(f"merge_spreadsheet_cells failed: {e}")
+
+
+@mcp.tool()
+def modify_spreadsheet_structure(
+    ctx: Context,
+    doc_name: str,
+    sheet_name: str,
+    operation: Literal[
+        "insert_rows", "remove_rows", "insert_columns", "remove_columns"
+    ],
+    index: str,
+    count: int = 1,
+    recompute: bool = True,
+) -> list[TextContent]:
+    """Insert or remove rows and columns, shifting existing cells accordingly.
+
+    Args:
+        doc_name: Document containing the spreadsheet.
+        sheet_name: Spreadsheet object name.
+        operation: One of insert_rows, remove_rows, insert_columns, remove_columns.
+        index: For row operations, the row number as a string (e.g. "3"). For
+            column operations, the column letter (e.g. "B"). Inserts happen
+            before this index.
+        count: How many rows or columns to insert or remove. Default 1.
+        recompute: Recompute the document afterward. Default True.
+    """
+    try:
+        res = get_parashell_connection().modify_spreadsheet_structure(
+            doc_name, sheet_name, operation, index, count, recompute
+        )
+        if not res.get("success"):
+            return text_response(
+                f"modify_spreadsheet_structure failed: {res.get('error')}"
+            )
+        return text_response(
+            f"{operation} ({res.get('count')}) at '{res.get('index')}' "
+            f"applied to '{sheet_name}'."
+        )
+    except Exception as e:
+        logger.error(f"modify_spreadsheet_structure failed: {e}")
+        return text_response(f"modify_spreadsheet_structure failed: {e}")
+
+
+@mcp.tool()
+def import_spreadsheet_csv(
+    ctx: Context,
+    doc_name: str,
+    sheet_name: str,
+    file_path: str,
+    delimiter: str = "\t",
+    recompute: bool = True,
+) -> list[TextContent]:
+    """Import a delimited text file into a spreadsheet.
+
+    If the named spreadsheet does not exist it is created. Existing cell data is
+    overwritten by the imported file.
+
+    Args:
+        doc_name: Document to import into.
+        sheet_name: Spreadsheet object name. Created if absent.
+        file_path: Absolute path to the file to import.
+        delimiter: Single-character field delimiter. Default is a tab.
+        recompute: Recompute the document afterward. Default True.
+    """
+    try:
+        res = get_parashell_connection().import_spreadsheet_csv(
+            doc_name, sheet_name, file_path, delimiter, recompute
+        )
+        if not res.get("success"):
+            return text_response(f"import_spreadsheet_csv failed: {res.get('error')}")
+        return text_response(
+            f"Imported '{res.get('file')}' into spreadsheet '{res.get('sheet_name')}'."
+        )
+    except Exception as e:
+        logger.error(f"import_spreadsheet_csv failed: {e}")
+        return text_response(f"import_spreadsheet_csv failed: {e}")
+
+
+@mcp.tool()
+def export_spreadsheet_csv(
+    ctx: Context,
+    doc_name: str,
+    sheet_name: str,
+    file_path: str,
+    delimiter: str = "\t",
+) -> list[TextContent]:
+    """Export a spreadsheet's cells to a delimited text file.
+
+    Args:
+        doc_name: Document containing the spreadsheet.
+        sheet_name: Spreadsheet object name.
+        file_path: Absolute path of the file to write. Parent directories are created.
+        delimiter: Single-character field delimiter. Default is a tab.
+    """
+    try:
+        res = get_parashell_connection().export_spreadsheet_csv(
+            doc_name, sheet_name, file_path, delimiter
+        )
+        if not res.get("success"):
+            return text_response(f"export_spreadsheet_csv failed: {res.get('error')}")
+        return text_response(
+            f"Exported spreadsheet '{sheet_name}' to '{res.get('file')}'."
+        )
+    except Exception as e:
+        logger.error(f"export_spreadsheet_csv failed: {e}")
+        return text_response(f"export_spreadsheet_csv failed: {e}")
 
 
 def asset_creation_strategy() -> str:
