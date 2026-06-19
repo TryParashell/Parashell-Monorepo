@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import io
 import ipaddress
+import json
 import math
 import os
 import queue
@@ -15,7 +16,9 @@ import secrets
 import tempfile
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 from xmlrpc.server import SimpleXMLRPCRequestHandler, SimpleXMLRPCServer
 
@@ -3990,6 +3993,154 @@ def _serialize_spreadsheet_cell(sheet, address: str) -> dict[str, Any]:
     return entry
 
 
+_transactions: dict[str, dict[str, Any]] = {}
+_active_txn_by_doc: dict[str, str] = {}
+_txn_lock = threading.Lock()
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _uuid7() -> str:
+    unix_ms = time.time_ns() // 1_000_000
+    rand = os.urandom(10)
+    b = bytearray(16)
+    b[0] = (unix_ms >> 40) & 0xFF
+    b[1] = (unix_ms >> 32) & 0xFF
+    b[2] = (unix_ms >> 24) & 0xFF
+    b[3] = (unix_ms >> 16) & 0xFF
+    b[4] = (unix_ms >> 8) & 0xFF
+    b[5] = unix_ms & 0xFF
+    b[6] = 0x70 | (rand[0] & 0x0F)
+    b[7] = rand[1]
+    b[8] = 0x80 | (rand[2] & 0x3F)
+    b[9] = rand[3]
+    b[10:16] = rand[4:10]
+    return str(uuid.UUID(bytes=bytes(b)))
+
+
+def _object_fingerprint(obj) -> str:
+    parts = []
+    for prop in sorted(getattr(obj, "PropertiesList", []) or []):
+        try:
+            parts.append(f"{prop}={getattr(obj, prop)!r}")
+        except Exception:
+            parts.append(f"{prop}=<unreadable>")
+    raw = "|".join(parts).encode("utf-8", "replace")
+    return hashlib.sha1(raw).hexdigest()
+
+
+def _snapshot_doc(doc) -> dict[str, dict[str, str]]:
+    snap: dict[str, dict[str, str]] = {}
+    for o in doc.Objects:
+        snap[o.Name] = {
+            "label": str(getattr(o, "Label", o.Name)),
+            "type": str(getattr(o, "TypeId", "")),
+            "fingerprint": _object_fingerprint(o),
+        }
+    return snap
+
+
+def _diff_snapshots(
+    before: dict[str, dict[str, str]], after: dict[str, dict[str, str]]
+) -> dict[str, list[dict[str, str]]]:
+    add: list[dict[str, str]] = []
+    change: list[dict[str, str]] = []
+    destroy: list[dict[str, str]] = []
+    for name, info in after.items():
+        prior = before.get(name)
+        if prior is None:
+            add.append({"name": name, "label": info["label"], "type": info["type"]})
+        elif prior["fingerprint"] != info["fingerprint"]:
+            change.append({"name": name, "label": info["label"], "type": info["type"]})
+    for name, info in before.items():
+        if name not in after:
+            destroy.append({"name": name, "label": info["label"], "type": info["type"]})
+    return {"add": add, "change": change, "destroy": destroy}
+
+
+def _txn_public(record: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in record.items() if not k.startswith("_")}
+
+
+def _txn_summary_counts(diff: dict[str, list[dict[str, str]]]) -> str:
+    return (
+        f"{len(diff['add'])} to add, "
+        f"{len(diff['change'])} to change, "
+        f"{len(diff['destroy'])} to destroy"
+    )
+
+
+def _resolve_open_txn(
+    transaction_id: str, doc_name: str | None = None
+) -> dict[str, Any]:
+    record = _transactions.get(transaction_id)
+    if record is None:
+        raise ValueError(f"Transaction '{transaction_id}' not found.")
+    if record["status"] != "open":
+        raise ValueError(
+            f"Transaction '{transaction_id}' is '{record['status']}', not open; "
+            "edits can only be staged on an open transaction."
+        )
+    if doc_name is not None and record["document"] != doc_name:
+        raise ValueError(
+            f"Transaction '{transaction_id}' belongs to document "
+            f"'{record['document']}', not '{doc_name}'."
+        )
+    return record
+
+
+def _record_txn_operation(
+    transaction_id: str, doc_name: str, action: str, details: dict[str, Any]
+) -> None:
+    with _txn_lock:
+        record = _resolve_open_txn(transaction_id, doc_name)
+        record["operations"].append(
+            {
+                "seq": len(record["operations"]) + 1,
+                "action": action,
+                "details": details,
+                "at": _now_iso(),
+            }
+        )
+
+
+def _txn_result(res: Any) -> dict[str, Any]:
+    if isinstance(res, dict) and "__ok__" in res:
+        return {"success": True, **res["__ok__"]}
+    if isinstance(res, dict) and "__error__" in res:
+        return {"success": False, "error": res["__error__"]}
+    return {"success": False, "error": str(res)}
+
+
+def _default_autosave_dir() -> str:
+    return os.path.expanduser("~")
+
+
+def _autosave_document(doc, fallback_dir: str | None = None) -> dict[str, Any]:
+    entry = {"name": doc.Name, "saved": False, "path": None, "reason": None}
+    current_path = getattr(doc, "FileName", "") or ""
+    if current_path:
+        try:
+            doc.save()
+            entry["saved"] = True
+            entry["path"] = current_path
+        except Exception as e:
+            entry["reason"] = f"save failed: {e}"
+        return entry
+    target_dir = fallback_dir or _default_autosave_dir()
+    try:
+        os.makedirs(target_dir, exist_ok=True)
+        target_path = os.path.join(target_dir, f"{doc.Name}.FCStd")
+        doc.saveAs(target_path)
+        entry["saved"] = True
+        entry["path"] = target_path
+    except Exception as e:
+        entry["reason"] = f"saveAs failed: {e}"
+    return entry
+
+
 class FreeCADRPC:
     TIMEOUT = 30
 
@@ -4012,7 +4163,12 @@ class FreeCADRPC:
             return {"success": True, "document_name": name}
         return {"success": False, "error": res}
 
-    def create_object(self, doc_name, obj_data: dict[str, Any]):
+    def create_object(self, doc_name, obj_data: dict[str, Any], transaction_id: str):
+        try:
+            with _txn_lock:
+                _resolve_open_txn(transaction_id, doc_name)
+        except ValueError as e:
+            return {"success": False, "error": str(e)}
         obj = _Object(
             name=obj_data.get("Name", "New_Object"),
             type=obj_data["Type"],
@@ -4022,23 +4178,52 @@ class FreeCADRPC:
         rpc_request_queue.put(lambda: self._create_object_gui(doc_name, obj))
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
         if res is True:
+            _record_txn_operation(
+                transaction_id,
+                doc_name,
+                "create_object",
+                {"object": obj.name, "type": obj.type},
+            )
             return {"success": True, "object_name": obj.name}
         return {"success": False, "error": res}
 
     def edit_object(
-        self, doc_name: str, obj_name: str, properties: dict[str, Any]
+        self,
+        doc_name: str,
+        obj_name: str,
+        properties: dict[str, Any],
+        transaction_id: str,
     ) -> dict[str, Any]:
+        try:
+            with _txn_lock:
+                _resolve_open_txn(transaction_id, doc_name)
+        except ValueError as e:
+            return {"success": False, "error": str(e)}
         obj = _Object(name=obj_name, properties=properties.get("Properties", {}))
         rpc_request_queue.put(lambda: self._edit_object_gui(doc_name, obj))
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
         if res is True:
+            _record_txn_operation(
+                transaction_id,
+                doc_name,
+                "edit_object",
+                {"object": obj.name, "properties": sorted(obj.properties.keys())},
+            )
             return {"success": True, "object_name": obj.name}
         return {"success": False, "error": res}
 
-    def delete_object(self, doc_name: str, obj_name: str):
+    def delete_object(self, doc_name: str, obj_name: str, transaction_id: str):
+        try:
+            with _txn_lock:
+                _resolve_open_txn(transaction_id, doc_name)
+        except ValueError as e:
+            return {"success": False, "error": str(e)}
         rpc_request_queue.put(lambda: self._delete_object_gui(doc_name, obj_name))
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
         if res is True:
+            _record_txn_operation(
+                transaction_id, doc_name, "delete_object", {"object": obj_name}
+            )
             return {"success": True, "object_name": obj_name}
         return {"success": False, "error": res}
 
@@ -4070,7 +4255,15 @@ class FreeCADRPC:
             return {"approved": decision == "approve", "auto": False}
         return {"approved": False, "auto": False, "error": str(res)}
 
-    def execute_code(self, code: str) -> dict[str, Any]:
+    def execute_code(
+        self, code: str, transaction_id: str | None = None
+    ) -> dict[str, Any]:
+        if transaction_id is not None:
+            try:
+                with _txn_lock:
+                    _resolve_open_txn(transaction_id)
+            except ValueError as e:
+                return {"success": False, "error": str(e)}
         output_buffer = io.StringIO()
 
         def task():
@@ -4088,6 +4281,15 @@ class FreeCADRPC:
         rpc_request_queue.put(task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
         if res is True:
+            if transaction_id is not None:
+                record = _transactions.get(transaction_id)
+                doc_name = record["document"] if record else None
+                _record_txn_operation(
+                    transaction_id,
+                    doc_name,
+                    "execute_code",
+                    {"bytes": len(code.encode("utf-8"))},
+                )
             return {
                 "success": True,
                 "message": "Python code execution scheduled. \nOutput: "
@@ -4108,39 +4310,7 @@ class FreeCADRPC:
                 else:
                     docs = list(FreeCAD.listDocuments().values())
 
-                results = []
-                for d in docs:
-                    entry = {
-                        "name": d.Name,
-                        "saved": False,
-                        "path": None,
-                        "reason": None,
-                    }
-                    current_path = getattr(d, "FileName", "") or ""
-                    if not current_path:
-                        if fallback_dir:
-                            try:
-                                os.makedirs(fallback_dir, exist_ok=True)
-                                target_path = os.path.join(
-                                    fallback_dir, f"{d.Name}.FCStd"
-                                )
-                                d.saveAs(target_path)
-                                entry["saved"] = True
-                                entry["path"] = target_path
-                            except Exception as e:
-                                entry["reason"] = f"saveAs failed: {e}"
-                        else:
-                            entry["reason"] = (
-                                "Document has no file path; provide fallback_dir to save."
-                            )
-                    else:
-                        try:
-                            d.save()
-                            entry["saved"] = True
-                            entry["path"] = current_path
-                        except Exception as e:
-                            entry["reason"] = f"save failed: {e}"
-                    results.append(entry)
+                results = [_autosave_document(d, fallback_dir) for d in docs]
                 FreeCAD.Console.PrintMessage(
                     f"Autosave processed {len(results)} document(s).\n"
                 )
@@ -4379,10 +4549,23 @@ class FreeCADRPC:
             return {"success": True, "file": res["file"]}
         return {"success": False, "error": str(res)}
 
-    def insert_part_from_library(self, relative_path):
+    def insert_part_from_library(self, relative_path, transaction_id: str):
+        try:
+            with _txn_lock:
+                _resolve_open_txn(transaction_id)
+        except ValueError as e:
+            return {"success": False, "error": str(e)}
         rpc_request_queue.put(lambda: self._insert_part_from_library_gui(relative_path))
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
         if res is True:
+            record = _transactions.get(transaction_id)
+            doc_name = record["document"] if record else None
+            _record_txn_operation(
+                transaction_id,
+                doc_name,
+                "insert_part_from_library",
+                {"part": relative_path},
+            )
             return {"success": True, "message": "Part inserted from library."}
         return {"success": False, "error": res}
 
@@ -6601,62 +6784,221 @@ class FreeCADRPC:
             return {"success": True, **res}
         return {"success": False, "error": str(res)}
 
-    def begin_transaction(
-        self,
-        doc_name: str,
-        label: str | None = None,
+    def transaction_create(
+        self, doc_name: str, label: str | None = None, reason: str | None = None
     ) -> dict[str, Any]:
         def task():
             try:
                 doc = FreeCAD.getDocument(doc_name)
                 if not doc:
-                    return f"Document '{doc_name}' not found"
-                txn_label = label or "BridgeTransaction"
-                doc.openTransaction(txn_label)
-                return {"document": doc.Name, "label": txn_label}
+                    return {"__error__": f"Document '{doc_name}' not found."}
+                with _txn_lock:
+                    active_id = _active_txn_by_doc.get(doc_name)
+                    if (
+                        active_id
+                        and _transactions.get(active_id, {}).get("status") == "open"
+                    ):
+                        return {
+                            "__error__": (
+                                f"Document '{doc_name}' already has an open "
+                                f"transaction '{active_id}'. Apply or cancel it "
+                                "before creating another."
+                            )
+                        }
+                    txn_id = _uuid7()
+                    try:
+                        doc.UndoMode = 1
+                    except Exception:
+                        pass
+                    doc.openTransaction(txn_id)
+                    record = {
+                        "id": txn_id,
+                        "document": doc.Name,
+                        "label": label or "Transaction",
+                        "reason": reason or "",
+                        "status": "open",
+                        "created_at": _now_iso(),
+                        "applied_at": None,
+                        "cancelled_at": None,
+                        "operations": [],
+                        "plan": None,
+                        "_before": _snapshot_doc(doc),
+                    }
+                    _transactions[txn_id] = record
+                    _active_txn_by_doc[doc_name] = txn_id
+                    return {"__ok__": {"transaction": _txn_public(record)}}
             except Exception as e:
-                return f"begin_transaction error: {e}"
+                return {"__error__": f"transaction_create error: {e}"}
 
         rpc_request_queue.put(task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
-        if isinstance(res, dict):
-            return {"success": True, **res}
-        return {"success": False, "error": str(res)}
+        return _txn_result(res)
 
-    def commit_transaction(self, doc_name: str) -> dict[str, Any]:
+    def transaction_plan(self, transaction_id: str) -> dict[str, Any]:
         def task():
             try:
-                doc = FreeCAD.getDocument(doc_name)
+                record = _transactions.get(transaction_id)
+                if record is None:
+                    return {"__error__": f"Transaction '{transaction_id}' not found."}
+                doc = FreeCAD.getDocument(record["document"])
                 if not doc:
-                    return f"Document '{doc_name}' not found"
+                    return {"__error__": f"Document '{record['document']}' not found."}
+                if record["status"] == "open":
+                    diff = _diff_snapshots(record["_before"], _snapshot_doc(doc))
+                    record["plan"] = diff
+                else:
+                    diff = record.get("plan") or {
+                        "add": [],
+                        "change": [],
+                        "destroy": [],
+                    }
+                return {
+                    "__ok__": {
+                        "transaction": _txn_public(record),
+                        "plan": diff,
+                        "summary": _txn_summary_counts(diff),
+                    }
+                }
+            except Exception as e:
+                return {"__error__": f"transaction_plan error: {e}"}
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        return _txn_result(res)
+
+    def transaction_apply(self, transaction_id: str) -> dict[str, Any]:
+        def task():
+            try:
+                record = _transactions.get(transaction_id)
+                if record is None:
+                    return {"__error__": f"Transaction '{transaction_id}' not found."}
+                if record["status"] != "open":
+                    return {
+                        "__error__": (
+                            f"Transaction '{transaction_id}' is "
+                            f"'{record['status']}'; only open transactions can be "
+                            "applied."
+                        )
+                    }
+                doc = FreeCAD.getDocument(record["document"])
+                if not doc:
+                    return {"__error__": f"Document '{record['document']}' not found."}
+                diff = _diff_snapshots(record["_before"], _snapshot_doc(doc))
                 doc.commitTransaction()
-                return {"document": doc.Name, "committed": True}
+                doc.recompute()
+                autosave_entry = _autosave_document(doc)
+                with _txn_lock:
+                    record["status"] = "applied"
+                    record["applied_at"] = _now_iso()
+                    record["plan"] = diff
+                    if _active_txn_by_doc.get(record["document"]) == transaction_id:
+                        _active_txn_by_doc.pop(record["document"], None)
+                return {
+                    "__ok__": {
+                        "transaction": _txn_public(record),
+                        "applied": diff,
+                        "summary": _txn_summary_counts(diff),
+                        "autosave": autosave_entry,
+                    }
+                }
             except Exception as e:
-                return f"commit_transaction error: {e}"
+                return {"__error__": f"transaction_apply error: {e}"}
 
         rpc_request_queue.put(task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
-        if isinstance(res, dict):
-            return {"success": True, **res}
-        return {"success": False, "error": str(res)}
+        return _txn_result(res)
 
-    def rollback_transaction(self, doc_name: str) -> dict[str, Any]:
+    def transaction_cancel(self, transaction_id: str) -> dict[str, Any]:
         def task():
             try:
-                doc = FreeCAD.getDocument(doc_name)
+                record = _transactions.get(transaction_id)
+                if record is None:
+                    return {"__error__": f"Transaction '{transaction_id}' not found."}
+                if record["status"] == "cancelled":
+                    return {
+                        "__error__": (
+                            f"Transaction '{transaction_id}' is already cancelled."
+                        )
+                    }
+                doc = FreeCAD.getDocument(record["document"])
                 if not doc:
-                    return f"Document '{doc_name}' not found"
-                doc.abortTransaction()
-                doc.recompute()
-                return {"document": doc.Name, "rolled_back": True}
+                    return {"__error__": f"Document '{record['document']}' not found."}
+                if record["status"] == "open":
+                    doc.abortTransaction()
+                    doc.recompute()
+                elif record["status"] == "applied":
+                    plan = record.get("plan") or {}
+                    has_changes = any(plan.get(k) for k in ("add", "change", "destroy"))
+                    if has_changes:
+                        undo_names = list(getattr(doc, "UndoNames", []) or [])
+                        if not undo_names or undo_names[0] != transaction_id:
+                            return {
+                                "__error__": (
+                                    f"Transaction '{transaction_id}' cannot be "
+                                    "rolled back because newer changes sit on top "
+                                    "of it in the undo stack. Cancel the newer "
+                                    "transactions first."
+                                )
+                            }
+                        doc.undo()
+                        doc.recompute()
+                with _txn_lock:
+                    record["status"] = "cancelled"
+                    record["cancelled_at"] = _now_iso()
+                    if _active_txn_by_doc.get(record["document"]) == transaction_id:
+                        _active_txn_by_doc.pop(record["document"], None)
+                return {"__ok__": {"transaction": _txn_public(record)}}
             except Exception as e:
-                return f"rollback_transaction error: {e}"
+                return {"__error__": f"transaction_cancel error: {e}"}
 
         rpc_request_queue.put(task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
-        if isinstance(res, dict):
-            return {"success": True, **res}
-        return {"success": False, "error": str(res)}
+        return _txn_result(res)
+
+    def transaction_delete(self, transaction_id: str) -> dict[str, Any]:
+        with _txn_lock:
+            record = _transactions.get(transaction_id)
+            if record is None:
+                return {
+                    "success": False,
+                    "error": f"Transaction '{transaction_id}' not found.",
+                }
+            if record["status"] != "cancelled":
+                return {
+                    "success": False,
+                    "error": (
+                        f"Transaction '{transaction_id}' is '{record['status']}'; "
+                        "only cancelled transactions can be deleted. Cancel it first."
+                    ),
+                }
+            _transactions.pop(transaction_id, None)
+            if _active_txn_by_doc.get(record["document"]) == transaction_id:
+                _active_txn_by_doc.pop(record["document"], None)
+            return {
+                "success": True,
+                "deleted": transaction_id,
+                "document": record["document"],
+            }
+
+    def transaction_list(self, doc_name: str | None = None) -> dict[str, Any]:
+        with _txn_lock:
+            records = [
+                _txn_public(r)
+                for r in _transactions.values()
+                if doc_name is None or r["document"] == doc_name
+            ]
+        records.sort(key=lambda r: r["created_at"])
+        return {"success": True, "transactions": records}
+
+    def transaction_get(self, transaction_id: str) -> dict[str, Any]:
+        with _txn_lock:
+            record = _transactions.get(transaction_id)
+            if record is None:
+                return {
+                    "success": False,
+                    "error": f"Transaction '{transaction_id}' not found.",
+                }
+            return {"success": True, "transaction": _txn_public(record)}
 
     def get_active_screenshot(
         self,

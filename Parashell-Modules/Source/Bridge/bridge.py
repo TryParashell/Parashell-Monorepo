@@ -644,22 +644,32 @@ class ParashellConnection:
     def create_document(self, name: str) -> dict[str, Any]:
         return self.server.create_document(name)
 
-    def create_object(self, doc_name: str, obj_data: dict[str, Any]) -> dict[str, Any]:
-        return self.server.create_object(doc_name, obj_data)
+    def create_object(
+        self, doc_name: str, obj_data: dict[str, Any], transaction_id: str
+    ) -> dict[str, Any]:
+        return self.server.create_object(doc_name, obj_data, transaction_id)
 
     def edit_object(
-        self, doc_name: str, obj_name: str, obj_data: dict[str, Any]
+        self,
+        doc_name: str,
+        obj_name: str,
+        obj_data: dict[str, Any],
+        transaction_id: str,
     ) -> dict[str, Any]:
-        return self.server.edit_object(doc_name, obj_name, obj_data)
+        return self.server.edit_object(doc_name, obj_name, obj_data, transaction_id)
 
-    def delete_object(self, doc_name: str, obj_name: str) -> dict[str, Any]:
-        return self.server.delete_object(doc_name, obj_name)
+    def delete_object(
+        self, doc_name: str, obj_name: str, transaction_id: str
+    ) -> dict[str, Any]:
+        return self.server.delete_object(doc_name, obj_name, transaction_id)
 
-    def insert_part_from_library(self, relative_path: str) -> dict[str, Any]:
-        return self.server.insert_part_from_library(relative_path)
+    def insert_part_from_library(
+        self, relative_path: str, transaction_id: str
+    ) -> dict[str, Any]:
+        return self.server.insert_part_from_library(relative_path, transaction_id)
 
-    def execute_code(self, code: str) -> dict[str, Any]:
-        return self.server.execute_code(code)
+    def execute_code(self, code: str, transaction_id: str) -> dict[str, Any]:
+        return self.server.execute_code(code, transaction_id)
 
     def request_code_approval(
         self, code: str, tag: str = "", reason: str = "", expected_action: str = ""
@@ -1186,14 +1196,28 @@ class ParashellConnection:
     ) -> dict[str, Any]:
         return self.server.remove_from_group(doc_name, group, members)
 
-    def begin_transaction(self, doc_name: str, label: str | None) -> dict[str, Any]:
-        return self.server.begin_transaction(doc_name, label)
+    def transaction_create(
+        self, doc_name: str, label: str | None = None, reason: str | None = None
+    ) -> dict[str, Any]:
+        return self.server.transaction_create(doc_name, label, reason)
 
-    def commit_transaction(self, doc_name: str) -> dict[str, Any]:
-        return self.server.commit_transaction(doc_name)
+    def transaction_plan(self, transaction_id: str) -> dict[str, Any]:
+        return self.server.transaction_plan(transaction_id)
 
-    def rollback_transaction(self, doc_name: str) -> dict[str, Any]:
-        return self.server.rollback_transaction(doc_name)
+    def transaction_apply(self, transaction_id: str) -> dict[str, Any]:
+        return self.server.transaction_apply(transaction_id)
+
+    def transaction_cancel(self, transaction_id: str) -> dict[str, Any]:
+        return self.server.transaction_cancel(transaction_id)
+
+    def transaction_delete(self, transaction_id: str) -> dict[str, Any]:
+        return self.server.transaction_delete(transaction_id)
+
+    def transaction_list(self, doc_name: str | None = None) -> dict[str, Any]:
+        return self.server.transaction_list(doc_name)
+
+    def transaction_get(self, transaction_id: str) -> dict[str, Any]:
+        return self.server.transaction_get(transaction_id)
 
 
 @dataclass
@@ -1299,15 +1323,21 @@ def create_object(
     doc_name: str,
     obj_type: str,
     obj_name: str,
+    transaction_id: str,
     analysis_name: str | None = None,
     obj_properties: dict[str, Any] = None,
 ) -> list[TextContent | ImageContent]:
     """Create a new object in Parashell. Object type starts with 'Part::', 'Draft::', 'PartDesign::', or 'Fem::'.
 
+    Every model edit must run inside an open transaction. Open one with
+    transaction_create first, pass its id here, then transaction_apply to persist
+    or transaction_cancel to roll back.
+
     Args:
         doc_name: The name of the document to create the object in.
         obj_type: The type of the object to create (e.g. 'Part::Box', 'Part::Cylinder', 'Draft::Circle').
         obj_name: The name of the object to create.
+        transaction_id: Id of the open transaction returned by transaction_create.
         analysis_name: Optional FEM analysis container name to add the object to.
         obj_properties: The properties of the object to create.
     """
@@ -1319,7 +1349,7 @@ def create_object(
             "Analysis": analysis_name,
         }
         parashell = get_parashell_connection()
-        res = parashell.create_object(doc_name, obj_data)
+        res = parashell.create_object(doc_name, obj_data, transaction_id)
         screenshot = parashell.get_active_screenshot()
         if res["success"]:
             response = text_response(
@@ -1337,18 +1367,29 @@ def create_object(
 
 @mcp.tool()
 def edit_object(
-    ctx: Context, doc_name: str, obj_name: str, obj_properties: dict[str, Any]
+    ctx: Context,
+    doc_name: str,
+    obj_name: str,
+    obj_properties: dict[str, Any],
+    transaction_id: str,
 ) -> list[TextContent | ImageContent]:
     """Edit an object in Parashell.
+
+    Every model edit must run inside an open transaction. Pass the id from
+    transaction_create; the change is rolled back by transaction_cancel or
+    persisted by transaction_apply.
 
     Args:
         doc_name: The name of the document containing the object.
         obj_name: The name of the object to edit.
         obj_properties: The properties to update on the object.
+        transaction_id: Id of the open transaction returned by transaction_create.
     """
     try:
         parashell = get_parashell_connection()
-        res = parashell.edit_object(doc_name, obj_name, {"Properties": obj_properties})
+        res = parashell.edit_object(
+            doc_name, obj_name, {"Properties": obj_properties}, transaction_id
+        )
         screenshot = parashell.get_active_screenshot()
         if res["success"]:
             response = text_response(
@@ -1366,17 +1407,22 @@ def edit_object(
 
 @mcp.tool()
 def delete_object(
-    ctx: Context, doc_name: str, obj_name: str
+    ctx: Context, doc_name: str, obj_name: str, transaction_id: str
 ) -> list[TextContent | ImageContent]:
     """Delete an object from a Parashell document.
+
+    Every model edit must run inside an open transaction. Pass the id from
+    transaction_create; deletion is reversible via transaction_cancel until
+    transaction_apply persists it.
 
     Args:
         doc_name: The name of the document containing the object.
         obj_name: The name of the object to delete.
+        transaction_id: Id of the open transaction returned by transaction_create.
     """
     try:
         parashell = get_parashell_connection()
-        res = parashell.delete_object(doc_name, obj_name)
+        res = parashell.delete_object(doc_name, obj_name, transaction_id)
         screenshot = parashell.get_active_screenshot()
         if res["success"]:
             response = text_response(
@@ -1406,12 +1452,14 @@ def _validate_word_count(
     return None
 
 
-def _run_approved_code(code: str, tag: str) -> list[TextContent | ImageContent]:
+def _run_approved_code(
+    code: str, tag: str, transaction_id: str
+) -> list[TextContent | ImageContent]:
     try:
         parashell = get_parashell_connection()
         autosave_res = parashell.autosave()
         autosave_summary = _format_autosave_summary(autosave_res)
-        res = parashell.execute_code(code)
+        res = parashell.execute_code(code, transaction_id)
         screenshot = parashell.get_active_screenshot()
         if res["success"]:
             prefix = (
@@ -1435,7 +1483,7 @@ def _run_approved_code(code: str, tag: str) -> list[TextContent | ImageContent]:
 
 @mcp.tool()
 def execute_code(
-    ctx: Context, code: str, reason: str, expected_action: str
+    ctx: Context, code: str, reason: str, expected_action: str, transaction_id: str
 ) -> list[TextContent | ImageContent]:
     """Execute arbitrary Python code in Parashell.
 
@@ -1444,12 +1492,17 @@ def execute_code(
     'import FreeCADGui' exactly as you would in FreeCAD. Object TypeIds (e.g.
     'Part::Box', 'PartDesign::Body') are identical to FreeCAD as well.
 
+    Every model edit must run inside an open transaction. Open one with
+    transaction_create, pass its id here, then transaction_apply to persist the
+    changes or transaction_cancel to roll them back.
+
     Args:
         code: The Python code to execute inside Parashell's interpreter.
         reason: A non-technical, straight-to-the-point explanation of why you
             are running this code. Must be between 10 and 25 words.
         expected_action: A non-technical, straight-to-the-point description of
             the expected output and logic. Must be between 5 and 15 words.
+        transaction_id: Id of the open transaction returned by transaction_create.
     """
     reason_error = _validate_word_count(reason, "reason", 10, 25)
     if reason_error:
@@ -1500,9 +1553,9 @@ def execute_code(
             return text_response(
                 f"Cortex flagged this and the user acknowledged with DENY{tag_suffix}"
             )
-        return _run_approved_code(code, tag)
+        return _run_approved_code(code, tag, transaction_id)
 
-    return _run_approved_code(code, "")
+    return _run_approved_code(code, "", transaction_id)
 
 
 @mcp.tool()
@@ -1513,16 +1566,17 @@ def autosave(
 ) -> list[TextContent]:
     """Save Parashell documents to disk.
 
-    Saves the active document, a named document, or all open documents to their
-    existing file paths. Documents without a stored file path are skipped unless
-    a fallback_dir is provided, in which case they are written there as
-    <Name>.FCStd. Runs automatically before every execute_code call.
+    Saves the active document, a named document, or all open documents. Documents
+    that already have a file path are saved in place. Documents without a stored
+    path are written as <Name>.FCStd into fallback_dir, or into your home
+    directory (e.g. C:\\Users\\<you> on Windows) when fallback_dir is omitted.
+    Runs automatically before every execute_code call.
 
     Args:
         doc_name: Name of a specific document to save. If omitted, all open
             documents are saved.
         fallback_dir: Directory used to save documents that have no FileName
-            yet. If omitted, such documents are skipped with a reason.
+            yet. If omitted, the user's home directory is used.
     """
     try:
         parashell = get_parashell_connection()
@@ -1902,16 +1956,21 @@ def reset_view(
 
 @mcp.tool()
 def insert_part_from_library(
-    ctx: Context, relative_path: str
+    ctx: Context, relative_path: str, transaction_id: str
 ) -> list[TextContent | ImageContent]:
     """Insert a part from the Parashell parts library addon.
 
+    Every model edit must run inside an open transaction. Pass the id from
+    transaction_create; persist with transaction_apply or roll back with
+    transaction_cancel.
+
     Args:
         relative_path: Relative path of the part within the parts library directory.
+        transaction_id: Id of the open transaction returned by transaction_create.
     """
     try:
         parashell = get_parashell_connection()
-        res = parashell.insert_part_from_library(relative_path)
+        res = parashell.insert_part_from_library(relative_path, transaction_id)
         screenshot = parashell.get_active_screenshot()
         if res["success"]:
             response = text_response(f"Part inserted from library: {res['message']}")
@@ -4409,87 +4468,199 @@ def remove_from_group(
 
 
 @mcp.tool()
-def begin_transaction(
+def transaction_create(
     ctx: Context,
     doc_name: str,
     label: str | None = None,
+    reason: str | None = None,
 ) -> list[TextContent]:
-    """Open a Parashell undo transaction. Wrap a stage of edits between this and
-    commit_transaction (to keep the changes) or rollback_transaction (to discard
-    every edit since the begin call atomically).
+    """Open a new transaction against a document and get its id.
 
-    Useful for build stages where a step might look wrong and the whole stage
-    should be undone at once instead of deleting objects one by one.
+    Transactions work like Terraform: open one here, route every edit
+    (create_object, edit_object, delete_object, insert_part_from_library,
+    execute_code, and any other model change) through its id while it is open,
+    review the pending changes with transaction_plan, then transaction_apply to
+    persist and save them or transaction_cancel to roll everything back. Only one
+    transaction can be open per document at a time.
 
     Args:
         doc_name: Document to open the transaction on.
-        label: Optional label for the undo entry. Defaults to "BridgeTransaction".
+        label: Optional human label for the transaction.
+        reason: Optional explanation of what this transaction is for.
     """
     try:
-        res = get_parashell_connection().begin_transaction(doc_name, label)
+        res = get_parashell_connection().transaction_create(doc_name, label, reason)
         if not res.get("success"):
-            return text_response(f"begin_transaction failed: {res.get('error')}")
-        return text_response(
-            f"Transaction '{res.get('label')}' opened on '{res.get('document')}'."
+            return text_response(f"transaction_create failed: {res.get('error')}")
+        return json_response(res["transaction"])
+    except Exception as e:
+        logger.error(f"transaction_create failed: {e}")
+        return text_response(f"transaction_create failed: {e}")
+
+
+@mcp.tool()
+def transaction_plan(
+    ctx: Context,
+    transaction_id: str,
+) -> list[TextContent]:
+    """Preview the pending changes of a transaction without persisting them.
+
+    Returns a Terraform-style plan of what would change on apply: objects to add,
+    change, and destroy, plus the recorded operation log. Safe to call repeatedly.
+
+    Args:
+        transaction_id: Id of the transaction returned by transaction_create.
+    """
+    try:
+        res = get_parashell_connection().transaction_plan(transaction_id)
+        if not res.get("success"):
+            return text_response(f"transaction_plan failed: {res.get('error')}")
+        return json_response(
+            {
+                "transaction": res["transaction"],
+                "plan": res["plan"],
+                "summary": res["summary"],
+            }
         )
     except Exception as e:
-        logger.error(f"begin_transaction failed: {e}")
-        return text_response(f"begin_transaction failed: {e}")
+        logger.error(f"transaction_plan failed: {e}")
+        return text_response(f"transaction_plan failed: {e}")
 
 
 @mcp.tool()
-def commit_transaction(
+def transaction_apply(
     ctx: Context,
-    doc_name: str,
-) -> list[TextContent]:
-    """Commit the currently open transaction on a document.
-
-    The transaction's changes become a single entry in the undo stack — the user
-    can still undo the whole stage, but it can no longer be rolled back as part
-    of the bridge transaction protocol.
-
-    Args:
-        doc_name: Document whose transaction should be committed.
-    """
-    try:
-        res = get_parashell_connection().commit_transaction(doc_name)
-        if not res.get("success"):
-            return text_response(f"commit_transaction failed: {res.get('error')}")
-        return text_response(f"Transaction committed on '{res.get('document')}'.")
-    except Exception as e:
-        logger.error(f"commit_transaction failed: {e}")
-        return text_response(f"commit_transaction failed: {e}")
-
-
-@mcp.tool()
-def rollback_transaction(
-    ctx: Context,
-    doc_name: str,
+    transaction_id: str,
 ) -> list[TextContent | ImageContent]:
-    """Abort the open transaction and undo every change since begin_transaction.
+    """Apply an open transaction: commit its changes, recompute, and save.
 
-    Atomically rewinds the document to the state it was in when begin_transaction
-    was called, then runs a recompute. Use this when a build stage looks wrong.
+    Finalizes every edit made under the transaction as a single atomic change,
+    recomputes the document, and autosaves it (to its existing path, or to your
+    home directory as <Name>.FCStd if it has none). The transaction becomes
+    'applied'.
 
     Args:
-        doc_name: Document whose transaction should be rolled back.
+        transaction_id: Id of the open transaction to apply.
     """
     try:
         parashell = get_parashell_connection()
-        res = parashell.rollback_transaction(doc_name)
+        res = parashell.transaction_apply(transaction_id)
         screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
-            response = text_response(f"rollback_transaction failed: {res.get('error')}")
+            response = text_response(f"transaction_apply failed: {res.get('error')}")
         else:
-            response = text_response(
-                f"Transaction rolled back on '{res.get('document')}'."
+            response = json_response(
+                {
+                    "transaction": res["transaction"],
+                    "applied": res["applied"],
+                    "summary": res["summary"],
+                    "autosave": res["autosave"],
+                }
             )
         return add_screenshot_if_available(
             response, screenshot, state.only_text_feedback
         )
     except Exception as e:
-        logger.error(f"rollback_transaction failed: {e}")
-        return text_response(f"rollback_transaction failed: {e}")
+        logger.error(f"transaction_apply failed: {e}")
+        return text_response(f"transaction_apply failed: {e}")
+
+
+@mcp.tool()
+def transaction_cancel(
+    ctx: Context,
+    transaction_id: str,
+) -> list[TextContent | ImageContent]:
+    """Cancel a transaction and roll back its changes.
+
+    For an open transaction this aborts and undoes every change made under it.
+    For an already-applied transaction it undoes the committed change (only
+    possible if no newer transaction sits on top of it). The transaction becomes
+    'cancelled' and can then be removed with transaction_delete.
+
+    Args:
+        transaction_id: Id of the transaction to cancel.
+    """
+    try:
+        parashell = get_parashell_connection()
+        res = parashell.transaction_cancel(transaction_id)
+        screenshot = parashell.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(f"transaction_cancel failed: {res.get('error')}")
+        else:
+            response = json_response(res["transaction"])
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
+    except Exception as e:
+        logger.error(f"transaction_cancel failed: {e}")
+        return text_response(f"transaction_cancel failed: {e}")
+
+
+@mcp.tool()
+def transaction_delete(
+    ctx: Context,
+    transaction_id: str,
+) -> list[TextContent]:
+    """Permanently remove a transaction record.
+
+    Only cancelled transactions can be deleted; cancel an open or applied
+    transaction first. This purges the bookkeeping record only — the document is
+    not modified.
+
+    Args:
+        transaction_id: Id of the cancelled transaction to delete.
+    """
+    try:
+        res = get_parashell_connection().transaction_delete(transaction_id)
+        if not res.get("success"):
+            return text_response(f"transaction_delete failed: {res.get('error')}")
+        return text_response(
+            f"Transaction '{res['deleted']}' deleted from '{res['document']}'."
+        )
+    except Exception as e:
+        logger.error(f"transaction_delete failed: {e}")
+        return text_response(f"transaction_delete failed: {e}")
+
+
+@mcp.tool()
+def transaction_list(
+    ctx: Context,
+    doc_name: str | None = None,
+) -> list[TextContent]:
+    """List tracked transactions and their status.
+
+    Args:
+        doc_name: Optional document to filter by. If omitted, lists all
+            transactions across every document.
+    """
+    try:
+        res = get_parashell_connection().transaction_list(doc_name)
+        if not res.get("success"):
+            return text_response(f"transaction_list failed: {res.get('error')}")
+        return json_response(res["transactions"])
+    except Exception as e:
+        logger.error(f"transaction_list failed: {e}")
+        return text_response(f"transaction_list failed: {e}")
+
+
+@mcp.tool()
+def transaction_get(
+    ctx: Context,
+    transaction_id: str,
+) -> list[TextContent]:
+    """Get the full record of a single transaction, including its operation log.
+
+    Args:
+        transaction_id: Id of the transaction to inspect.
+    """
+    try:
+        res = get_parashell_connection().transaction_get(transaction_id)
+        if not res.get("success"):
+            return text_response(f"transaction_get failed: {res.get('error')}")
+        return json_response(res["transaction"])
+    except Exception as e:
+        logger.error(f"transaction_get failed: {e}")
+        return text_response(f"transaction_get failed: {e}")
 
 
 @mcp.tool()
