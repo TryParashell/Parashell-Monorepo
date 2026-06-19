@@ -12,6 +12,8 @@ import {
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { type FC, memo, useState } from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 
@@ -20,11 +22,19 @@ import { PixelImage } from "@/components/magicui/pixel-image";
 import { Backlight } from "@/components/magicui/backlight";
 import { cn } from "@/lib/utils";
 
+const sanitizeSchema = {
+  ...defaultSchema,
+  attributes: {
+    ...defaultSchema.attributes,
+    "*": [...(defaultSchema.attributes?.["*"] ?? []), "className"],
+  },
+};
+
 const MarkdownTextImpl = () => {
   return (
     <MarkdownTextPrimitive
       remarkPlugins={[remarkGfm, remarkMath]}
-      rehypePlugins={[rehypeKatex]}
+      rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}
       className="aui-md"
       components={defaultComponents}
     />
@@ -189,31 +199,41 @@ const defaultComponents = memoizeMarkdownComponents({
     />
   ),
   table: ({ className, ...props }) => (
-    <table
-      className={cn(
-        "aui-md-table my-2 w-full border-separate border-spacing-0 overflow-y-auto",
-        className,
-      )}
-      {...props}
-    />
+    <div className="aui-md-table-wrapper my-2.5 w-full max-w-full overflow-x-auto">
+      <table
+        className={cn(
+          "aui-md-table w-max border-separate border-spacing-0",
+          className,
+        )}
+        {...props}
+      />
+    </div>
   ),
-  th: ({ className, ...props }) => (
+  th: ({ className, children, ...props }) => (
     <th
       className={cn(
-        "aui-md-th bg-muted px-2 py-1 text-start font-medium first:rounded-ss-lg last:rounded-se-lg [[align=center]]:text-center [[align=right]]:text-right",
+        "aui-md-th bg-muted px-2 py-1 text-start align-top font-medium first:rounded-ss-lg last:rounded-se-lg [[align=center]]:text-center [[align=right]]:text-right",
         className,
       )}
       {...props}
-    />
+    >
+      <div className="max-h-72 max-w-[28rem] min-w-[6rem] overflow-y-auto whitespace-normal">
+        {children}
+      </div>
+    </th>
   ),
-  td: ({ className, ...props }) => (
+  td: ({ className, children, ...props }) => (
     <td
       className={cn(
-        "aui-md-td border-b border-s border-muted-foreground/20 px-2 py-1 text-start last:border-e [[align=center]]:text-center [[align=right]]:text-right",
+        "aui-md-td border-b border-s border-muted-foreground/20 px-2 py-1 text-start align-top last:border-e [[align=center]]:text-center [[align=right]]:text-right",
         className,
       )}
       {...props}
-    />
+    >
+      <div className="max-h-72 max-w-[28rem] min-w-[6rem] overflow-y-auto whitespace-normal">
+        {children}
+      </div>
+    </td>
   ),
   tr: ({ className, ...props }) => (
     <tr
