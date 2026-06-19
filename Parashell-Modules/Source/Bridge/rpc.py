@@ -452,7 +452,136 @@ def _show_code_approval_dialog(
     return outcome["decision"]
 
 
-def _get_optional_app_type(name: str) -> type | tuple[type, ...] | None:
+def _show_file_save_dialog(doc_name: str, default_name: str, default_dir: str) -> dict:
+    QtCore = _resolve_qtcore()
+    QtWidgets = _resolve_qtwidgets()
+
+    main_window = FreeCADGui.getMainWindow()
+    dialog = QtWidgets.QDialog(main_window)
+    dialog.setWindowTitle("Parashell — Save Model")
+    dialog.setWindowFlags(
+        QtCore.Qt.WindowType.Dialog | QtCore.Qt.WindowType.WindowStaysOnTopHint
+    )
+
+    layout = QtWidgets.QVBoxLayout(dialog)
+    layout.setContentsMargins(14, 14, 14, 14)
+    layout.setSpacing(10)
+
+    heading = QtWidgets.QLabel(f"Choose where to save '{doc_name}'")
+    heading_font = heading.font()
+    heading_font.setBold(True)
+    heading.setFont(heading_font)
+    layout.addWidget(heading)
+
+    subtitle = QtWidgets.QLabel(
+        "Pick a folder and a file name. The .FCStd extension is fixed."
+    )
+    subtitle.setWordWrap(True)
+    layout.addWidget(subtitle)
+
+    state = {"directory": default_dir if os.path.isdir(default_dir or "") else ""}
+
+    location_row = QtWidgets.QHBoxLayout()
+    location_row.setSpacing(8)
+    location_label = QtWidgets.QLabel("Location:")
+    location_value = QtWidgets.QLineEdit(state["directory"])
+    location_value.setReadOnly(True)
+    location_value.setPlaceholderText("No folder selected")
+    location_value.setMinimumWidth(360)
+    select_button = QtWidgets.QPushButton("Select Location")
+    location_row.addWidget(location_label)
+    location_row.addWidget(location_value, 1)
+    location_row.addWidget(select_button)
+    layout.addLayout(location_row)
+
+    name_row = QtWidgets.QHBoxLayout()
+    name_row.setSpacing(8)
+    name_label = QtWidgets.QLabel("File name:")
+    name_value = QtWidgets.QLineEdit(default_name)
+    ext_label = QtWidgets.QLabel(".FCStd")
+    ext_font = ext_label.font()
+    ext_font.setBold(True)
+    ext_label.setFont(ext_font)
+    name_row.addWidget(name_label)
+    name_row.addWidget(name_value, 1)
+    name_row.addWidget(ext_label)
+    layout.addLayout(name_row)
+
+    preview = QtWidgets.QLabel("")
+    preview.setWordWrap(True)
+    preview.setStyleSheet("QLabel { color: #9fb6c4; }")
+    layout.addWidget(preview)
+
+    button_row = QtWidgets.QHBoxLayout()
+    button_row.setSpacing(8)
+    button_row.addStretch(1)
+    cancel_button = QtWidgets.QPushButton("Cancel")
+    save_button = QtWidgets.QPushButton("Save")
+    save_button.setDefault(True)
+    button_row.addWidget(cancel_button)
+    button_row.addWidget(save_button)
+    layout.addLayout(button_row)
+
+    def _clean_name(raw: str) -> str:
+        base = (raw or "").strip()
+        if base.lower().endswith(".fcstd"):
+            base = base[: -len(".FCStd")]
+        base = re.sub(r'[\\/:*?"<>|]', "_", base)
+        return base
+
+    def _refresh():
+        directory = state["directory"]
+        name = _clean_name(name_value.text()) or doc_name
+        has_dir = bool(directory) and os.path.isdir(directory)
+        save_button.setEnabled(has_dir and bool(name))
+        if has_dir:
+            preview.setText("Will save to: " + os.path.join(directory, f"{name}.FCStd"))
+        else:
+            preview.setText("Select a folder to continue.")
+
+    def _choose_location():
+        chosen = QtWidgets.QFileDialog.getExistingDirectory(
+            dialog,
+            "Select save location",
+            state["directory"] or os.path.expanduser("~"),
+        )
+        if chosen:
+            state["directory"] = chosen
+            location_value.setText(chosen)
+            _refresh()
+
+    outcome = {"cancelled": True, "directory": None, "filename": None}
+
+    def _save():
+        directory = state["directory"]
+        name = _clean_name(name_value.text()) or doc_name
+        if not directory or not os.path.isdir(directory) or not name:
+            return
+        outcome["cancelled"] = False
+        outcome["directory"] = directory
+        outcome["filename"] = name
+        dialog.accept()
+
+    select_button.clicked.connect(_choose_location)
+    name_value.textChanged.connect(lambda _=None: _refresh())
+    save_button.clicked.connect(_save)
+    cancel_button.clicked.connect(dialog.reject)
+
+    _refresh()
+
+    dialog.setMinimumWidth(540)
+    dialog.adjustSize()
+    dialog.setSizeGripEnabled(False)
+    anchor = main_window.mapToGlobal(
+        QtCore.QPoint(main_window.width(), main_window.height())
+    )
+    margin = 24
+    x = anchor.x() - dialog.width() - margin
+    y = anchor.y() - dialog.height() - margin
+    dialog.move(max(x, 0), max(y, 0))
+
+    dialog.exec()
+    return outcome
     value = getattr(FreeCAD, name, None)
     if isinstance(value, type):
         return value
@@ -4141,6 +4270,42 @@ def _autosave_document(doc, fallback_dir: str | None = None) -> dict[str, Any]:
     return entry
 
 
+_session_backup_dir: str | None = None
+
+
+def _ensure_backup_dir() -> str:
+    global _session_backup_dir
+    if _session_backup_dir is None or not os.path.isdir(_session_backup_dir):
+        _session_backup_dir = tempfile.mkdtemp(prefix="parashell_txn_")
+    return _session_backup_dir
+
+
+def _write_doc_backup(doc, tag: str) -> str | None:
+    try:
+        backup_dir = _ensure_backup_dir()
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{doc.Name}__{tag}")
+        path = os.path.join(backup_dir, f"{safe}.FCStd")
+        doc.saveCopy(path)
+        return path
+    except Exception:
+        return None
+
+
+def _restore_doc_from_backup(doc_name: str, backup_path: str):
+    if not backup_path or not os.path.isfile(backup_path):
+        raise ValueError("Checkpoint file is missing; cannot roll back.")
+    existing = FreeCAD.getDocument(doc_name)
+    original_file = ""
+    if existing is not None:
+        original_file = getattr(existing, "FileName", "") or ""
+        FreeCAD.closeDocument(doc_name)
+    restored = FreeCAD.openDocument(backup_path)
+    if original_file:
+        restored.saveAs(original_file)
+    restored.recompute()
+    return restored
+
+
 class FreeCADRPC:
     TIMEOUT = 30
 
@@ -4255,15 +4420,12 @@ class FreeCADRPC:
             return {"approved": decision == "approve", "auto": False}
         return {"approved": False, "auto": False, "error": str(res)}
 
-    def execute_code(
-        self, code: str, transaction_id: str | None = None
-    ) -> dict[str, Any]:
-        if transaction_id is not None:
-            try:
-                with _txn_lock:
-                    _resolve_open_txn(transaction_id)
-            except ValueError as e:
-                return {"success": False, "error": str(e)}
+    def execute_code(self, code: str, transaction_id: str) -> dict[str, Any]:
+        try:
+            with _txn_lock:
+                _resolve_open_txn(transaction_id)
+        except ValueError as e:
+            return {"success": False, "error": str(e)}
         output_buffer = io.StringIO()
 
         def task():
@@ -4281,21 +4443,46 @@ class FreeCADRPC:
         rpc_request_queue.put(task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
         if res is True:
-            if transaction_id is not None:
-                record = _transactions.get(transaction_id)
-                doc_name = record["document"] if record else None
-                _record_txn_operation(
-                    transaction_id,
-                    doc_name,
-                    "execute_code",
-                    {"bytes": len(code.encode("utf-8"))},
-                )
+            record = _transactions.get(transaction_id)
+            doc_name = record["document"] if record else None
+            _record_txn_operation(
+                transaction_id,
+                doc_name,
+                "execute_code",
+                {"bytes": len(code.encode("utf-8"))},
+            )
             return {
                 "success": True,
                 "message": "Python code execution scheduled. \nOutput: "
                 + output_buffer.getvalue(),
             }
         return {"success": False, "error": res}
+
+    def check_screenshot_support(self) -> dict[str, Any]:
+        def task():
+            try:
+                adoc = getattr(FreeCADGui, "ActiveDocument", None)
+                view = getattr(adoc, "ActiveView", None) if adoc else None
+                if not adoc or view is None:
+                    return {"__ok__": {"supported": False}}
+                view_type = type(view).__name__
+                unsupported = (
+                    "SpreadsheetGui::SheetView",
+                    "DrawingGui::DrawingView",
+                    "TechDrawGui::MDIViewPage",
+                )
+                supported = view_type not in unsupported and hasattr(view, "saveImage")
+                return {"__ok__": {"supported": bool(supported)}}
+            except Exception as e:
+                return {"__error__": str(e)}
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        if isinstance(res, dict) and "__ok__" in res:
+            return {"success": True, **res["__ok__"]}
+        if isinstance(res, dict) and "__error__" in res:
+            return {"success": False, "error": res["__error__"]}
+        return {"success": False, "error": str(res)}
 
     def autosave(
         self, doc_name: str | None = None, fallback_dir: str | None = None
@@ -6883,14 +7070,34 @@ class FreeCADRPC:
                 doc = FreeCAD.getDocument(record["document"])
                 if not doc:
                     return {"__error__": f"Document '{record['document']}' not found."}
+                try:
+                    doc.recompute()
+                except Exception as e:
+                    try:
+                        doc.abortTransaction()
+                        doc.recompute()
+                    except Exception:
+                        pass
+                    with _txn_lock:
+                        record["status"] = "cancelled"
+                        record["cancelled_at"] = _now_iso()
+                        if _active_txn_by_doc.get(record["document"]) == transaction_id:
+                            _active_txn_by_doc.pop(record["document"], None)
+                    return {
+                        "__error__": (
+                            f"Apply aborted: recompute failed ({e}). The change was "
+                            "rolled back and the saved file was left untouched."
+                        )
+                    }
                 diff = _diff_snapshots(record["_before"], _snapshot_doc(doc))
                 doc.commitTransaction()
-                doc.recompute()
+                backup = _write_doc_backup(doc, transaction_id)
                 autosave_entry = _autosave_document(doc)
                 with _txn_lock:
                     record["status"] = "applied"
                     record["applied_at"] = _now_iso()
                     record["plan"] = diff
+                    record["_backup"] = backup
                     if _active_txn_by_doc.get(record["document"]) == transaction_id:
                         _active_txn_by_doc.pop(record["document"], None)
                 return {
@@ -6899,10 +7106,22 @@ class FreeCADRPC:
                         "applied": diff,
                         "summary": _txn_summary_counts(diff),
                         "autosave": autosave_entry,
+                        "checkpoint": bool(backup),
                     }
                 }
             except Exception as e:
-                return {"__error__": f"transaction_apply error: {e}"}
+                try:
+                    doc = FreeCAD.getDocument(record["document"]) if record else None
+                    if doc is not None:
+                        doc.abortTransaction()
+                except Exception:
+                    pass
+                return {
+                    "__error__": (
+                        f"transaction_apply error: {e}. The saved file was left "
+                        "untouched."
+                    )
+                }
 
         rpc_request_queue.put(task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
@@ -6999,6 +7218,154 @@ class FreeCADRPC:
                     "error": f"Transaction '{transaction_id}' not found.",
                 }
             return {"success": True, "transaction": _txn_public(record)}
+
+    def rollback_to_transaction(self, transaction_id: str) -> dict[str, Any]:
+        def task():
+            record = _transactions.get(transaction_id)
+            if record is None:
+                return {"__error__": f"Transaction '{transaction_id}' not found."}
+            backup = record.get("_backup")
+            if not backup:
+                return {
+                    "__error__": (
+                        f"Transaction '{transaction_id}' has no checkpoint; only "
+                        "applied transactions can be rolled back to."
+                    )
+                }
+            doc_name = record["document"]
+            try:
+                active_id = _active_txn_by_doc.get(doc_name)
+                if active_id:
+                    open_doc = FreeCAD.getDocument(doc_name)
+                    if open_doc is not None:
+                        try:
+                            open_doc.abortTransaction()
+                        except Exception:
+                            pass
+                restored = _restore_doc_from_backup(doc_name, backup)
+                target_created = record["created_at"]
+                superseded = []
+                with _txn_lock:
+                    for tid, r in _transactions.items():
+                        if r["document"] != doc_name or tid == transaction_id:
+                            continue
+                        if r["status"] == "cancelled":
+                            continue
+                        if r["created_at"] > target_created or tid == active_id:
+                            r["status"] = "cancelled"
+                            r["cancelled_at"] = _now_iso()
+                            superseded.append(tid)
+                    record["status"] = "applied"
+                    _active_txn_by_doc.pop(doc_name, None)
+                autosave_entry = _autosave_document(restored)
+                return {
+                    "__ok__": {
+                        "restored_to": transaction_id,
+                        "document": doc_name,
+                        "superseded": superseded,
+                        "transaction": _txn_public(record),
+                        "autosave": autosave_entry,
+                    }
+                }
+            except Exception as e:
+                return {
+                    "__error__": (
+                        f"rollback_to_transaction error: {e}. The saved file was "
+                        "left untouched."
+                    )
+                }
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        return _txn_result(res)
+
+    def is_file_saved(self, doc_name: str | None = None) -> dict[str, Any]:
+        def task():
+            doc = (
+                FreeCAD.getDocument(doc_name)
+                if doc_name
+                else getattr(FreeCAD, "ActiveDocument", None)
+            )
+            if doc is None:
+                return {
+                    "__error__": (
+                        f"Document '{doc_name}' not found."
+                        if doc_name
+                        else "No active document."
+                    )
+                }
+            path = getattr(doc, "FileName", "") or ""
+            saved = bool(path) and os.path.isfile(path)
+            return {
+                "__ok__": {
+                    "document": doc.Name,
+                    "saved": saved,
+                    "path": path or None,
+                }
+            }
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=self.TIMEOUT)
+        return _txn_result(res)
+
+    def request_file_save(
+        self, doc_name: str | None = None, suggested_name: str | None = None
+    ) -> dict[str, Any]:
+        def task():
+            doc = (
+                FreeCAD.getDocument(doc_name)
+                if doc_name
+                else getattr(FreeCAD, "ActiveDocument", None)
+            )
+            if doc is None:
+                return {
+                    "__error__": (
+                        f"Document '{doc_name}' not found."
+                        if doc_name
+                        else "No active document."
+                    )
+                }
+            current = getattr(doc, "FileName", "") or ""
+            default_name = suggested_name or (
+                os.path.splitext(os.path.basename(current))[0] if current else doc.Name
+            )
+            default_dir = (
+                os.path.dirname(current) if current else _default_autosave_dir()
+            )
+            try:
+                result = _show_file_save_dialog(doc.Name, default_name, default_dir)
+            except Exception as e:
+                return {"__error__": f"Could not open save dialog: {e}"}
+            if not result or result.get("cancelled"):
+                return {
+                    "__ok__": {
+                        "document": doc.Name,
+                        "saved": False,
+                        "cancelled": True,
+                    }
+                }
+            directory = result["directory"]
+            filename = result["filename"]
+            full_path = os.path.join(directory, f"{filename}.FCStd")
+            try:
+                os.makedirs(directory, exist_ok=True)
+                doc.saveAs(full_path)
+            except Exception as e:
+                return {"__error__": f"Save failed: {e}"}
+            return {
+                "__ok__": {
+                    "document": doc.Name,
+                    "saved": True,
+                    "cancelled": False,
+                    "path": full_path,
+                    "directory": directory,
+                    "filename": f"{filename}.FCStd",
+                }
+            }
+
+        rpc_request_queue.put(task)
+        res = rpc_response_queue.get(timeout=600)
+        return _txn_result(res)
 
     def get_active_screenshot(
         self,

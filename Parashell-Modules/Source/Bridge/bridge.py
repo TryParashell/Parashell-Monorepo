@@ -94,24 +94,6 @@ Only revert to basic creation methods in the following cases:
 - When creating complex shapes requires custom scripting.
 """
 
-_SCREENSHOT_SUPPORT_CHECK = """
-import FreeCAD
-import FreeCADGui
-
-if FreeCAD.Gui.ActiveDocument and FreeCAD.Gui.ActiveDocument.ActiveView:
-    view_type = type(FreeCAD.Gui.ActiveDocument.ActiveView).__name__
-    unsupported_views = ['SpreadsheetGui::SheetView', 'DrawingGui::DrawingView', 'TechDrawGui::MDIViewPage']
-    if view_type in unsupported_views or not hasattr(FreeCAD.Gui.ActiveDocument.ActiveView, 'saveImage'):
-        print("Current view does not support screenshots")
-        False
-    else:
-        print(f"Current view supports screenshots: {view_type}")
-        True
-else:
-    print("No active view")
-    False
-"""
-
 ToolResponse = list[Union[TextContent, ImageContent]]
 
 _MAX_IMAGE_PIXELS = 1_000_000
@@ -695,12 +677,8 @@ class ParashellConnection:
         camera_mode: str | None = None,
     ) -> str | None:
         try:
-            result = self.server.execute_code(_SCREENSHOT_SUPPORT_CHECK)
-            if not result.get(
-                "success", False
-            ) or "Current view does not support screenshots" in result.get(
-                "message", ""
-            ):
+            result = self.server.check_screenshot_support()
+            if not result.get("success", False) or not result.get("supported", False):
                 logger.info("Screenshot unavailable in current view")
                 return None
             return self.server.get_active_screenshot(
@@ -1218,6 +1196,20 @@ class ParashellConnection:
 
     def transaction_get(self, transaction_id: str) -> dict[str, Any]:
         return self.server.transaction_get(transaction_id)
+
+    def rollback_to_transaction(self, transaction_id: str) -> dict[str, Any]:
+        return self.server.rollback_to_transaction(transaction_id)
+
+    def is_file_saved(self, doc_name: str | None = None) -> dict[str, Any]:
+        return self.server.is_file_saved(doc_name)
+
+    def request_file_save(
+        self, doc_name: str | None = None, suggested_name: str | None = None
+    ) -> dict[str, Any]:
+        return self.server.request_file_save(doc_name, suggested_name)
+
+    def check_screenshot_support(self) -> dict[str, Any]:
+        return self.server.check_screenshot_support()
 
 
 @dataclass
@@ -4661,6 +4653,114 @@ def transaction_get(
     except Exception as e:
         logger.error(f"transaction_get failed: {e}")
         return text_response(f"transaction_get failed: {e}")
+
+
+@mcp.tool()
+def rollback_to_transaction(
+    ctx: Context,
+    transaction_id: str,
+) -> list[TextContent | ImageContent]:
+    """Hard-reset a document to the exact state of an applied transaction.
+
+    Like 'git reset --hard <commit>': restores the document to the checkpoint
+    captured when the given transaction was applied and discards every change
+    made after it, no matter how many transactions sit on top. Transactions
+    newer than the target are marked cancelled. Only applied transactions have a
+    checkpoint to roll back to. This destroys later work — confirm with the user
+    before using it when applied changes would be lost.
+
+    Args:
+        transaction_id: Id of the applied transaction to roll back to.
+    """
+    try:
+        parashell = get_parashell_connection()
+        res = parashell.rollback_to_transaction(transaction_id)
+        screenshot = parashell.get_active_screenshot()
+        if not res.get("success"):
+            response = text_response(
+                f"rollback_to_transaction failed: {res.get('error')}"
+            )
+        else:
+            response = json_response(
+                {
+                    "restored_to": res["restored_to"],
+                    "document": res["document"],
+                    "superseded": res["superseded"],
+                    "autosave": res["autosave"],
+                }
+            )
+        return add_screenshot_if_available(
+            response, screenshot, state.only_text_feedback
+        )
+    except Exception as e:
+        logger.error(f"rollback_to_transaction failed: {e}")
+        return text_response(f"rollback_to_transaction failed: {e}")
+
+
+@mcp.tool()
+def is_file_saved(
+    ctx: Context,
+    doc_name: str | None = None,
+) -> list[TextContent]:
+    """Report whether a document is saved to a file on disk.
+
+    Args:
+        doc_name: Document to check. If omitted, the active document is used.
+    """
+    try:
+        res = get_parashell_connection().is_file_saved(doc_name)
+        if not res.get("success"):
+            return text_response(f"is_file_saved failed: {res.get('error')}")
+        return json_response(
+            {
+                "document": res["document"],
+                "saved": res["saved"],
+                "path": res["path"],
+            }
+        )
+    except Exception as e:
+        logger.error(f"is_file_saved failed: {e}")
+        return text_response(f"is_file_saved failed: {e}")
+
+
+@mcp.tool()
+def request_file_save(
+    ctx: Context,
+    doc_name: str | None = None,
+    suggested_name: str | None = None,
+) -> list[TextContent]:
+    """Ask the user where to save a model via a save-location prompt.
+
+    Opens a dialog letting the user pick a folder and a file name (the .FCStd
+    extension is fixed), then saves the document there. Use this when a model has
+    no save location yet so applied changes persist where the user wants. Returns
+    where the model was saved, or that the user cancelled.
+
+    Args:
+        doc_name: Document to save. If omitted, the active document is used.
+        suggested_name: Optional default file name to pre-fill (without extension).
+    """
+    try:
+        res = get_parashell_connection().request_file_save(doc_name, suggested_name)
+        if not res.get("success"):
+            return text_response(f"request_file_save failed: {res.get('error')}")
+        if res.get("cancelled"):
+            return text_response(
+                f"Save cancelled by user; '{res['document']}' is not yet saved to a "
+                "chosen location."
+            )
+        return json_response(
+            {
+                "document": res["document"],
+                "saved": res["saved"],
+                "path": res["path"],
+                "directory": res["directory"],
+                "filename": res["filename"],
+            }
+        )
+    except Exception as e:
+        logger.error(f"request_file_save failed: {e}")
+        return text_response(f"request_file_save failed: {e}")
 
 
 @mcp.tool()
