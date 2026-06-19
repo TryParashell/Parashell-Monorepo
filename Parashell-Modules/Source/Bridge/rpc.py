@@ -582,6 +582,9 @@ def _show_file_save_dialog(doc_name: str, default_name: str, default_dir: str) -
 
     dialog.exec()
     return outcome
+
+
+def _get_optional_app_type(name):
     value = getattr(FreeCAD, name, None)
     if isinstance(value, type):
         return value
