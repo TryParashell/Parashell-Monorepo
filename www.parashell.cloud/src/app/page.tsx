@@ -8,9 +8,7 @@ export default function Home() {
         <br />
         for creating and editing large assemblies.
       </h1>
-      <div className="mt-g3">
-        <HeroGrainGradient />
-      </div>
+      <HeroGrainGradient />
     </main>
   );
 }
