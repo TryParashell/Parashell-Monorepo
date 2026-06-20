@@ -16,6 +16,7 @@ import secrets
 import tempfile
 import threading
 import time
+import traceback
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -2093,14 +2094,30 @@ def wake_gui_task_runner():
         pass
 
 
+_call_local = threading.local()
+
+
 class _WakingQueue(queue.Queue):
     def put(self, item, block=True, timeout=None):
-        super().put(item, block=block, timeout=timeout)
+        response_slot = queue.Queue(maxsize=1)
+        _call_local.response_slot = response_slot
+        super().put((item, response_slot), block=block, timeout=timeout)
         wake_gui_task_runner()
 
 
+class _ResponseRouter:
+    def get(self, block=True, timeout=None):
+        response_slot = getattr(_call_local, "response_slot", None)
+        if response_slot is None:
+            raise RuntimeError("No GUI task is pending for the current thread.")
+        try:
+            return response_slot.get(block=block, timeout=timeout)
+        finally:
+            _call_local.response_slot = None
+
+
 rpc_request_queue = _WakingQueue()
-rpc_response_queue = queue.Queue()
+rpc_response_queue = _ResponseRouter()
 _rpc_dispatch_lock = threading.Lock()
 
 
@@ -2111,12 +2128,12 @@ def process_gui_tasks():
     _gui_tasks_running = True
     try:
         while not rpc_request_queue.empty():
-            task = rpc_request_queue.get()
+            task, response_slot = rpc_request_queue.get()
             try:
                 res = task()
             except Exception as e:
                 res = f"GUI task error: {e}"
-            rpc_response_queue.put(res)
+            response_slot.put(res)
     finally:
         _gui_tasks_running = False
 
@@ -4437,11 +4454,15 @@ class FreeCADRPC:
                 with contextlib.redirect_stdout(output_buffer):
                     exec(code, globals())
                 FreeCAD.Console.PrintMessage("Python code executed successfully.\n")
-                _release_viewport_lock()
                 return True
-            except Exception as e:
+            except Exception:
+                captured = output_buffer.getvalue()
+                detail = "Error executing Python code:\n" + traceback.format_exc()
+                if captured:
+                    detail += "\nCaptured output before error:\n" + captured
+                return detail
+            finally:
                 _release_viewport_lock()
-                return f"Error executing Python code: {e}\n"
 
         rpc_request_queue.put(task)
         res = rpc_response_queue.get(timeout=self.TIMEOUT)
@@ -4456,7 +4477,7 @@ class FreeCADRPC:
             )
             return {
                 "success": True,
-                "message": "Python code execution scheduled. \nOutput: "
+                "message": "Python code executed.\nOutput:\n"
                 + output_buffer.getvalue(),
             }
         return {"success": False, "error": res}
