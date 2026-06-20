@@ -430,7 +430,7 @@
     font-size: var(--text-3xl);
     line-height: var(--text-3xl--line-height);
     text-align: center;
-    margin-block-end: var(--spacing-g4);
+    margin-bottom: var(--spacing-g4);
   }
 
   .page-section {
