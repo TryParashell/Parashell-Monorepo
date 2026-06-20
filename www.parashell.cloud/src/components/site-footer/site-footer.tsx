@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { LiquidMetal } from "@paper-design/shaders-react";
+import { Copyright } from "lucide-react";
 
 const BACK_TOKEN = "--background";
 const TINT_TOKEN = "--primary";
@@ -66,6 +67,19 @@ export function SiteFooter() {
   return (
     <footer className="w-full px-g2 pt-g4">
       <div className="container">
+        <div className="flex items-center justify-between">
+          <p className="flex items-center gap-1.5">
+            <Copyright className="size-4" aria-hidden="true" />
+            {new Date().getFullYear()} Parashell
+          </p>
+          <nav className="flex items-center gap-2">
+            <a href="/terms">Terms</a>
+            <span aria-hidden="true">|</span>
+            <a href="/privacy">Privacy</a>
+            <span aria-hidden="true">|</span>
+            <a href="/cookies">Cookies</a>
+          </nav>
+        </div>
         {colors ? (
           <LiquidMetal
             width="100%"
