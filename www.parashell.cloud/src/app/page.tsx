@@ -18,7 +18,7 @@ export default function Home() {
         .
       </h1>
       <HeroActions />
-      <div className="mt-40">
+      <div className="mt-20">
         <HeroGrainGradient />
       </div>
     </main>

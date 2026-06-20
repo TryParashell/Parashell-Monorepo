@@ -1,11 +1,13 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import Link from "next/link";
 import { LiquidMetal } from "@paper-design/shaders-react";
 import { Copyright } from "lucide-react";
 
 const BACK_TOKEN = "--background";
 const TINT_TOKEN = "--primary";
+const CURRENT_YEAR = new Date().getFullYear();
 
 interface ResolvedColors {
   colorBack: string;
@@ -70,20 +72,20 @@ export function SiteFooter() {
         <div className="flex items-center justify-between">
           <p className="flex items-center gap-1.5">
             <Copyright className="size-4" aria-hidden="true" />
-            {new Date().getFullYear()} Parashell
+            {CURRENT_YEAR} Parashell
           </p>
           <nav className="flex items-center gap-2">
-            <a href="/legal/terms" className="footer-link">
+            <Link href="/legal/terms" className="footer-link">
               Terms
-            </a>
+            </Link>
             <span aria-hidden="true">|</span>
-            <a href="/legal/privacy" className="footer-link">
+            <Link href="/legal/privacy" className="footer-link">
               Privacy
-            </a>
+            </Link>
             <span aria-hidden="true">|</span>
-            <a href="/legal/cookies" className="footer-link">
+            <Link href="/legal/cookies" className="footer-link">
               Cookies
-            </a>
+            </Link>
           </nav>
         </div>
         {colors ? (
