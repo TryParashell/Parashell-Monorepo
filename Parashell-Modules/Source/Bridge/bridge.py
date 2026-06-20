@@ -727,6 +727,23 @@ class ParashellConnection:
             logger.error(f"Error getting ortho views: {e}")
             return {}
 
+    def get_sketch_view(
+        self,
+        doc_name: str,
+        sketch_name: str,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> str | None:
+        try:
+            result = self.server.check_screenshot_support()
+            if not result.get("success", False) or not result.get("supported", False):
+                logger.info("Screenshot unavailable in current view")
+                return None
+            return self.server.get_sketch_view(doc_name, sketch_name, width, height)
+        except Exception as e:
+            logger.error(f"Error getting sketch view: {e}")
+            return None
+
     def take_snapshot(self, doc_name: str, include_subelements: bool) -> dict[str, Any]:
         return self.server.take_snapshot(doc_name, include_subelements)
 
@@ -1342,12 +1359,15 @@ def create_object(
         }
         parashell = get_parashell_connection()
         res = parashell.create_object(doc_name, obj_data, transaction_id)
-        screenshot = parashell.get_active_screenshot()
         if res["success"]:
-            response = text_response(
-                f"Object '{res['object_name']}' created successfully"
-            )
+            created_name = res["object_name"]
+            if str(obj_type).startswith("Sketcher::SketchObject"):
+                screenshot = parashell.get_sketch_view(doc_name, created_name)
+            else:
+                screenshot = parashell.get_active_screenshot()
+            response = text_response(f"Object '{created_name}' created successfully")
         else:
+            screenshot = parashell.get_active_screenshot()
             response = text_response(f"Failed to create object: {res['error']}")
         return add_screenshot_if_available(
             response, screenshot, state.only_text_feedback
@@ -2112,7 +2132,7 @@ def edit_sketch_geometry(
         res = parashell.edit_sketch_geometry(
             doc_name, sketch_name, operation, geometry, delete_indices, recompute
         )
-        screenshot = parashell.get_active_screenshot()
+        screenshot = parashell.get_sketch_view(doc_name, sketch_name)
         if res.get("success"):
             response = json_response(
                 {
@@ -2189,7 +2209,7 @@ def add_sketch_constraints(
         res = parashell.add_sketch_constraints(
             doc_name, sketch_name, constraints, recompute
         )
-        screenshot = parashell.get_active_screenshot()
+        screenshot = parashell.get_sketch_view(doc_name, sketch_name)
         if res.get("success"):
             response = json_response(
                 {
@@ -2234,7 +2254,7 @@ def clear_sketch_constraints(
         res = parashell.clear_sketch_constraints(
             doc_name, sketch_name, indices, recompute
         )
-        screenshot = parashell.get_active_screenshot()
+        screenshot = parashell.get_sketch_view(doc_name, sketch_name)
         if res.get("success"):
             response = json_response(
                 {
