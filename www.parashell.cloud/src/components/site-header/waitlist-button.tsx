@@ -1,9 +1,9 @@
-import { RainbowButton } from "@/components/ui/rainbow-button";
+import { Button } from "@/components/ui/button";
 
 export function WaitlistButton() {
   return (
-    <RainbowButton type="button" variant="outline" size="sm">
-        Waitlist
-    </RainbowButton>
+    <Button type="button" variant="outline" size="sm">
+      Waitlist
+    </Button>
   );
 }

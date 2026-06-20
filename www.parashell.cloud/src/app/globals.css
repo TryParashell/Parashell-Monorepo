@@ -424,6 +424,13 @@
     margin-inline: auto;
   }
 
+  .page-heading {
+    font-family: var(--font-heading);
+    font-size: var(--text-3xl);
+    line-height: var(--text-3xl--line-height);
+    text-align: center;
+  }
+
   .page-section {
     width: calc(100vw - 2 * var(--spacing-g2));
     max-width: var(--max-width-container);
