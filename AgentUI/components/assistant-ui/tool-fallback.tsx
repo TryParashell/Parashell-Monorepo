@@ -12,12 +12,12 @@ import {
   TOP_LEVEL_TOOLTIP_KEY,
   sanitizeTopLevelTooltip,
 } from "@/lib/mcp/tools";
-import { formatToolName, toolIconSrc } from "@/lib/tool-display";
+import { formatToolName, randomToolIconSrc } from "@/lib/tool-display";
 import { cn } from "@/lib/utils";
 
 const ToolFallbackImpl: ToolCallMessagePartComponent = ({ toolName, args }) => {
   const label = useMemo(() => formatToolName(toolName), [toolName]);
-  const iconSrc = useMemo(() => toolIconSrc(toolName), [toolName]);
+  const iconSrc = useMemo(() => randomToolIconSrc(), []);
 
   const tooltip = useMemo(() => {
     const value = (args as Record<string, unknown> | undefined)?.[
@@ -31,7 +31,7 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({ toolName, args }) => {
   return (
     <div
       data-slot="tool-fallback-root"
-      className="aui-tool-fallback-root mb-3 w-full"
+      className="aui-tool-fallback-root w-full"
     >
       <Tooltip>
         <TooltipTrigger asChild>

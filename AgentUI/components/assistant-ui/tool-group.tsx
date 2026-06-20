@@ -4,6 +4,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PropsWithChildren,
@@ -18,7 +19,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { StatusText } from "@/components/assistant-ui/status-text";
-import { formatToolName, toolIconSrc } from "@/lib/tool-display";
+import { formatToolName, randomToolIconSrc } from "@/lib/tool-display";
 import { cn } from "@/lib/utils";
 
 const ANIMATION_DURATION = 200;
@@ -34,7 +35,7 @@ function ToolCallGroupImpl({
   children,
 }: ToolCallGroupProps) {
   const label = formatToolName(toolName);
-  const iconSrc = toolIconSrc(toolName);
+  const iconSrc = useMemo(() => randomToolIconSrc(), []);
   const count = indices.length;
   const lastIndex = indices[count - 1];
 
@@ -71,7 +72,7 @@ function ToolCallGroupImpl({
       data-slot="tool-group-root"
       open={open}
       onOpenChange={handleOpenChange}
-      className="aui-tool-group-root mb-3 w-full"
+      className="aui-tool-group-root w-full"
       style={
         {
           "--animation-duration": `${ANIMATION_DURATION}ms`,

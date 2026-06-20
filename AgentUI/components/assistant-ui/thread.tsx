@@ -30,6 +30,7 @@ import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button
 import { MarkdownText } from "@/components/assistant-ui/markdown-text";
 import { ToolFallback } from "@/components/assistant-ui/tool-fallback";
 import { ToolCallGroup } from "@/components/assistant-ui/tool-group";
+import { ToolCallsGroup } from "@/components/assistant-ui/tool-calls-group";
 import { Reasoning } from "@/components/assistant-ui/reasoning";
 import { ReasoningGroupByIndices } from "@/components/assistant-ui/reasoning-group";
 import {
@@ -55,6 +56,7 @@ import { ArrowUpIcon, KeyReturnIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
 
+const TOOL_CALLS_GROUP_KEY = "group-tool-calls";
 const TOOL_GROUP_PREFIX = "group-tool:";
 const REASONING_GROUP_KEY = "group-reasoning";
 
@@ -69,7 +71,7 @@ function groupAssistantParts(
   if (part.type === "reasoning") return [REASONING_GROUP_KEY];
   if (part.type === "tool-call") {
     if (HIDDEN_TOOLS.has(part.toolName)) return null;
-    return [`${TOOL_GROUP_PREFIX}${part.toolName}`];
+    return [TOOL_CALLS_GROUP_KEY, `${TOOL_GROUP_PREFIX}${part.toolName}`];
   }
   return null;
 }
@@ -364,6 +366,13 @@ function AssistantMessage() {
         <MessagePrimitive.GroupedParts groupBy={groupAssistantParts}>
           {({ part, children }) => {
             if ("indices" in part) {
+              if (part.type === TOOL_CALLS_GROUP_KEY) {
+                return (
+                  <ToolCallsGroup indices={part.indices}>
+                    {children}
+                  </ToolCallsGroup>
+                );
+              }
               if (part.type.startsWith(TOOL_GROUP_PREFIX)) {
                 const toolName = part.type.slice(TOOL_GROUP_PREFIX.length);
                 return (

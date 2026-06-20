@@ -10,14 +10,7 @@ export function formatToolName(toolName: string): string {
     .join(" ");
 }
 
-function pickIconIndex(toolName: string): number {
-  let hash = 0;
-  for (let i = 0; i < toolName.length; i++) {
-    hash = (hash * 31 + toolName.charCodeAt(i)) | 0;
-  }
-  return (Math.abs(hash) % TCONTROL_ICON_COUNT) + 1;
-}
-
-export function toolIconSrc(toolName: string): string {
-  return `/ui-assets/icons/TControl-${pickIconIndex(toolName)}.svg`;
+export function randomToolIconSrc(): string {
+  const index = Math.floor(Math.random() * TCONTROL_ICON_COUNT) + 1;
+  return `/ui-assets/icons/TControl-${index}.svg`;
 }

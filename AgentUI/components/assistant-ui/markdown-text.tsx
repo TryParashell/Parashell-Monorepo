@@ -14,13 +14,17 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
-import { type FC, memo, useState } from "react";
+import { type ComponentPropsWithoutRef, type FC, memo, useState } from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
 import { PixelImage } from "@/components/magicui/pixel-image";
 import { Backlight } from "@/components/magicui/backlight";
 import { cn } from "@/lib/utils";
+
+type MarkdownNode = {
+  children?: ReadonlyArray<{ type?: string; tagName?: string }>;
+};
 
 const sanitizeSchema = {
   ...defaultSchema,
@@ -142,7 +146,11 @@ const defaultComponents = memoizeMarkdownComponents({
       {...props}
     />
   ),
-  p: ({ className, node, ...props }) => {
+  p: ({
+    className,
+    node,
+    ...props
+  }: ComponentPropsWithoutRef<"p"> & { node?: MarkdownNode }) => {
     const hasImageChild =
       node?.children?.some(
         (child) => child.type === "element" && child.tagName === "img",
