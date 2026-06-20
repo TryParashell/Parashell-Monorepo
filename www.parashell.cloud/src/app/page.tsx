@@ -1,3 +1,5 @@
+import { HeroGrainGradient } from "@/components/home/hero-grain-gradient";
+
 export default function Home() {
   return (
     <main className="page-shell py-24">
@@ -6,6 +8,9 @@ export default function Home() {
         <br />
         for creating and editing large assemblies.
       </h1>
+      <div className="mt-g3">
+        <HeroGrainGradient />
+      </div>
     </main>
   );
 }
