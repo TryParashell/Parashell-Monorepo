@@ -15,6 +15,7 @@
   --spacing-g1: var(--spacing-g);
   --spacing-g2: calc(var(--spacing-g) * 2);
   --spacing-g3: calc(var(--spacing-g) * 3);
+  --spacing-g4: calc(var(--spacing-g) * 4);
   --site-header-height: 56px;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -429,6 +430,7 @@
     font-size: var(--text-3xl);
     line-height: var(--text-3xl--line-height);
     text-align: center;
+    margin-block-end: var(--spacing-g4);
   }
 
   .page-section {
