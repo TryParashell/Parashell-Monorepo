@@ -1,6 +1,7 @@
 import { SiteLogo } from "@/components/site-header/site-logo";
 import { MainNav } from "@/components/site-header/main-nav";
 import { MobileNav } from "@/components/site-header/mobile-nav";
+import { WaitlistButton } from "@/components/site-header/waitlist-button";
 
 export function SiteHeader() {
   return (
@@ -12,7 +13,8 @@ export function SiteHeader() {
         <div className="justify-self-center">
           <MainNav />
         </div>
-        <div className="justify-self-end">
+        <div className="flex items-center gap-2 justify-self-end">
+          <WaitlistButton />
           <MobileNav />
         </div>
       </div>
