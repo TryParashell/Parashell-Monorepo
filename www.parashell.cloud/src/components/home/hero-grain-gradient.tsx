@@ -66,7 +66,10 @@ export function HeroGrainGradient() {
 
   return (
     <Backlight>
-      <div className="aspect-video w-full overflow-hidden rounded-lg border border-border">
+      <div
+        id="video"
+        className="aspect-video w-full overflow-hidden rounded-lg border border-border"
+      >
         {palette ? (
           <GrainGradient
             width="100%"
