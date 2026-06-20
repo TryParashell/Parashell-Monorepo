@@ -2,10 +2,8 @@
 
 import * as React from "react";
 import { useAssistantRuntime } from "@assistant-ui/react";
-import type { Icon } from "@phosphor-icons/react";
 import {
   ArchiveIcon,
-  ChatIcon,
   InfoIcon,
   StarIcon,
   TrashIcon,
@@ -22,7 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useChatSessionStore } from "@/lib/chat-session-store";
 import { archiveChatSession, deleteChatSession } from "@/lib/chat-session-sync";
-import { resolvePhosphorIcon } from "@/lib/phosphor-icon";
+import { TitleIconMorph } from "@/components/assistant-ui/title-icon-morph";
 import { DiaTextReveal } from "@/components/magicui/dia-text-reveal";
 import { cn } from "@/lib/utils";
 
@@ -38,50 +36,6 @@ const REVEAL_COLORS = [
   "var(--ps-link)",
 ];
 const FRESH_SESSION_MS = 4000;
-
-function TitleIconMorph({ iconName }: { iconName: string }) {
-  const [layers, setLayers] = React.useState<
-    { key: number; name: string; out?: boolean }[]
-  >(() => [{ key: 0, name: iconName }]);
-  const keyRef = React.useRef(0);
-  const prevRef = React.useRef(iconName);
-
-  React.useEffect(() => {
-    if (iconName === prevRef.current) return;
-    prevRef.current = iconName;
-    keyRef.current += 1;
-    const nextKey = keyRef.current;
-    setLayers((current) => [
-      ...current.map((layer) => ({ ...layer, out: true })),
-      { key: nextKey, name: iconName },
-    ]);
-    const timer = setTimeout(() => {
-      setLayers([{ key: nextKey, name: iconName }]);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [iconName]);
-
-  return (
-    <span className="relative size-4">
-      {layers.map((layer) => {
-        const Resolved: Icon = resolvePhosphorIcon(layer.name) ?? ChatIcon;
-        return (
-          <Resolved
-            key={layer.key}
-            weight="duotone"
-            aria-hidden
-            className={cn(
-              "absolute inset-0 size-4 duration-300",
-              layer.out
-                ? "animate-out fade-out-0 zoom-out-50 fill-mode-forwards"
-                : "animate-in fade-in-0 zoom-in-50",
-            )}
-          />
-        );
-      })}
-    </span>
-  );
-}
 
 export function ChatTitle({ className }: { className?: string }) {
   const runtime = useAssistantRuntime();

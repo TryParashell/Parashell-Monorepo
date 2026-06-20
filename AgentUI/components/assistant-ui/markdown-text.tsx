@@ -12,29 +12,22 @@ import {
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
-import rehypeRaw from "rehype-raw";
-import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
-import { type FC, memo, useState } from "react";
+import { type FC, type ComponentProps, memo, useState } from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
-import { PixelImage } from "@/components/magicui/pixel-image";
-import { Backlight } from "@/components/magicui/backlight";
+import { MarkdownImage } from "@/components/assistant-ui/markdown-image";
 import { cn } from "@/lib/utils";
 
-const sanitizeSchema = {
-  ...defaultSchema,
-  attributes: {
-    ...defaultSchema.attributes,
-    "*": [...(defaultSchema.attributes?.["*"] ?? []), "className"],
-  },
+type MarkdownParagraphProps = ComponentProps<"p"> & {
+  node?: { children?: Array<{ type?: string; tagName?: string }> };
 };
 
 const MarkdownTextImpl = () => {
   return (
     <MarkdownTextPrimitive
       remarkPlugins={[remarkGfm, remarkMath]}
-      rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}
+      rehypePlugins={[rehypeKatex]}
       className="aui-md"
       components={defaultComponents}
     />
@@ -142,7 +135,7 @@ const defaultComponents = memoizeMarkdownComponents({
       {...props}
     />
   ),
-  p: ({ className, node, ...props }) => {
+  p: ({ className, node, ...props }: MarkdownParagraphProps) => {
     const hasImageChild =
       node?.children?.some(
         (child) => child.type === "element" && child.tagName === "img",
@@ -248,14 +241,7 @@ const defaultComponents = memoizeMarkdownComponents({
     <li className={cn("aui-md-li leading-normal", className)} {...props} />
   ),
   img: ({ alt, src }) => (
-    <Backlight blur={24} className="my-2.5 w-fit">
-      <PixelImage
-        src={typeof src === "string" ? src : ""}
-        alt={alt ?? ""}
-        customGrid={{ rows: 4, cols: 6 }}
-        grayscaleAnimation
-      />
-    </Backlight>
+    <MarkdownImage src={typeof src === "string" ? src : ""} alt={alt ?? ""} />
   ),
   sup: ({ className, ...props }) => (
     <sup

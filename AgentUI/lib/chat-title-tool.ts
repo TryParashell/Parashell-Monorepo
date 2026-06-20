@@ -4,7 +4,7 @@ import * as React from "react";
 import type { AssistantRuntime, Tool } from "@assistant-ui/react";
 
 import { useChatSessionStore } from "./chat-session-store";
-import { DEFAULT_ICON_NAME, resolvePhosphorIcon } from "./phosphor-icon";
+import { DEFAULT_ICON_NAME, resolvePhosphorIconAsync } from "./phosphor-icon";
 
 export const SET_CHAT_NAME_TOOL = "set_chat_name";
 
@@ -62,10 +62,9 @@ function createSetChatNameTool(): Tool {
         typeof rawArgs?.icon === "string" ? rawArgs.icon.trim() : "";
 
       const name = rawName.length > 0 ? rawName : DEFAULT_NAME;
-      const icon =
-        rawIcon.length > 0 && resolvePhosphorIcon(rawIcon) !== null
-          ? rawIcon
-          : DEFAULT_ICON_NAME;
+      const resolvedIcon =
+        rawIcon.length > 0 ? await resolvePhosphorIconAsync(rawIcon) : null;
+      const icon = resolvedIcon !== null ? rawIcon : DEFAULT_ICON_NAME;
 
       store.createSession({ name, icon });
 

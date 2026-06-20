@@ -30,9 +30,8 @@ import {
   openChatSession,
   startNewChat,
 } from "@/lib/chat-session-sync";
-import { resolvePhosphorIcon } from "@/lib/phosphor-icon";
+import { usePhosphorIcon } from "@/lib/use-phosphor-icon";
 import { cn } from "@/lib/utils";
-
 const MAX_VISIBLE = 50;
 const MAX_TITLE_CHARS = 17;
 
@@ -57,7 +56,7 @@ function ChatRow({
   const toggleStarred = useChatSessionStore((s) => s.toggleStarred);
   const activeId = useChatSessionStore((s) => s.activeId);
 
-  const Icon = resolvePhosphorIcon(session.icon);
+  const Icon = usePhosphorIcon(session.icon);
   const isActive = activeId === session.id;
 
   const open = () => {

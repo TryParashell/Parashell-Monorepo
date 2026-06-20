@@ -75,9 +75,17 @@ function groupAssistantParts(
 }
 
 function ThreadTopBar() {
+  const isRunning = useAuiState((s) => s.thread.isRunning);
   return (
     <div className="animate-in slide-in-from-top-2 fade-in absolute inset-x-0 top-0 z-30 duration-300 ease-out">
-      <div className="@container flex h-9 items-center gap-2 border-b bg-background/55 px-3 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/40">
+      <div
+        className={cn(
+          "@container flex h-9 items-center gap-2 border-b px-3",
+          isRunning
+            ? "bg-background/95"
+            : "bg-background/55 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/40",
+        )}
+      >
         <ChatTitle />
         <div className="ml-auto flex shrink-0 items-center">
           <ChatsCommand />
