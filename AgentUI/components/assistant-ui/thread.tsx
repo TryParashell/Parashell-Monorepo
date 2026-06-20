@@ -187,10 +187,10 @@ function Composer() {
     <ComposerPrimitive.Unstable_TriggerPopoverRoot>
       <div className="relative flex w-full flex-col">
         <DocumentMentionPopover />
-        <ComposerPrimitive.Root className="relative flex w-full flex-col">
+        <ComposerPrimitive.Root className="relative z-10 flex w-full flex-col">
           <ComposerPrimitive.AttachmentDropzone
             className={cn(
-              "relative flex w-full flex-col rounded-2xl border border-input bg-transparent px-1 pt-2 outline-none transition-shadow data-[dragging=true]:border-dashed data-[dragging=true]:border-ring data-[dragging=true]:bg-accent/50",
+              "relative flex w-full flex-col rounded-2xl border border-input bg-background px-1 pt-2 outline-none transition-shadow data-[dragging=true]:border-dashed data-[dragging=true]:border-ring data-[dragging=true]:bg-accent/50",
               !isRunning &&
                 "has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/20",
             )}

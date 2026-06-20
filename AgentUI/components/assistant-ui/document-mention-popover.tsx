@@ -227,6 +227,24 @@ function MentionPanelBody() {
   );
 }
 
+function MentionPanelContent() {
+  const scope = unstable_useTriggerPopoverScopeContextOptional();
+  if (!scope?.open) return null;
+  return (
+    <>
+      <div className="flex items-center justify-between border-b border-border/60 px-3 py-2">
+        <span className="text-xs font-medium text-muted-foreground">
+          Reference from Parashell
+        </span>
+        <span className="font-mono text-[10px] text-muted-foreground/70">
+          name::object
+        </span>
+      </div>
+      <MentionPanelBody />
+    </>
+  );
+}
+
 export function DocumentMentionPopover() {
   const documents = useDocumentTreeStore((s) => s.documents);
   const items = React.useMemo(
@@ -244,21 +262,14 @@ export function DocumentMentionPopover() {
       char="@"
       adapter={adapter}
       className={cn(
-        "animate-in fade-in slide-in-from-bottom-1 absolute inset-x-0 bottom-full z-50 mb-2 overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg duration-150",
+        "absolute inset-x-0 bottom-full z-0 origin-bottom translate-y-6 overflow-hidden rounded-md border bg-popover pb-7 text-popover-foreground shadow-md",
+        "animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-4 duration-200",
       )}
     >
       <ComposerPrimitive.Unstable_TriggerPopover.Directive
         formatter={documentReferenceFormatter}
       />
-      <div className="flex items-center justify-between border-b border-border/60 px-3 py-2">
-        <span className="text-xs font-medium text-muted-foreground">
-          Reference from Parashell
-        </span>
-        <span className="font-mono text-[10px] text-muted-foreground/70">
-          name::object
-        </span>
-      </div>
-      <MentionPanelBody />
+      <MentionPanelContent />
     </ComposerPrimitive.Unstable_TriggerPopover>
   );
 }
