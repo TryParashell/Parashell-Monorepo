@@ -781,6 +781,9 @@ class ParashellConnection:
     def get_object(self, doc_name: str, obj_name: str) -> dict[str, Any]:
         return self.server.get_object(doc_name, obj_name)
 
+    def get_selection(self) -> dict[str, Any]:
+        return self.server.get_selection()
+
     def create_spreadsheet(
         self, doc_name: str, name: str, label: str | None = None
     ) -> dict[str, Any]:
@@ -4787,6 +4790,17 @@ def request_file_save(
 def list_documents(ctx: Context) -> list[TextContent]:
     """Get the list of currently open documents in Parashell."""
     return json_response(get_parashell_connection().list_documents())
+
+
+@mcp.tool()
+def get_selection(ctx: Context) -> list[TextContent]:
+    """Get the objects the user currently has selected in the Parashell viewport.
+
+    Returns each selected object with its document, internal name, label, TypeId,
+    and any selected sub-elements (such as Face1, Edge3, Vertex2). Use this to
+    resolve what the user means by "this", "that", or "the selected" object.
+    """
+    return json_response(get_parashell_connection().get_selection())
 
 
 @mcp.tool()

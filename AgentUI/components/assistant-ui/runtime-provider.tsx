@@ -11,6 +11,7 @@ import { lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import { FileUploadAttachmentAdapter } from "@/lib/attachment-adapter";
 import { useModelStore } from "@/lib/model-store";
 import { useMcp } from "@/lib/mcp/use-mcp";
+import { useSelectionContext } from "@/lib/use-selection-context";
 import { useChatTitleTool } from "@/lib/chat-title-tool";
 import { useFollowUpTool } from "@/lib/follow-up-tool";
 import { useChatSessionSaver } from "@/lib/chat-session-sync";
@@ -86,6 +87,7 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
   });
 
   useMcp(runtime);
+  useSelectionContext(runtime);
   useChatTitleTool(runtime);
   useFollowUpTool(runtime);
   useChatSessionSaver(runtime);

@@ -44,6 +44,7 @@ import { MessageStats } from "@/components/assistant-ui/message-stats";
 import { SettingsCommand } from "@/components/assistant-ui/settings-command";
 import { ChatTitle } from "@/components/assistant-ui/chat-title";
 import { ChatsCommand } from "@/components/assistant-ui/chats-command";
+import { DocumentMentionPopover } from "@/components/assistant-ui/document-mention-popover";
 import { Backlight } from "@/components/magicui/backlight";
 import { ShineBorder } from "@/components/magicui/shine-border";
 import { SET_CHAT_NAME_TOOL } from "@/lib/chat-title-tool";
@@ -183,27 +184,32 @@ function Composer() {
     : "Ask Parashell to add features, run a simulation or get creative";
 
   return (
-    <ComposerPrimitive.Root className="relative flex w-full flex-col">
-      <ComposerPrimitive.AttachmentDropzone
-        className={cn(
-          "relative flex w-full flex-col rounded-2xl border border-input bg-transparent px-1 pt-2 outline-none transition-shadow data-[dragging=true]:border-dashed data-[dragging=true]:border-ring data-[dragging=true]:bg-accent/50",
-          !isRunning &&
-            "has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/20",
-        )}
-      >
-        <ComposerShineBorder />
-        <ContextGauge className="absolute top-3 right-3 z-10" />
-        <ComposerAttachments />
-        <ComposerPrimitive.Input
-          placeholder={placeholder}
-          className="mb-1 max-h-32 min-h-14 w-full resize-none bg-transparent pt-2 pr-10 pb-3 pl-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-0"
-          rows={1}
-          autoFocus
-          aria-label="Message input"
-        />
-        <ComposerAction />
-      </ComposerPrimitive.AttachmentDropzone>
-    </ComposerPrimitive.Root>
+    <ComposerPrimitive.Unstable_TriggerPopoverRoot>
+      <div className="relative flex w-full flex-col">
+        <DocumentMentionPopover />
+        <ComposerPrimitive.Root className="relative flex w-full flex-col">
+          <ComposerPrimitive.AttachmentDropzone
+            className={cn(
+              "relative flex w-full flex-col rounded-2xl border border-input bg-transparent px-1 pt-2 outline-none transition-shadow data-[dragging=true]:border-dashed data-[dragging=true]:border-ring data-[dragging=true]:bg-accent/50",
+              !isRunning &&
+                "has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/20",
+            )}
+          >
+            <ComposerShineBorder />
+            <ContextGauge className="absolute top-3 right-3 z-10" />
+            <ComposerAttachments />
+            <ComposerPrimitive.Input
+              placeholder={placeholder}
+              className="mb-1 max-h-32 min-h-14 w-full resize-none bg-transparent pt-2 pr-10 pb-3 pl-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-0"
+              rows={1}
+              autoFocus
+              aria-label="Message input"
+            />
+            <ComposerAction />
+          </ComposerPrimitive.AttachmentDropzone>
+        </ComposerPrimitive.Root>
+      </div>
+    </ComposerPrimitive.Unstable_TriggerPopoverRoot>
   );
 }
 
