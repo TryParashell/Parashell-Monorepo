@@ -453,7 +453,9 @@ def _show_code_approval_dialog(
     return outcome["decision"]
 
 
-def _show_file_save_dialog(doc_name: str, default_name: str, default_dir: str) -> dict:
+def _show_file_save_dialog(
+    doc_name: str, default_name: str, default_dir: str, on_done
+) -> None:
     QtCore = _resolve_qtcore()
     QtWidgets = _resolve_qtwidgets()
 
@@ -541,15 +543,20 @@ def _show_file_save_dialog(doc_name: str, default_name: str, default_dir: str) -
             preview.setText("Select a folder to continue.")
 
     def _choose_location():
-        chosen = QtWidgets.QFileDialog.getExistingDirectory(
-            dialog,
-            "Select save location",
-            state["directory"] or os.path.expanduser("~"),
-        )
-        if chosen:
-            state["directory"] = chosen
-            location_value.setText(chosen)
-            _refresh()
+        picker = QtWidgets.QFileDialog(dialog, "Select save location")
+        picker.setFileMode(QtWidgets.QFileDialog.FileMode.Directory)
+        picker.setOption(QtWidgets.QFileDialog.Option.ShowDirsOnly, True)
+        picker.setOption(QtWidgets.QFileDialog.Option.DontUseNativeDialog, True)
+        picker.setDirectory(state["directory"] or os.path.expanduser("~"))
+
+        def _picked(chosen):
+            if chosen:
+                state["directory"] = chosen
+                location_value.setText(chosen)
+                _refresh()
+
+        picker.fileSelected.connect(_picked)
+        picker.open()
 
     outcome = {"cancelled": True, "directory": None, "filename": None}
 
@@ -570,6 +577,16 @@ def _show_file_save_dialog(doc_name: str, default_name: str, default_dir: str) -
 
     _refresh()
 
+    delivered = {"done": False}
+
+    def _on_finished(_result):
+        if delivered["done"]:
+            return
+        delivered["done"] = True
+        on_done(dict(outcome))
+
+    dialog.finished.connect(_on_finished)
+
     dialog.setMinimumWidth(540)
     dialog.adjustSize()
     dialog.setSizeGripEnabled(False)
@@ -581,8 +598,10 @@ def _show_file_save_dialog(doc_name: str, default_name: str, default_dir: str) -
     y = anchor.y() - dialog.height() - margin
     dialog.move(max(x, 0), max(y, 0))
 
-    dialog.exec()
-    return outcome
+    dialog.setModal(True)
+    dialog.show()
+    dialog.raise_()
+    dialog.activateWindow()
 
 
 def _get_optional_app_type(name):
@@ -2121,6 +2140,11 @@ rpc_response_queue = _ResponseRouter()
 _rpc_dispatch_lock = threading.Lock()
 
 
+class _DeferredGuiTask:
+    def __init__(self, fn):
+        self.fn = fn
+
+
 def process_gui_tasks():
     global _gui_tasks_running
     if _gui_tasks_running:
@@ -2129,6 +2153,12 @@ def process_gui_tasks():
     try:
         while not rpc_request_queue.empty():
             task, response_slot = rpc_request_queue.get()
+            if isinstance(task, _DeferredGuiTask):
+                try:
+                    task.fn(response_slot)
+                except Exception as e:
+                    response_slot.put(f"GUI task error: {e}")
+                continue
             try:
                 res = task()
             except Exception as e:
@@ -7376,20 +7406,23 @@ class FreeCADRPC:
     def request_file_save(
         self, doc_name: str | None = None, suggested_name: str | None = None
     ) -> dict[str, Any]:
-        def task():
+        def deferred(response_slot):
             doc = (
                 FreeCAD.getDocument(doc_name)
                 if doc_name
                 else getattr(FreeCAD, "ActiveDocument", None)
             )
             if doc is None:
-                return {
-                    "__error__": (
-                        f"Document '{doc_name}' not found."
-                        if doc_name
-                        else "No active document."
-                    )
-                }
+                response_slot.put(
+                    {
+                        "__error__": (
+                            f"Document '{doc_name}' not found."
+                            if doc_name
+                            else "No active document."
+                        )
+                    }
+                )
+                return
             current = getattr(doc, "FileName", "") or ""
             default_name = suggested_name or (
                 os.path.splitext(os.path.basename(current))[0] if current else doc.Name
@@ -7397,38 +7430,44 @@ class FreeCADRPC:
             default_dir = (
                 os.path.dirname(current) if current else _default_autosave_dir()
             )
-            try:
-                result = _show_file_save_dialog(doc.Name, default_name, default_dir)
-            except Exception as e:
-                return {"__error__": f"Could not open save dialog: {e}"}
-            if not result or result.get("cancelled"):
-                return {
-                    "__ok__": {
-                        "document": doc.Name,
-                        "saved": False,
-                        "cancelled": True,
-                    }
-                }
-            directory = result["directory"]
-            filename = result["filename"]
-            full_path = os.path.join(directory, f"{filename}.FCStd")
-            try:
-                os.makedirs(directory, exist_ok=True)
-                doc.saveAs(full_path)
-            except Exception as e:
-                return {"__error__": f"Save failed: {e}"}
-            return {
-                "__ok__": {
-                    "document": doc.Name,
-                    "saved": True,
-                    "cancelled": False,
-                    "path": full_path,
-                    "directory": directory,
-                    "filename": f"{filename}.FCStd",
-                }
-            }
 
-        rpc_request_queue.put(task)
+            def on_done(result):
+                if not result or result.get("cancelled"):
+                    response_slot.put(
+                        {
+                            "__ok__": {
+                                "document": doc.Name,
+                                "saved": False,
+                                "cancelled": True,
+                            }
+                        }
+                    )
+                    return
+                directory = result["directory"]
+                filename = result["filename"]
+                full_path = os.path.join(directory, f"{filename}.FCStd")
+                try:
+                    os.makedirs(directory, exist_ok=True)
+                    doc.saveAs(full_path)
+                except Exception as e:
+                    response_slot.put({"__error__": f"Save failed: {e}"})
+                    return
+                response_slot.put(
+                    {
+                        "__ok__": {
+                            "document": doc.Name,
+                            "saved": True,
+                            "cancelled": False,
+                            "path": full_path,
+                            "directory": directory,
+                            "filename": f"{filename}.FCStd",
+                        }
+                    }
+                )
+
+            _show_file_save_dialog(doc.Name, default_name, default_dir, on_done)
+
+        rpc_request_queue.put(_DeferredGuiTask(deferred))
         res = rpc_response_queue.get(timeout=600)
         return _txn_result(res)
 
