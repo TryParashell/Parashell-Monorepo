@@ -17,13 +17,16 @@ function resolveToken(token: string): string {
     .getPropertyValue(token)
     .trim();
   const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
   const ctx = canvas.getContext("2d");
   if (!ctx || raw.length === 0) {
     return raw;
   }
-  ctx.fillStyle = "#000000";
   ctx.fillStyle = raw;
-  return ctx.fillStyle;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+  return `rgba(${r}, ${g}, ${b}, ${a / 255})`;
 }
 
 let cachedPalette: ResolvedPalette | null = null;
