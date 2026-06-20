@@ -242,8 +242,9 @@ def _compose_diff_image(
 
     padding = 6
     label_h = 24
+    summary_h = 30
     panel_w = target_w * 3 + padding * 4
-    panel_h = target_h + padding * 3 + label_h + 30
+    panel_h = target_h + padding * 3 + label_h + 30 + summary_h
     canvas = Image.new("RGB", (panel_w, panel_h), (22, 22, 22))
     draw = ImageDraw.Draw(canvas)
 
