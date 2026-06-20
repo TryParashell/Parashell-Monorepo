@@ -3694,12 +3694,11 @@ def _build_arch_opening_shape(
         FreeCAD.Rotation(FreeCAD.Vector(1, 0, 0), 90.0),
     )
     half_angle = math.degrees(math.asin((width / 2.0) / radius))
-    cap_h = radius - arch_h
-    cap_box = Part.makeBox(width + 2.0, depth + 2.0, cap_h + 1.0)
+    cap_box_bottom = center_z - radius - 1.0
+    cap_box_height = body_h - cap_box_bottom
+    cap_box = Part.makeBox(width + 2.0, depth + 2.0, cap_box_height)
     cap_box.Placement = FreeCAD.Placement(
-        FreeCAD.Vector(
-            -(width + 2.0) / 2.0, -(depth + 2.0) / 2.0, body_h - cap_h - 0.5
-        ),
+        FreeCAD.Vector(-(width + 2.0) / 2.0, -(depth + 2.0) / 2.0, cap_box_bottom),
         FreeCAD.Rotation(),
     )
     cap = cyl.cut(cap_box)
@@ -3873,16 +3872,20 @@ def _compute_pattern_placements(
 
         if full_circle:
             step = 360.0 / count
-        else:
+            indices = range(count) if include_first else range(1, count + 1)
+        elif include_first:
             step = total_angle / max(count - 1, 1)
+            indices = range(count)
+        else:
+            step = total_angle / count
+            indices = range(1, count + 1)
 
-        start_index = 0 if include_first else 1
-        for i in range(start_index, count + (0 if include_first else 1)):
+        for i in indices:
             angle = step * i
             rotation = FreeCAD.Rotation(axis, angle)
             translated_center = FreeCAD.Vector(center.x, center.y, center.z)
             placement = FreeCAD.Placement(
-                translated_center, rotation, translated_center
+                FreeCAD.Vector(0.0, 0.0, 0.0), rotation, translated_center
             )
             placements.append(placement)
         return placements
@@ -5021,7 +5024,7 @@ class FreeCADRPC:
                     try:
                         if clear_redo:
                             try:
-                                d.clearUndos()
+                                d.clearRedos()
                             except Exception:
                                 pass
                         try:
@@ -6024,7 +6027,6 @@ class FreeCADRPC:
                     for i, p in enumerate(placements):
                         new_obj = doc.addObject("Part::Feature", f"{prefix}{i + 1}")
                         copy = local_shape.copy()
-                        copy.Placement = p.multiply(copy.Placement)
                         new_obj.Shape = copy
                         new_obj.Placement = p.multiply(base_placement)
                         created_names.append(new_obj.Name)
@@ -6318,6 +6320,7 @@ class FreeCADRPC:
                     if entry["volume"] is not None
                 ]
                 max_operand_volume = max(known_volumes) if known_volumes else None
+                min_operand_volume = min(known_volumes) if known_volumes else None
                 sum_operand_volume = sum(known_volumes) if known_volumes else None
 
                 if op_norm in ("union", "fuse"):
@@ -6340,6 +6343,7 @@ class FreeCADRPC:
                     "result_volume": result_volume,
                     "operand_volumes": operand_volumes,
                     "max_operand_volume": max_operand_volume,
+                    "min_operand_volume": min_operand_volume,
                     "sum_operand_volume": sum_operand_volume,
                     "passed": None,
                     "violations": [],
@@ -6367,12 +6371,12 @@ class FreeCADRPC:
                             )
                     elif op_norm in ("intersect", "common"):
                         if (
-                            max_operand_volume is not None
-                            and result_volume > max_operand_volume + tolerance
+                            min_operand_volume is not None
+                            and result_volume > min_operand_volume + tolerance
                         ):
                             violations.append(
-                                f"intersection result volume {result_volume:.6f} exceeds the largest "
-                                f"operand volume {max_operand_volume:.6f}"
+                                f"intersection result volume {result_volume:.6f} exceeds the smallest "
+                                f"operand volume {min_operand_volume:.6f}"
                             )
                     else:
                         base_volume = (
