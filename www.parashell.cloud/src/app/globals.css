@@ -437,7 +437,7 @@
     margin-inline: auto;
   }
 
-  .grid-cursor {
+  .grid-24 {
     display: grid;
     grid-template-columns: repeat(24, 1fr);
     gap: var(--spacing-g1);
