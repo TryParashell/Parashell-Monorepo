@@ -73,11 +73,17 @@ export function SiteFooter() {
             {new Date().getFullYear()} Parashell
           </p>
           <nav className="flex items-center gap-2">
-            <a href="/terms">Terms</a>
+            <a href="/legal/terms" className="footer-link">
+              Terms
+            </a>
             <span aria-hidden="true">|</span>
-            <a href="/privacy">Privacy</a>
+            <a href="/legal/privacy" className="footer-link">
+              Privacy
+            </a>
             <span aria-hidden="true">|</span>
-            <a href="/cookies">Cookies</a>
+            <a href="/legal/cookies" className="footer-link">
+              Cookies
+            </a>
           </nav>
         </div>
         {colors ? (
