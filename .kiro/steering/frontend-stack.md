@@ -38,6 +38,28 @@ Add components through the ShadCN CLI (`pnpm dlx shadcn@latest add <component>`)
 
 Use the MCP to its maximum to interface with ShadCN
 
+Immediately after the ShadCN init completes, install the full MagicUI component set by default:
+
+```bash
+pnpm dlx shadcn@latest add @magicui --all -y
+```
+
+This is not optional. Every fresh frontend gets MagicUI added right after ShadCN, before any feature work begins.
+
+### MagicUI
+
+MagicUI is added as part of the standard ShadCN setup (see the command above). Treat MagicUI components as available building blocks for animated and decorative UI, and add any additional MagicUI items through the ShadCN CLI/registry rather than hand-copying source.
+
+### Paper Shaders
+
+Install Paper Shaders by default as part of every frontend setup:
+
+```bash
+pnpm add @paper-design/shaders-react
+```
+
+Use `@paper-design/shaders-react` for shader-based backgrounds and effects. Add this package whenever scaffolding a new frontend, alongside the ShadCN and MagicUI setup.
+
 ### Radix UI (latest)
 
 Use the latest stable release of the unified `radix-ui` package. Web search for the current version before installing.
@@ -90,4 +112,6 @@ Whenever you scaffold or upgrade a frontend:
 2. Pin Next.js to its latest major (minimum 16) and install the latest stable of the others.
 3. Confirm React and `react-dom` satisfy the Next.js minimum and match each other.
 4. Run the ShadCN init command exactly as specified above.
-5. Verify installed versions with `pnpm why <package>` before continuing.
+5. Add the full MagicUI set with `pnpm dlx shadcn@latest add @magicui --all -y`.
+6. Install Paper Shaders with `pnpm add @paper-design/shaders-react`.
+7. Verify installed versions with `pnpm why <package>` before continuing.
