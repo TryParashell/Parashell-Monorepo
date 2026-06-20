@@ -50,30 +50,38 @@ def collect_extensions(
     source_dir: Path,
     work_dir: Path,
     skip_compile: set[str],
-) -> list[tuple[str, str]]:
+) -> tuple[list[tuple[str, str]], dict[str, str]]:
     extensions: list[tuple[str, str]] = []
+    out_subdirs: dict[str, str] = {}
 
-    for entry in sorted(source_dir.iterdir()):
+    for entry in sorted(source_dir.rglob("*")):
         if not entry.is_file():
+            continue
+        rel = entry.relative_to(source_dir)
+        if any(part == "__pycache__" for part in rel.parts):
             continue
         if entry.name in ALWAYS_ALLOWED_ASSETS:
             continue
         if entry.suffix != ".py":
             continue
-        if entry.name in skip_compile:
+        if entry.name in skip_compile or rel.as_posix() in skip_compile:
             continue
 
-        if entry.name == FREECAD_INIT:
+        is_top_level = len(rel.parts) == 1
+
+        if is_top_level and entry.name == FREECAD_INIT:
             target_name = compiled_init_basename(module)
-        elif entry.name == FREECAD_INITGUI:
+        elif is_top_level and entry.name == FREECAD_INITGUI:
             target_name = compiled_initgui_basename(module)
         elif entry.name == PACKAGE_INIT:
             content = entry.read_text(encoding="utf-8").strip()
             if not content:
                 continue
-            target_name = "__init__"
+            target_name = "__init__" if is_top_level else f"{rel.parent.name}__init__"
         else:
             target_name = entry.stem
+
+        out_subdir = "" if is_top_level else rel.parent.as_posix()
 
         target_filename = f"{target_name}.py"
         target_path = work_dir / target_filename
@@ -81,13 +89,14 @@ def collect_extensions(
         if target_path.exists():
             raise SystemExit(
                 f"Naming collision: '{target_filename}' already staged. "
-                f"Source file '{entry.name}' would overwrite an existing target."
+                f"Source file '{rel.as_posix()}' would overwrite an existing target."
             )
 
         shutil.copy2(entry, target_path)
         extensions.append((target_filename, target_name))
+        out_subdirs[target_name] = out_subdir
 
-    return extensions
+    return extensions, out_subdirs
 
 
 def compile_module(
@@ -117,7 +126,9 @@ def compile_module(
     work_dir.mkdir(parents=True)
 
     try:
-        extensions = collect_extensions(module, source_dir, work_dir, skip_compile)
+        extensions, out_subdirs = collect_extensions(
+            module, source_dir, work_dir, skip_compile
+        )
         if not extensions:
             raise SystemExit(f"No Python source files to compile in {source_dir}")
 
@@ -142,7 +153,11 @@ def compile_module(
                     subprocess.run(["strip", "--strip-all", str(compiled)], check=False)
                 elif compiled.suffix == ".pyd":
                     subprocess.run(["strip", str(compiled)], check=False)
-                shutil.copy2(compiled, output_dir / compiled.name)
+                stem = compiled.name.split(".")[0]
+                subdir = out_subdirs.get(stem, "")
+                dest_dir = output_dir / subdir if subdir else output_dir
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(compiled, dest_dir / compiled.name)
                 produced.append(compiled)
 
         if len(produced) != len(extensions):

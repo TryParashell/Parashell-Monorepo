@@ -33,19 +33,23 @@ def copy_compiled_binaries(binaries_dirs: list[Path], output_dir: Path) -> int:
     for bin_dir in binaries_dirs:
         if not bin_dir.is_dir():
             continue
-        for binary in sorted(bin_dir.iterdir()):
+        for binary in sorted(bin_dir.rglob("*")):
             if not binary.is_file():
                 continue
             if binary.suffix not in (".so", ".pyd"):
                 continue
-            if binary.name in seen:
+            rel = binary.relative_to(bin_dir)
+            key = rel.as_posix()
+            if key in seen:
                 raise SystemExit(
-                    f"Duplicate compiled binary '{binary.name}' from "
-                    f"{seen[binary.name]} and {bin_dir}. Each platform "
+                    f"Duplicate compiled binary '{key}' from "
+                    f"{seen[key]} and {bin_dir}. Each platform "
                     f"build must produce uniquely-tagged extensions."
                 )
-            shutil.copy2(binary, output_dir / binary.name)
-            seen[binary.name] = bin_dir
+            dest = output_dir / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(binary, dest)
+            seen[key] = bin_dir
             copied += 1
 
     return copied
@@ -65,8 +69,8 @@ def copy_assets(source_dir: Path, output_dir: Path, skip_compile: set[str]) -> N
 
 def audit_no_unwrapped_python(output_dir: Path, allowed: set[str]) -> None:
     leaks = sorted(
-        p.name
-        for p in output_dir.iterdir()
+        p.relative_to(output_dir).as_posix()
+        for p in output_dir.rglob("*")
         if p.is_file() and p.suffix == ".py" and p.name not in allowed
     )
     if leaks:
