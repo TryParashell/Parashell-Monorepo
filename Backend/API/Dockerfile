@@ -1,4 +1,4 @@
-FROM ghcr.io/berriai/litellm:main-latest
+FROM litellm/litellm:main-latest
 
 ENV USE_AIOHTTP_TRANSPORT="True"
 
