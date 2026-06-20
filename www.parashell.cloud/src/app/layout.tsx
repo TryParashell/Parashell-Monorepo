@@ -4,6 +4,7 @@ import "./globals.css";
 import { cn } from "@/lib/utils";
 import { Providers } from "@/components/providers";
 import { SiteHeader } from "@/components/site-header/site-header";
+import { SiteFooter } from "@/components/site-footer/site-footer";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 
@@ -45,6 +46,7 @@ export default function RootLayout({
           <div className="flex flex-1 flex-col pt-[var(--site-header-height)]">
             {children}
           </div>
+          <SiteFooter />
         </Providers>
       </body>
     </html>
