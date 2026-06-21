@@ -1371,9 +1371,13 @@ def _validate_host(value: str) -> str:
 
 _BRIDGE_DIR = os.path.dirname(os.path.abspath(__file__))
 _TOOLS_DIR = os.path.join(_BRIDGE_DIR, "tools")
+_tools_loaded = False
 
 
 def _load_tools() -> None:
+    global _tools_loaded
+    if _tools_loaded:
+        return
     if not os.path.isdir(_TOOLS_DIR):
         raise RuntimeError(f"Bridge tools directory missing: {_TOOLS_DIR}")
     if _TOOLS_DIR not in sys.path:
@@ -1399,6 +1403,7 @@ def _load_tools() -> None:
         raise RuntimeError(f"No Bridge tool modules found in {_TOOLS_DIR}")
     for name in names:
         importlib.import_module(name)
+    _tools_loaded = True
 
 
 def main():
@@ -1441,6 +1446,9 @@ def main():
 
     bridge_prompts.register()
     mcp.run(transport="stdio")
+
+
+_load_tools()
 
 
 if __name__ == "__main__":
