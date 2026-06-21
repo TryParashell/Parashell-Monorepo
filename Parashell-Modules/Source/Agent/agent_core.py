@@ -109,7 +109,9 @@ class McpInProcessBridge(QObject):
         self._portal = None
         self._read_writer = None
         self._cancel_scope = None
-        self._ready_event = threading.Event()
+        self._pending: list[SessionMessage] = []
+        self._pending_lock = threading.Lock()
+        self._flushed = False
         self._stopped = False
         self._thread = threading.Thread(
             target=self._thread_main, name="mcp-bridge", daemon=True
@@ -153,12 +155,10 @@ class McpInProcessBridge(QObject):
             with start_blocking_portal() as portal:
                 self._portal = portal
                 future = portal.start_task_soon(self._serve, bridge)
-                self._ready_event.set()
                 future.result()
         except Exception as exc:
             self._relay_stderr.emit("Parashell Agent: MCP bridge stopped: " + str(exc))
         finally:
-            self._ready_event.set()
             if not self._stopped:
                 self._relay_exited.emit(0)
 
@@ -169,6 +169,7 @@ class McpInProcessBridge(QObject):
         read_writer, read_reader = anyio.create_memory_object_stream(100)
         write_sender, write_reader = anyio.create_memory_object_stream(100)
         self._read_writer = read_writer
+        await self._flush_pending(read_writer)
         server = bridge.mcp._mcp_server
         init_options = server.create_initialization_options()
 
@@ -203,17 +204,24 @@ class McpInProcessBridge(QObject):
                         except asyncio.CancelledError:
                             pass
 
+    async def _flush_pending(self, writer) -> None:
+        while True:
+            with self._pending_lock:
+                if not self._pending:
+                    self._flushed = True
+                    return
+                batch = self._pending
+                self._pending = []
+            for session_message in batch:
+                await writer.send(session_message)
+
     @Slot()
     def notifyReady(self) -> None:
         self.ready.emit()
 
     @Slot(str)
     def send(self, payload: str) -> None:
-        if not self._ready_event.wait(timeout=15):
-            return
-        portal = self._portal
-        writer = self._read_writer
-        if portal is None or writer is None or self._stopped:
+        if self._stopped:
             return
         try:
             message = mcp_types.JSONRPCMessage.model_validate_json(payload)
@@ -222,8 +230,17 @@ class McpInProcessBridge(QObject):
                 "Parashell Agent: discarding invalid MCP payload: " + str(exc)
             )
             return
+        session_message = SessionMessage(message)
+        with self._pending_lock:
+            if not self._flushed:
+                self._pending.append(session_message)
+                return
+            portal = self._portal
+            writer = self._read_writer
+        if portal is None or writer is None or self._stopped:
+            return
         try:
-            portal.start_task_soon(writer.send, SessionMessage(message))
+            portal.start_task_soon(writer.send, session_message)
         except Exception as exc:
             self._relay_stderr.emit("Parashell Agent: MCP send failed: " + str(exc))
 
@@ -246,14 +263,6 @@ class McpInProcessBridge(QObject):
                 portal.start_task_soon(_cancel)
             except Exception:
                 pass
-
-        thread = self._thread
-        if (
-            thread is not None
-            and thread.is_alive()
-            and threading.current_thread() is not thread
-        ):
-            thread.join(timeout=5)
 
 
 class AgentWidget(QtWidgets.QWidget):
