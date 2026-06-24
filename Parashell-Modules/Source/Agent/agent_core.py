@@ -90,6 +90,46 @@ def _channel_bootstrap_js() -> str:
 """
 
 
+def _scrollbar_hidden_css_js() -> str:
+    return """
+(function () {
+  var STYLE_ID = "parashell-agent-hide-scrollbars";
+  var CSS = [
+    "html, body, *, *::before, *::after {",
+    "  scrollbar-width: none !important;",
+    "  -ms-overflow-style: none !important;",
+    "}",
+    "::-webkit-scrollbar, *::-webkit-scrollbar {",
+    "  width: 0 !important;",
+    "  height: 0 !important;",
+    "  display: none !important;",
+    "  background: transparent !important;",
+    "}",
+    "::-webkit-scrollbar-thumb, *::-webkit-scrollbar-thumb {",
+    "  background: transparent !important;",
+    "}"
+  ].join("\\n");
+  function ensure() {
+    var root = document.documentElement;
+    if (!root) {
+      window.setTimeout(ensure, 25);
+      return;
+    }
+    var style = document.getElementById(STYLE_ID);
+    if (!style) {
+      style = document.createElement("style");
+      style.id = STYLE_ID;
+      style.type = "text/css";
+      style.textContent = CSS;
+      root.appendChild(style);
+    }
+  }
+  ensure();
+  document.addEventListener("DOMContentLoaded", ensure);
+})();
+"""
+
+
 class McpInProcessBridge(QObject):
     stdout = Signal(str)
     stderr = Signal(str)
@@ -310,6 +350,16 @@ class AgentWidget(QtWidgets.QWidget):
         settings.setAttribute(
             QWebEngineSettings.WebAttribute.ScrollAnimatorEnabled, True
         )
+
+        hide_scrollbars = QWebEngineScript()
+        hide_scrollbars.setName("parashell-hide-scrollbars")
+        hide_scrollbars.setInjectionPoint(
+            QWebEngineScript.InjectionPoint.DocumentCreation
+        )
+        hide_scrollbars.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        hide_scrollbars.setRunsOnSubFrames(True)
+        hide_scrollbars.setSourceCode(_scrollbar_hidden_css_js())
+        self._page.scripts().insert(hide_scrollbars)
 
         if self._bridge is not None:
             self._channel.registerObject("mcp_native", self._bridge)
