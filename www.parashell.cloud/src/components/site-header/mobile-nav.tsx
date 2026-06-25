@@ -11,20 +11,14 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import {
-  productItems,
-  resourcesItems,
-} from "@/components/site-header/nav-items";
+import { productItems } from "@/components/site-header/nav-items";
 
 const primaryLinks = [
   { title: "Open Source", href: "/open-source" },
   { title: "Pricing", href: "/pricing" },
 ];
 
-const sections = [
-  { label: "Product", items: productItems },
-  { label: "Resources", items: resourcesItems },
-];
+const sections = [{ label: "Product", items: productItems }];
 
 export function MobileNav() {
   return (

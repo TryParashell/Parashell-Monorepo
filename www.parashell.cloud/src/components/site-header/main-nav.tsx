@@ -11,10 +11,7 @@ import {
   navigationMenuTriggerStyle,
 } from "@/components/ui/navigation-menu";
 import { NavListItem } from "@/components/site-header/nav-list-item";
-import {
-  productItems,
-  resourcesItems,
-} from "@/components/site-header/nav-items";
+import { productItems } from "@/components/site-header/nav-items";
 
 export function MainNav() {
   return (
@@ -39,16 +36,6 @@ export function MainNav() {
           <NavigationMenuLink asChild className={navigationMenuTriggerStyle()}>
             <Link href="/pricing">Pricing</Link>
           </NavigationMenuLink>
-        </NavigationMenuItem>
-        <NavigationMenuItem>
-          <NavigationMenuTrigger>Resources</NavigationMenuTrigger>
-          <NavigationMenuContent>
-            <ul className="grid w-[34rem] grid-cols-2 gap-1 p-2">
-              {resourcesItems.map((item) => (
-                <NavListItem key={item.href} {...item} />
-              ))}
-            </ul>
-          </NavigationMenuContent>
         </NavigationMenuItem>
       </NavigationMenuList>
     </NavigationMenu>

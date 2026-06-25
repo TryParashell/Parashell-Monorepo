@@ -54,41 +54,13 @@ const defaultProps: FooterProps = {
     {
       title: "Product",
       links: [
-        { name: "Overview", href: "#" },
-        { name: "Pricing", href: "#" },
-        { name: "Marketplace", href: "#" },
-        { name: "Features", href: "#" },
-        { name: "Integrations", href: "#" },
+        { name: "Agent", href: "#" },
+        { name: "Quick", href: "#" },
+        { name: "Cortex", href: "#" },
+        { name: "Parametrics", href: "#" },
+        { name: "Open Source", href: "open-source" },
       ],
-    },
-    {
-      title: "Company",
-      links: [
-        { name: "About", href: "#" },
-        { name: "Team", href: "#" },
-        { name: "Blog", href: "#" },
-        { name: "Careers", href: "#" },
-        { name: "Contact", href: "#" },
-      ],
-    },
-    {
-      title: "Support",
-      links: [
-        { name: "Help center", href: "#" },
-        { name: "Documentation", href: "#" },
-        { name: "Status", href: "#" },
-        { name: "Community", href: "#" },
-      ],
-    },
-    {
-      title: "Resources",
-      links: [
-        { name: "Guides", href: "#" },
-        { name: "Templates", href: "#" },
-        { name: "Sales", href: "#" },
-        { name: "Advertise", href: "#" },
-      ],
-    },
+    }
   ],
   copyright: "© 2026 Parashell. All rights reserved.",
   legalLinks: [
@@ -97,7 +69,7 @@ const defaultProps: FooterProps = {
   ],
 };
 
-const MAX_SECTIONS = 4;
+const MAX_SECTIONS = 1;
 
 const Footer = (props: Props) => {
   const { logo, description, sections, copyright, legalLinks, className } = {
