@@ -132,7 +132,6 @@ export function HcaptchaField({
     lastResetRef.current = resetSignal;
     if (widgetIdRef.current !== null && window.hcaptcha) {
       window.hcaptcha.reset(widgetIdRef.current);
-      setFailed(false);
       onVerify("");
     }
   }, [resetSignal, onVerify]);
