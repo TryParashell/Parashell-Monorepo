@@ -90,17 +90,22 @@ function loadHcaptchaScript(onReady: () => void): void {
 
 export function HcaptchaField({
   siteKey,
-  onVerify,
+  onVerifyAction,
   invalid,
 }: {
   siteKey: string;
-  onVerify: (token: string) => void;
+  onVerifyAction: (token: string) => void;
   invalid?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
+  const onVerifyRef = useRef(onVerifyAction);
   const [failed, setFailed] = useState(false);
   const [rendered, setRendered] = useState(false);
+
+  useEffect(() => {
+    onVerifyRef.current = onVerifyAction;
+  }, [onVerifyAction]);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,15 +124,15 @@ export function HcaptchaField({
         theme: "dark",
         callback: (token: string) => {
           setFailed(false);
-          onVerify(token);
+          onVerifyRef.current(token);
         },
         "expired-callback": () => {
           setFailed(false);
-          onVerify("");
+          onVerifyRef.current("");
         },
         "error-callback": () => {
           setFailed(true);
-          onVerify("");
+          onVerifyRef.current("");
         },
       });
       setRendered(true);
@@ -146,7 +151,7 @@ export function HcaptchaField({
         widgetIdRef.current = null;
       }
     };
-  }, [siteKey, onVerify]);
+  }, [siteKey]);
 
   return (
     <div className="flex flex-col gap-1.5">
