@@ -21,42 +21,15 @@ type HcaptchaApi = {
 declare global {
   interface Window {
     hcaptcha?: HcaptchaApi;
+    onHcaptchaLoad?: () => void;
   }
 }
 
 const SCRIPT_ID = "hcaptcha-api-script";
-const SCRIPT_SRC = "https://js.hcaptcha.com/1/api.js?render=explicit";
+const SCRIPT_SRC =
+  "https://js.hcaptcha.com/1/api.js?render=explicit&onload=onHcaptchaLoad";
 
 const readyCallbacks = new Set<() => void>();
-let polling = false;
-
-function flushReady(): void {
-  for (const cb of readyCallbacks) {
-    cb();
-  }
-  readyCallbacks.clear();
-}
-
-function pollForApi(): void {
-  if (polling) {
-    return;
-  }
-  polling = true;
-  const start = Date.now();
-  const tick = () => {
-    if (window.hcaptcha) {
-      polling = false;
-      flushReady();
-      return;
-    }
-    if (Date.now() - start > 20000) {
-      polling = false;
-      return;
-    }
-    window.setTimeout(tick, 100);
-  };
-  tick();
-}
 
 function loadHcaptchaScript(onReady: () => void): void {
   if (typeof window === "undefined") {
@@ -70,42 +43,38 @@ function loadHcaptchaScript(onReady: () => void): void {
 
   readyCallbacks.add(onReady);
 
-  const existing = document.getElementById(
-    SCRIPT_ID,
-  ) as HTMLScriptElement | null;
+  window.onHcaptchaLoad = () => {
+    for (const cb of readyCallbacks) {
+      cb();
+    }
+    readyCallbacks.clear();
+  };
 
-  if (!existing) {
-    const script = document.createElement("script");
-    script.id = SCRIPT_ID;
-    script.src = SCRIPT_SRC;
-    script.async = true;
-    script.defer = true;
-    script.addEventListener("load", flushReady);
-    script.addEventListener("error", flushReady);
-    document.head.appendChild(script);
+  if (document.getElementById(SCRIPT_ID)) {
+    return;
   }
 
-  pollForApi();
+  const script = document.createElement("script");
+  script.id = SCRIPT_ID;
+  script.src = SCRIPT_SRC;
+  script.async = true;
+  script.defer = true;
+  document.head.appendChild(script);
 }
 
 export function HcaptchaField({
   siteKey,
-  onVerifyAction,
+  onVerify,
   invalid,
 }: {
   siteKey: string;
-  onVerifyAction: (token: string) => void;
+  onVerify: (token: string) => void;
   invalid?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
-  const onVerifyRef = useRef(onVerifyAction);
   const [failed, setFailed] = useState(false);
   const [rendered, setRendered] = useState(false);
-
-  useEffect(() => {
-    onVerifyRef.current = onVerifyAction;
-  }, [onVerifyAction]);
 
   useEffect(() => {
     let cancelled = false;
@@ -124,15 +93,15 @@ export function HcaptchaField({
         theme: "dark",
         callback: (token: string) => {
           setFailed(false);
-          onVerifyRef.current(token);
+          onVerify(token);
         },
         "expired-callback": () => {
           setFailed(false);
-          onVerifyRef.current("");
+          onVerify("");
         },
         "error-callback": () => {
           setFailed(true);
-          onVerifyRef.current("");
+          onVerify("");
         },
       });
       setRendered(true);
@@ -151,7 +120,7 @@ export function HcaptchaField({
         widgetIdRef.current = null;
       }
     };
-  }, [siteKey]);
+  }, [siteKey, onVerify]);
 
   return (
     <div className="flex flex-col gap-1.5">

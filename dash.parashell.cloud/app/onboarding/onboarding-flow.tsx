@@ -215,7 +215,7 @@ export function OnboardingFlow({
               <input type="hidden" name="hcaptchaToken" value={captchaToken} />
               <HcaptchaField
                 siteKey={HCAPTCHA_SITE_KEY}
-                onVerifyAction={setCaptchaToken}
+                onVerify={setCaptchaToken}
                 invalid={!!profileState.errors.captcha}
               />
               {profileState.errors.captcha && (
