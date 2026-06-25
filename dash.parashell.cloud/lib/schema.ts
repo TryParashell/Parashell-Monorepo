@@ -48,3 +48,15 @@ export const authorizationCodes = pgTable("authorization_codes", {
 });
 
 export type AuthorizationCode = typeof authorizationCodes.$inferSelect;
+
+export const stripeWebhookEvents = pgTable("stripe_webhook_events", {
+  id: varchar("id", { length: 255 }).primaryKey(),
+  type: varchar("type", { length: 255 }).notNull(),
+  processed: boolean("processed").default(false).notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  processedAt: timestamp("processed_at", { withTimezone: true }),
+});
+
+export type StripeWebhookEvent = typeof stripeWebhookEvents.$inferSelect;

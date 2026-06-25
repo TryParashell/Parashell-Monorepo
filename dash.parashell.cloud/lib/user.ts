@@ -123,3 +123,22 @@ export async function setUserStripeCustomerId(
 
   return result[0] ?? null;
 }
+
+export async function linkStripeCustomer(
+  workosId: string,
+  stripeCustomerId: string,
+) {
+  if (!workosId || !stripeCustomerId) {
+    return null;
+  }
+
+  const existing = await getUserByWorkosId(workosId);
+  if (!existing) {
+    return null;
+  }
+  if (existing.stripeCustomerId === stripeCustomerId) {
+    return existing;
+  }
+
+  return setUserStripeCustomerId(workosId, stripeCustomerId);
+}
