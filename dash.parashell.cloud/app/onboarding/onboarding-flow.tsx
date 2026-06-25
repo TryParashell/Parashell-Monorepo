@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useActionState, useMemo, useState } from "react";
+import { Suspense, useActionState, useEffect, useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { ArrowRight, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -132,6 +132,14 @@ export function OnboardingFlow({
   );
 
   const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaReset, setCaptchaReset] = useState(0);
+
+  useEffect(() => {
+    if (profileState.errors.captcha || profileState.errors.form) {
+      setCaptchaToken("");
+      setCaptchaReset((n) => n + 1);
+    }
+  }, [profileState]);
 
   const clientStep: Step = profileState.ok ? "plan" : "profile";
 
@@ -217,6 +225,7 @@ export function OnboardingFlow({
                 siteKey={HCAPTCHA_SITE_KEY}
                 onVerify={setCaptchaToken}
                 invalid={!!profileState.errors.captcha}
+                resetSignal={captchaReset}
               />
               {profileState.errors.captcha && (
                 <p className="text-xs text-destructive" aria-live="polite">

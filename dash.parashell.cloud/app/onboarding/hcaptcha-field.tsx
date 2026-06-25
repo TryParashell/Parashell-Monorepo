@@ -66,13 +66,16 @@ export function HcaptchaField({
   siteKey,
   onVerify,
   invalid,
+  resetSignal,
 }: {
   siteKey: string;
   onVerify: (token: string) => void;
   invalid?: boolean;
+  resetSignal?: number;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
+  const lastResetRef = useRef(resetSignal);
   const [failed, setFailed] = useState(false);
   const [rendered, setRendered] = useState(false);
 
@@ -121,6 +124,18 @@ export function HcaptchaField({
       }
     };
   }, [siteKey, onVerify]);
+
+  useEffect(() => {
+    if (resetSignal === lastResetRef.current) {
+      return;
+    }
+    lastResetRef.current = resetSignal;
+    if (widgetIdRef.current !== null && window.hcaptcha) {
+      window.hcaptcha.reset(widgetIdRef.current);
+      setFailed(false);
+      onVerify("");
+    }
+  }, [resetSignal, onVerify]);
 
   return (
     <div className="flex flex-col gap-1.5">
