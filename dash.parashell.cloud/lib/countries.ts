@@ -9,21 +9,10 @@ export type Country = {
   code: string;
   name: string;
   callingCode: string;
-  flag: string;
 };
 
 function regionDisplayNames(): Intl.DisplayNames {
   return new Intl.DisplayNames(["en"], { type: "region" });
-}
-
-function countryFlagEmoji(code: string): string {
-  const upper = code.toUpperCase();
-  if (!/^[A-Z]{2}$/.test(upper)) {
-    return "";
-  }
-  return upper.replace(/./g, (char) =>
-    String.fromCodePoint(127397 + char.charCodeAt(0))
-  );
 }
 
 let cachedCountries: Country[] | null = null;
@@ -45,7 +34,6 @@ export function listCountries(): Country[] {
         code,
         name,
         callingCode: getCountryCallingCode(code),
-        flag: countryFlagEmoji(code),
       };
     })
     .filter((entry): entry is Country => entry !== null)

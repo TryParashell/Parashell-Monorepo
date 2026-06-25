@@ -35,6 +35,7 @@ import type { Plan } from "@/lib/plans";
 import type { ResumeState } from "@/lib/onboarding";
 import { HCAPTCHA_SITE_KEY } from "@/lib/hcaptcha";
 import { HcaptchaField } from "./hcaptcha-field";
+import { CountryFlag } from "./country-flag";
 import {
   submitOnboardingProfile,
   selectOnboardingPlan,
@@ -46,7 +47,6 @@ type CountryItem = {
   value: string;
   label: string;
   callingCode: string;
-  flag: string;
 };
 
 type Step = "profile" | "plan";
@@ -163,7 +163,6 @@ export function OnboardingFlow({
         value: c.code,
         label: c.name,
         callingCode: c.callingCode,
-        flag: c.flag,
       })),
     [countries],
   );
@@ -266,7 +265,7 @@ export function OnboardingFlow({
                   invalid={!!profileState.errors.country}
                   renderItemLabel={(item) => (
                     <span className="flex items-center gap-2">
-                      <span aria-hidden="true">{item.flag}</span>
+                      <CountryFlag code={item.value} title={item.label} />
                       <span>{item.label}</span>
                     </span>
                   )}
