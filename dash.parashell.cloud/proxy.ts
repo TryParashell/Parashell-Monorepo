@@ -10,15 +10,10 @@ export default authkitProxy({
   redirectUri,
   middlewareAuth: {
     enabled: true,
-    unauthenticatedPaths: [
-      "/api/authenticator/token",
-      "/api/account",
-    ],
+    unauthenticatedPaths: ["/api/authenticator/token", "/api/account"],
   },
 });
 
 export const config = {
-  matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|callback).*)",
-  ],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };
