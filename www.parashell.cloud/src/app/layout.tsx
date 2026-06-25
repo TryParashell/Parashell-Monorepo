@@ -4,7 +4,8 @@ import "./globals.css";
 import { cn } from "@/lib/utils";
 import { Providers } from "@/components/providers";
 import { SiteHeader } from "@/components/site-header/site-header";
-import { SiteFooter } from "@/components/site-footer/site-footer";
+import { Footer } from "@/components/footer";
+import { ScrollProgress } from "@/components/ui/scroll-progress";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 
@@ -43,10 +44,11 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col">
         <Providers>
           <SiteHeader />
+          <ScrollProgress className="top-[var(--site-header-height)]" />
           <div className="flex flex-1 flex-col pt-[var(--site-header-height)]">
             {children}
           </div>
-          <SiteFooter />
+          <Footer />
         </Providers>
       </body>
     </html>

@@ -1,0 +1,299 @@
+export default function Terms() {
+  return (
+    <main className="page-prose py-24">
+      <h1 className="font-heading text-2xl text-foreground">
+        Parashell Terms of Service
+      </h1>
+      <p className="mt-2 text-muted-foreground">Last updated: June 25, 2026</p>
+
+      <div className="mt-12 flex flex-col gap-6 text-muted-foreground">
+        <p>
+          Welcome, and thank you for your interest in Parashell. These Terms of
+          Service (“Terms”) govern your access to and use of Parashell’s
+          software, platform, APIs, documentation, websites, desktop
+          applications, developer tools, hosted services, and related products
+          and services, including any software made available by Parashell to
+          create, edit, automate, manage, or interact with CAD models,
+          assemblies, design files, geometry, scripts, and related engineering
+          workflows (collectively, the “Service”).
+        </p>
+        <p>By accessing or using the Service, you agree to these Terms.</p>
+        <p>
+          Please also read our Privacy Policy, which explains how we collect,
+          use, store, disclose, and otherwise process personal data.
+        </p>
+        <p>
+          If you are using the Service on behalf of a company, organization,
+          school, or other legal entity, you represent that you have authority
+          to bind that entity to these Terms. In that case, “you” and “your”
+          refer to that entity.
+        </p>
+        <p>
+          If your organization has entered into a separate written agreement
+          with Parashell governing use of the Service, such as an enterprise
+          agreement, master services agreement, order form, or similar contract,
+          that agreement will govern to the extent it conflicts with these
+          Terms.
+        </p>
+
+        <section className="flex flex-col gap-4">
+          <h2 className="font-heading text-lg text-foreground">
+            1. Access and Use
+          </h2>
+          <h3 className="font-heading text-foreground">
+            1.1 Provision of Access
+          </h3>
+          <p>
+            Parashell provides AI-assisted CAD software and related tools
+            intended to help users create, modify, inspect, automate, and manage
+            CAD models, assemblies, geometry, scripts, and related design assets.
+          </p>
+          <p>
+            Subject to your compliance with these Terms, Parashell grants you a
+            limited, non-exclusive, non-transferable, revocable right to access
+            and use the Service for your own personal, educational, internal
+            business, or authorized organizational purposes.
+          </p>
+          <h3 className="font-heading text-foreground">1.2 Content</h3>
+          <p>
+            You may submit, upload, enter, import, transmit, or otherwise provide
+            information, files, prompts, CAD models, design files, assemblies,
+            drawings, geometry, scripts, metadata, images, instructions, or other
+            materials to the Service (“Inputs”).
+          </p>
+          <p>
+            The Service may generate, suggest, modify, return, execute, or
+            produce outputs based on your Inputs, including CAD geometry,
+            assemblies, drawings, scripts, code, configuration files, design
+            suggestions, tool operations, measurements, comments, explanations,
+            or other results (“Outputs”).
+          </p>
+          <p>Inputs and Outputs are collectively referred to as “Content.”</p>
+          <p>
+            We may use Content as necessary to provide, maintain, secure, debug,
+            improve, and operate the Service; comply with applicable law; enforce
+            these Terms; prevent abuse; and protect the safety, security, and
+            integrity of the Service.
+          </p>
+          <p>
+            By submitting Inputs to the Service, you represent and warrant that
+            you have all rights, licenses, consents, and permissions necessary
+            for Parashell and its service providers to process those Inputs and
+            provide the Service to you.
+          </p>
+          <h3 className="font-heading text-foreground">1.3 Model Training</h3>
+          <p>
+            Parashell will not use your Content to train AI models, and will not
+            permit third parties to train AI models on your Content, unless you
+            have expressly opted in or otherwise agreed to such use.
+          </p>
+          <p>
+            Where the Service provides settings related to model training, data
+            sharing, telemetry, or product improvement, those settings will
+            control to the extent described in the Service or our Privacy Policy.
+          </p>
+          <h3 className="font-heading text-foreground">
+            1.4 AI Outputs and Engineering Responsibility
+          </h3>
+          <p>
+            You understand that Outputs may be generated by machine learning
+            systems, automated tools, scripts, geometry kernels, code execution
+            environments, or other computational processes. Outputs may be
+            incomplete, incorrect, unsafe, imprecise, non-manufacturable,
+            incompatible with your intended use, or unsuitable for production,
+            engineering, legal, safety-critical, or commercial purposes.
+          </p>
+          <p>Without limitation, you acknowledge that:</p>
+          <ul className="flex list-disc flex-col gap-2 pl-6">
+            <li>
+              Outputs may contain geometric, dimensional, structural,
+              mathematical, logical, syntactic, or design errors.
+            </li>
+            <li>
+              Outputs may fail to satisfy manufacturing, safety, compliance,
+              tolerance, material, regulatory, cost, or performance requirements.
+            </li>
+            <li>
+              Outputs may resemble or duplicate outputs generated for other
+              users.
+            </li>
+            <li>
+              AI systems may misunderstand instructions, omit important
+              constraints, or produce misleading explanations.
+            </li>
+            <li>
+              Automated CAD operations may create invalid geometry, broken
+              constraints, unstable assemblies, corrupted files, or unintended
+              modifications.
+            </li>
+            <li>
+              Code or scripts generated or executed through the Service may
+              contain bugs, security vulnerabilities, destructive operations, or
+              unintended side effects.
+            </li>
+            <li>
+              The Service is not a substitute for professional engineering
+              review, validation, testing, simulation, inspection, certification,
+              or compliance analysis.
+            </li>
+          </ul>
+          <p>
+            You are solely responsible for reviewing, validating, testing, and
+            approving any Output before relying on it. You assume all risks
+            arising from your use of Outputs, including any reliance on their
+            accuracy, completeness, safety, usefulness, manufacturability,
+            legality, or fitness for a particular purpose.
+          </p>
+          <h3 className="font-heading text-foreground">1.5 Use Restrictions</h3>
+          <p>
+            Except to the extent a restriction is prohibited by applicable law,
+            you may not, and may not permit any third party to:
+          </p>
+          <ul className="flex list-disc flex-col gap-2 pl-6">
+            <li>
+              Reverse engineer, decompile, disassemble, decode, modify, or
+              otherwise attempt to derive the source code, object code, model
+              weights, prompts, system instructions, architecture, algorithms, or
+              underlying structure of the Service.
+            </li>
+            <li>
+              Reproduce, modify, translate, adapt, or create derivative works of
+              the Service, except as expressly permitted by Parashell or
+              applicable open-source licenses.
+            </li>
+            <li>
+              Rent, lease, lend, sublicense, sell, resell, distribute, provide
+              access to, or commercially exploit the Service except as expressly
+              authorized by Parashell.
+            </li>
+            <li>
+              Remove, obscure, or alter any proprietary notices, legal notices,
+              license notices, attribution notices, or branding included in the
+              Service.
+            </li>
+            <li>
+              Use the Service or Outputs to develop, train, fine-tune, benchmark,
+              extract, distill, or improve any competing AI model, CAD automation
+              system, geometry generation system, or substantially similar
+              product.
+            </li>
+            <li>
+              Engage in model extraction, prompt extraction, automated scraping,
+              data mining, or similar activity intended to reconstruct or
+              replicate the Service.
+            </li>
+            <li>
+              Probe, scan, test, attack, bypass, or attempt to compromise the
+              security, rate limits, authentication, authorization,
+              infrastructure, or availability of the Service.
+            </li>
+            <li>
+              Use the Service to create, modify, or assist in the development of
+              weapons, illegal products, unsafe devices, harmful systems, or
+              products intended to cause injury, unlawful surveillance, or
+              property damage.
+            </li>
+            <li>
+              Use the Service in any manner that infringes, misappropriates, or
+              violates any intellectual property, privacy, publicity,
+              confidentiality, contractual, or other rights of any third party.
+            </li>
+            <li>
+              Upload or provide Content that you do not have the right to use,
+              disclose, process, or submit.
+            </li>
+            <li>
+              Upload or provide sensitive regulated information unless the Service
+              expressly supports that type of information and you have entered
+              into any required additional agreement with Parashell.
+            </li>
+            <li>
+              Use the Service in violation of applicable laws, regulations,
+              sanctions, export controls, or industry-specific rules.
+            </li>
+            <li>
+              Interfere with or disrupt the Service, including by submitting
+              excessive requests, malicious files, corrupted models, automated
+              traffic, or content designed to degrade performance.
+            </li>
+            <li>
+              Provide false, misleading, or inaccurate account, billing,
+              identity, usage, or eligibility information.
+            </li>
+            <li>
+              Share access credentials, API keys, tokens, or accounts except as
+              expressly permitted by Parashell.
+            </li>
+          </ul>
+          <p>
+            You must promptly notify Parashell if you become aware of unauthorized
+            use of your account, API keys, credentials, or the Service.
+          </p>
+          <h3 className="font-heading text-foreground">
+            1.6 Beta, Preview, and Experimental Features
+          </h3>
+          <p>
+            Parashell may make certain features, models, integrations, builds,
+            releases, APIs, or tools available as beta, preview, experimental,
+            early access, limited release, evaluation, or non-production features
+            (“Beta Features”).
+          </p>
+          <p>
+            You may choose whether to use Beta Features. Beta Features are
+            provided for testing and evaluation only. They may be incomplete,
+            unstable, inaccurate, insecure, discontinued, changed, rate-limited,
+            or removed at any time.
+          </p>
+          <p>
+            Beta Features are provided “as is” and “as available,” without
+            warranties, support, maintenance, uptime commitments, or data
+            preservation commitments. You use Beta Features at your own risk.
+          </p>
+          <h3 className="font-heading text-foreground">
+            1.7 Automatic Code, Script, and Operation Execution
+          </h3>
+          <p>
+            The Service may include features that automatically execute generated
+            or suggested code, scripts, CAD operations, file operations, shell
+            commands, API calls, plugin actions, geometry operations, or other
+            automated actions.
+          </p>
+          <p>
+            Where such features are available, they may be clearly labeled or
+            configurable in the Service. By enabling or using them, you
+            acknowledge that automated execution may cause unintended
+            consequences, including file corruption, data loss, system
+            instability, broken CAD models, invalid geometry, security
+            vulnerabilities, unexpected costs, network calls, or unwanted
+            modifications to local or remote systems.
+          </p>
+          <p>
+            You are solely responsible for deciding whether to enable automated
+            execution and for maintaining appropriate safeguards, including
+            backups, version control, sandboxing, permission restrictions, file
+            isolation, testing, monitoring, and human review.
+          </p>
+          <p>
+            Parashell is not responsible for losses arising from your decision to
+            allow automatically generated or suggested actions to execute.
+          </p>
+          <h3 className="font-heading text-foreground">
+            1.8 Local Software and Desktop Environment
+          </h3>
+          <p>
+            Certain parts of the Service may run locally on your device. You are
+            responsible for maintaining your own hardware, operating system,
+            dependencies, drivers, CAD files, network access, backups, security
+            tools, and local environment.
+          </p>
+          <p>
+            Parashell may interact with local files, local processes, installed
+            software, CAD kernels, plugins, package managers, model providers, or
+            development tools depending on the features you use. You are
+            responsible for understanding and approving such interactions.
+          </p>
+        </section>
+      </div>
+    </main>
+  );
+}

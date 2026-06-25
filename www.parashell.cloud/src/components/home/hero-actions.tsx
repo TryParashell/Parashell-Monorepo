@@ -4,13 +4,13 @@ import { Button } from "@/components/ui/button";
 
 const XL_BUTTON = "h-12 gap-2 rounded-lg px-8 text-base";
 
-export function HeroActions() {
-  const scrollToVideo = () => {
-    document
-      .getElementById("video")
-      ?.scrollIntoView({ behavior: "smooth", block: "center" });
-  };
+function scrollToVideo() {
+  document
+    .getElementById("video")
+    ?.scrollIntoView({ behavior: "smooth", block: "center" });
+}
 
+export function HeroActions() {
   return (
     <div className="mt-8 flex flex-wrap justify-center gap-4">
       <Button
@@ -23,7 +23,7 @@ export function HeroActions() {
       </Button>
       <Button asChild variant="default" className={XL_BUTTON}>
         <a
-          href="https://cal.com/oglynm/quickish-chat"
+          href="https://cal.com/oglynm/parashell-demo-introduction"
           target="_blank"
           rel="noopener noreferrer"
         >
