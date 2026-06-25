@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useActionState, useEffect, useMemo, useState } from "react";
+import { Suspense, useActionState, useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { ArrowRight, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -131,11 +131,6 @@ export function OnboardingFlow({
   );
 
   const [captchaToken, setCaptchaToken] = useState("");
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const clientStep: Step = profileState.ok ? "plan" : "profile";
 
@@ -204,7 +199,7 @@ export function OnboardingFlow({
                 <CountryField
                   items={countryItems}
                   initialCountry={initialCountryItem}
-                  geoEnabled={mounted && initialCountryItem === null}
+                  geoEnabled={initialCountryItem === null}
                   invalid={!!profileState.errors.country}
                   error={profileState.errors.country}
                 />

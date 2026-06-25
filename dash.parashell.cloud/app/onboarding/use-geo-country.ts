@@ -3,7 +3,9 @@
 const GEO_ENDPOINT = "https://ipapi.co/json/";
 const GEO_TIMEOUT_MS = 3000;
 
-const RESOLVED_NULL: Promise<string | null> = Promise.resolve(null);
+const PENDING_ON_SERVER: Promise<string | null> = new Promise<string | null>(
+  () => {},
+);
 
 let geoPromise: Promise<string | null> | null = null;
 
@@ -38,7 +40,7 @@ function fetchGeoCountry(): Promise<string | null> {
 
 export function getGeoCountryPromise(): Promise<string | null> {
   if (typeof window === "undefined") {
-    return RESOLVED_NULL;
+    return PENDING_ON_SERVER;
   }
   if (geoPromise === null) {
     geoPromise = fetchGeoCountry();
