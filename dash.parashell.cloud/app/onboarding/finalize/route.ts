@@ -23,13 +23,7 @@ export async function GET() {
     return NextResponse.redirect(`${appUrl}/dashboard`);
   }
 
-  if (
-    !dbUser.firstName ||
-    !dbUser.lastName ||
-    !dbUser.country ||
-    !dbUser.phoneVerifiedAt ||
-    !dbUser.phoneHash
-  ) {
+  if (!dbUser.firstName || !dbUser.lastName || !dbUser.country) {
     return NextResponse.redirect(`${appUrl}/onboarding`);
   }
 
