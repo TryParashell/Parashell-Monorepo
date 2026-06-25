@@ -6,14 +6,11 @@ import {
   LayoutDashboard,
   Settings,
   CreditCard,
+  Download,
   LogOut,
   ChevronsUpDown,
 } from "lucide-react";
-import {
-  Avatar,
-  AvatarImage,
-  AvatarFallback,
-} from "@/components/ui/avatar";
+import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -26,18 +23,23 @@ import {
 
 const navMain = [
   { title: "Overview", href: "/dashboard", icon: LayoutDashboard },
+  { title: "Billing", href: "/dashboard/billing", icon: CreditCard },
   { title: "Settings", href: "/dashboard/settings", icon: Settings },
 ];
 
-const navBilling = [
-  { title: "Billing", href: "/dashboard/billing", icon: CreditCard },
+const navSecondary = [
+  { title: "Downloads", href: "/dashboard/downloads", icon: Download },
 ];
 
 function NavItem({
   item,
   isActive,
 }: {
-  item: { title: string; href: string; icon: React.ComponentType<{ className?: string }> };
+  item: {
+    title: string;
+    href: string;
+    icon: React.ComponentType<{ className?: string }>;
+  };
   isActive: boolean;
 }) {
   const Icon = item.icon;
@@ -110,7 +112,9 @@ export function AppSidebar({
               <DropdownMenuGroup>
                 <DropdownMenuLabel>
                   <div className="flex flex-col">
-                    <span>{firstName} {lastName}</span>
+                    <span>
+                      {firstName} {lastName}
+                    </span>
                     <span className="font-normal text-muted-foreground">
                       {email}
                     </span>
@@ -122,7 +126,7 @@ export function AppSidebar({
                 className="cursor-pointer"
                 onClick={() => {
                   const form = document.getElementById(
-                    "signout-form"
+                    "signout-form",
                   ) as HTMLFormElement;
                   form?.requestSubmit();
                 }}
@@ -154,7 +158,7 @@ export function AppSidebar({
           <div className="border-t border-border" />
         </div>
         <div className="flex flex-col gap-px">
-          {navBilling.map((item) => (
+          {navSecondary.map((item) => (
             <NavItem
               key={item.href}
               item={item}
