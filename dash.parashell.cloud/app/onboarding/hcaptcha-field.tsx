@@ -11,7 +11,7 @@ type HcaptchaApi = {
       callback?: (token: string) => void;
       "expired-callback"?: () => void;
       "error-callback"?: () => void;
-    }
+    },
   ) => string;
   reset: (widgetId?: string) => void;
   remove: (widgetId: string) => void;
@@ -127,7 +127,7 @@ export function HcaptchaField({
       <div
         ref={containerRef}
         data-invalid={invalid || undefined}
-        className="min-h-[78px] overflow-hidden rounded-lg data-[invalid]:ring-2 data-[invalid]:ring-destructive/40"
+        className="min-h-[78px] overflow-hidden data-[invalid]:ring-2 data-[invalid]:ring-destructive/40"
       />
       {failed && (
         <p className="text-xs text-destructive" aria-live="polite">
