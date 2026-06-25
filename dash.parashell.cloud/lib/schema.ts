@@ -4,8 +4,6 @@ import {
   timestamp,
   varchar,
   boolean,
-  integer,
-  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
@@ -16,8 +14,6 @@ export const users = pgTable("users", {
   lastName: varchar("last_name", { length: 255 }),
   profilePictureUrl: text("profile_picture_url"),
   country: varchar("country", { length: 2 }),
-  phoneHash: varchar("phone_hash", { length: 32 }).unique(),
-  phoneVerifiedAt: timestamp("phone_verified_at", { withTimezone: true }),
   onboardingCompletedAt: timestamp("onboarding_completed_at", {
     withTimezone: true,
   }),
