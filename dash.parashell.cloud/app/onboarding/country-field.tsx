@@ -81,7 +81,7 @@ export function CountryField({
             aria-hidden="true"
             draggable={false}
             className={cn(
-              "pointer-events-none flex h-8 shrink-0 select-none items-center justify-center overflow-hidden rounded-lg border border-input transition-all duration-200 ease-out",
+              "pointer-events-none flex h-8 shrink-0 select-none items-center justify-center overflow-hidden rounded-lg border border-input bg-transparent transition-all duration-200 ease-out dark:bg-input/30",
               selected
                 ? "mr-2 w-8 opacity-100"
                 : "mr-0 w-0 border-transparent opacity-0",

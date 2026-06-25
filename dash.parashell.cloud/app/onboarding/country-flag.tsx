@@ -7,5 +7,5 @@ export function CountryFlag({ code, title }: { code: string; title?: string }) {
     return <span className="h-3.5 w-5 shrink-0" aria-hidden="true" />;
   }
 
-  return <Flag title={title} className="h-3.5 w-5 shrink-0" />;
+  return <Flag title={title} className="h-3.5 w-5 shrink-0 rounded-xs" />;
 }
