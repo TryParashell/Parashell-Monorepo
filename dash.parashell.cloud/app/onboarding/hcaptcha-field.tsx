@@ -21,15 +21,42 @@ type HcaptchaApi = {
 declare global {
   interface Window {
     hcaptcha?: HcaptchaApi;
-    onHcaptchaLoad?: () => void;
   }
 }
 
 const SCRIPT_ID = "hcaptcha-api-script";
-const SCRIPT_SRC =
-  "https://js.hcaptcha.com/1/api.js?render=explicit&onload=onHcaptchaLoad";
+const SCRIPT_SRC = "https://js.hcaptcha.com/1/api.js?render=explicit";
 
 const readyCallbacks = new Set<() => void>();
+let polling = false;
+
+function flushReady(): void {
+  for (const cb of readyCallbacks) {
+    cb();
+  }
+  readyCallbacks.clear();
+}
+
+function pollForApi(): void {
+  if (polling) {
+    return;
+  }
+  polling = true;
+  const start = Date.now();
+  const tick = () => {
+    if (window.hcaptcha) {
+      polling = false;
+      flushReady();
+      return;
+    }
+    if (Date.now() - start > 20000) {
+      polling = false;
+      return;
+    }
+    window.setTimeout(tick, 100);
+  };
+  tick();
+}
 
 function loadHcaptchaScript(onReady: () => void): void {
   if (typeof window === "undefined") {
@@ -43,23 +70,22 @@ function loadHcaptchaScript(onReady: () => void): void {
 
   readyCallbacks.add(onReady);
 
-  window.onHcaptchaLoad = () => {
-    for (const cb of readyCallbacks) {
-      cb();
-    }
-    readyCallbacks.clear();
-  };
+  const existing = document.getElementById(
+    SCRIPT_ID,
+  ) as HTMLScriptElement | null;
 
-  if (document.getElementById(SCRIPT_ID)) {
-    return;
+  if (!existing) {
+    const script = document.createElement("script");
+    script.id = SCRIPT_ID;
+    script.src = SCRIPT_SRC;
+    script.async = true;
+    script.defer = true;
+    script.addEventListener("load", flushReady);
+    script.addEventListener("error", flushReady);
+    document.head.appendChild(script);
   }
 
-  const script = document.createElement("script");
-  script.id = SCRIPT_ID;
-  script.src = SCRIPT_SRC;
-  script.async = true;
-  script.defer = true;
-  document.head.appendChild(script);
+  pollForApi();
 }
 
 export function HcaptchaField({
