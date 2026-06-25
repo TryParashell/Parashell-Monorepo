@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { useAssistantRuntime } from "@assistant-ui/react";
-import type { Icon } from "@phosphor-icons/react";
 import {
   ArchiveIcon,
   ChatIcon,
@@ -22,7 +21,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useChatSessionStore } from "@/lib/chat-session-store";
 import { archiveChatSession, deleteChatSession } from "@/lib/chat-session-sync";
-import { resolvePhosphorIcon } from "@/lib/phosphor-icon";
+import { PhosphorDynamicIcon } from "@/components/assistant-ui/phosphor-dynamic-icon";
 import { DiaTextReveal } from "@/components/magicui/dia-text-reveal";
 import { cn } from "@/lib/utils";
 
@@ -63,22 +62,21 @@ function TitleIconMorph({ iconName }: { iconName: string }) {
 
   return (
     <span className="relative size-4">
-      {layers.map((layer) => {
-        const Resolved: Icon = resolvePhosphorIcon(layer.name) ?? ChatIcon;
-        return (
-          <Resolved
-            key={layer.key}
-            weight="duotone"
-            aria-hidden
-            className={cn(
-              "absolute inset-0 size-4 duration-300",
-              layer.out
-                ? "animate-out fade-out-0 zoom-out-50 fill-mode-forwards"
-                : "animate-in fade-in-0 zoom-in-50",
-            )}
-          />
-        );
-      })}
+      {layers.map((layer) => (
+        <PhosphorDynamicIcon
+          key={layer.key}
+          name={layer.name}
+          fallback={ChatIcon}
+          weight="duotone"
+          aria-hidden
+          className={cn(
+            "absolute inset-0 size-4 duration-300",
+            layer.out
+              ? "animate-out fade-out-0 zoom-out-50 fill-mode-forwards"
+              : "animate-in fade-in-0 zoom-in-50",
+          )}
+        />
+      ))}
     </span>
   );
 }

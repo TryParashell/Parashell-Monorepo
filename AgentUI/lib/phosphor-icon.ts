@@ -1,12 +1,14 @@
-import * as PhosphorIcons from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
-
-const iconRegistry = PhosphorIcons as unknown as Record<string, Icon>;
 
 const FORWARD_REF_TYPE = Symbol.for("react.forward_ref");
 const MEMO_TYPE = Symbol.for("react.memo");
 
 export const DEFAULT_ICON_NAME = "Chat";
+
+type IconRegistry = Record<string, Icon>;
+
+let registry: IconRegistry | null = null;
+let registryPromise: Promise<IconRegistry> | null = null;
 
 function isRenderableIcon(value: unknown): value is Icon {
   if (typeof value === "function") return true;
@@ -33,22 +35,38 @@ export function normalizeIconName(name: string): string {
   return `${pascal}Icon`;
 }
 
-export function resolvePhosphorIcon(name: string): Icon | null {
+function resolveFromRegistry(source: IconRegistry, name: string): Icon | null {
   if (!name || typeof name !== "string") return null;
 
   const normalized = normalizeIconName(name);
   if (normalized.length === 0) return null;
 
-  const direct = iconRegistry[normalized];
+  const direct = source[normalized];
   if (isRenderableIcon(direct)) return direct;
 
   const withoutSuffix = toPascalCase(name);
-  const legacy = iconRegistry[withoutSuffix];
+  const legacy = source[withoutSuffix];
   if (isRenderableIcon(legacy)) return legacy;
 
   return null;
 }
 
-export function isValidPhosphorIcon(name: string): boolean {
-  return resolvePhosphorIcon(name) !== null;
+function loadRegistry(): Promise<IconRegistry> {
+  if (registry) return Promise.resolve(registry);
+  if (registryPromise) return registryPromise;
+
+  registryPromise = import("@/lib/phosphor-icon-registry").then((mod) => {
+    registry = mod.iconRegistry;
+    return registry;
+  });
+  return registryPromise;
+}
+
+export function getCachedPhosphorIcon(name: string): Icon | null {
+  if (!registry) return null;
+  return resolveFromRegistry(registry, name);
+}
+
+export function loadPhosphorIcon(name: string): Promise<Icon | null> {
+  return loadRegistry().then((source) => resolveFromRegistry(source, name));
 }

@@ -30,7 +30,7 @@ import {
   openChatSession,
   startNewChat,
 } from "@/lib/chat-session-sync";
-import { resolvePhosphorIcon } from "@/lib/phosphor-icon";
+import { PhosphorDynamicIcon } from "@/components/assistant-ui/phosphor-dynamic-icon";
 import { cn } from "@/lib/utils";
 
 const MAX_VISIBLE = 50;
@@ -57,7 +57,6 @@ function ChatRow({
   const toggleStarred = useChatSessionStore((s) => s.toggleStarred);
   const activeId = useChatSessionStore((s) => s.activeId);
 
-  const Icon = resolvePhosphorIcon(session.icon);
   const isActive = activeId === session.id;
 
   const open = () => {
@@ -92,9 +91,11 @@ function ChatRow({
       </span>
 
       <span className="flex size-7 shrink-0 items-center justify-center">
-        {Icon ? (
-          <Icon weight="duotone" className="size-4 text-foreground!" />
-        ) : null}
+        <PhosphorDynamicIcon
+          name={session.icon}
+          weight="duotone"
+          className="size-4 text-foreground!"
+        />
       </span>
 
       <span className="min-w-0 flex-1 truncate px-1.5 text-sm font-medium text-foreground">
