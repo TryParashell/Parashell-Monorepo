@@ -47,4 +47,3 @@ export const authorizationCodes = pgTable("authorization_codes", {
 });
 
 export type AuthorizationCode = typeof authorizationCodes.$inferSelect;
-

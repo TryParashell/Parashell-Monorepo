@@ -103,7 +103,7 @@ export async function completeOnboarding(workosId: string) {
 
 export async function setUserStripeCustomerId(
   workosId: string,
-  stripeCustomerId: string
+  stripeCustomerId: string,
 ) {
   if (!workosId || !stripeCustomerId) {
     throw new Error("workosId and stripeCustomerId are required");

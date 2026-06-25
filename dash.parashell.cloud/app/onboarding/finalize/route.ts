@@ -10,7 +10,7 @@ export async function GET() {
   if (!appUrl) {
     return NextResponse.json(
       { error: "APP_URL is not configured" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 

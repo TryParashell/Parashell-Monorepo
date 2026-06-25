@@ -39,7 +39,7 @@ export type ProfileFormState = {
 
 export async function submitOnboardingProfile(
   _prevState: ProfileFormState,
-  formData: FormData
+  formData: FormData,
 ): Promise<ProfileFormState> {
   const { user } = await withAuth({ ensureSignedIn: true });
 
@@ -92,7 +92,7 @@ export async function submitOnboardingProfile(
   } catch (err) {
     console.error(
       `[onboarding] Failed to sync profile to WorkOS for user ${user.id}:`,
-      err instanceof Error ? err.message : err
+      err instanceof Error ? err.message : err,
     );
     return {
       ok: false,
@@ -127,7 +127,7 @@ export type PlanFormState = {
 
 export async function selectOnboardingPlan(
   _prevState: PlanFormState,
-  formData: FormData
+  formData: FormData,
 ): Promise<PlanFormState> {
   const { user } = await withAuth({ ensureSignedIn: true });
 

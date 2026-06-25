@@ -165,25 +165,25 @@ export function OnboardingFlow({
         callingCode: c.callingCode,
         flag: c.flag,
       })),
-    [countries]
+    [countries],
   );
 
   const [profileState, profileAction] = useActionState(
     submitOnboardingProfile,
-    PROFILE_INITIAL_STATE
+    PROFILE_INITIAL_STATE,
   );
   const [planState, planAction, planPending] = useActionState(
     selectOnboardingPlan,
-    PLAN_INITIAL_STATE
+    PLAN_INITIAL_STATE,
   );
 
   const initialCountryItem = useMemo(
     () => countryItems.find((c) => c.value === initialCountry) ?? null,
-    [countryItems, initialCountry]
+    [countryItems, initialCountry],
   );
 
   const [selectedCountry, setSelectedCountry] = useState<CountryItem | null>(
-    initialCountryItem
+    initialCountryItem,
   );
   const [captchaToken, setCaptchaToken] = useState("");
 
@@ -197,7 +197,7 @@ export function OnboardingFlow({
 
   const orderedPlans = useMemo(
     () => plans.filter((p) => p.stripePriceId || p.slug === "free"),
-    [plans]
+    [plans],
   );
 
   return (
