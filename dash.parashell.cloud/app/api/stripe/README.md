@@ -18,6 +18,12 @@ The single specialized webhook receiver. Configure this URL in the Stripe Dashbo
   `stripe.webhooks.constructEventAsync(payload, signature, STRIPE_WEBHOOK_SECRET)`.
   A missing `stripe-signature` header or a failed verification returns `400` and the
   event is never processed.
+- **Proxy exemption**: the app's authkit proxy (`proxy.ts`) runs `middlewareAuth`,
+  which redirects unauthenticated requests on protected paths to WorkOS sign-in.
+  Stripe authenticates by signature, not by session, so `/api/stripe/webhook` is
+  listed in `unauthenticatedPaths`. Without that entry the proxy answers Stripe with a
+  `303` redirect and the handler never runs. Any new Stripe webhook path under
+  `/api/stripe/*` must be added to `unauthenticatedPaths` the same way.
 - **Idempotency**: Stripe redelivers events on retries. Each event id is recorded in
   the `stripe_webhook_events` table:
   - The id is inserted as a lock (`onConflictDoNothing`). A fresh insert is processed.
