@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
   if (!appUrl) {
     return NextResponse.json(
       { error: "APP_URL is not configured" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 
@@ -30,16 +30,13 @@ export async function GET(request: NextRequest) {
   if (!priceId || typeof priceId !== "string" || priceId.length > 255) {
     return NextResponse.json(
       { error: "priceId query parameter is required" },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
   const targetPlan = PLANS.find((p) => p.stripePriceId === priceId);
   if (!targetPlan) {
-    return NextResponse.json(
-      { error: "Invalid price ID" },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: "Invalid price ID" }, { status: 400 });
   }
 
   const subscription = await getSubscriptionState(dbUser.stripeCustomerId);
@@ -49,15 +46,11 @@ export async function GET(request: NextRequest) {
   }
 
   if (!dbUser.stripeCustomerId || !subscription.subscriptionId) {
-    return NextResponse.redirect(
-      `${billingUrl}?error=no_subscription`
-    );
+    return NextResponse.redirect(`${billingUrl}?error=no_subscription`);
   }
 
   if (!subscription.isActive) {
-    return NextResponse.redirect(
-      `${billingUrl}?error=subscription_inactive`
-    );
+    return NextResponse.redirect(`${billingUrl}?error=subscription_inactive`);
   }
 
   const currentIndex = PLAN_ORDER.indexOf(subscription.planSlug);
@@ -74,12 +67,12 @@ export async function GET(request: NextRequest) {
       });
     } catch (err) {
       console.error(
-        `[plan-change] Failed to schedule cancellation for user ${dbUser.id}:`,
-        err instanceof Error ? err.message : err
+        `[plan-change] Failed to schedule cancellation for user ${user.id}:`,
+        err instanceof Error ? err.message : err,
       );
       return NextResponse.json(
         { error: "Failed to process plan change" },
-        { status: 500 }
+        { status: 500 },
       );
     }
 
@@ -89,33 +82,31 @@ export async function GET(request: NextRequest) {
   let stripeSubscription;
   try {
     stripeSubscription = await stripe.subscriptions.retrieve(
-      subscription.subscriptionId
+      subscription.subscriptionId,
     );
   } catch (err) {
     console.error(
-      `[plan-change] Failed to retrieve subscription for user ${dbUser.id}:`,
-      err instanceof Error ? err.message : err
+      `[plan-change] Failed to retrieve subscription for user ${user.id}:`,
+      err instanceof Error ? err.message : err,
     );
     return NextResponse.json(
       { error: "Failed to retrieve subscription" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 
   const mainItem = stripeSubscription.items.data.find((item) => {
-    const matchedPlan = PLANS.find(
-      (p) => p.stripePriceId === item.price.id
-    );
+    const matchedPlan = PLANS.find((p) => p.stripePriceId === item.price.id);
     return !!matchedPlan;
   });
 
   if (!mainItem) {
     console.error(
-      `[plan-change] No matching plan item found on subscription ${subscription.subscriptionId}`
+      `[plan-change] No matching plan item found on subscription ${subscription.subscriptionId}`,
     );
     return NextResponse.json(
       { error: "Could not identify current plan on subscription" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 
@@ -132,7 +123,7 @@ export async function GET(request: NextRequest) {
   ];
 
   const overageItem = stripeSubscription.items.data.find(
-    (item) => item.price.id === STRIPE_OVERAGE_PRICE_ID
+    (item) => item.price.id === STRIPE_OVERAGE_PRICE_ID,
   );
 
   if (!overageItem && STRIPE_OVERAGE_PRICE_ID && targetPlan.slug !== "free") {
@@ -143,8 +134,8 @@ export async function GET(request: NextRequest) {
       });
     } catch (err) {
       console.error(
-        `[plan-change] Failed to add overage item for user ${dbUser.id}:`,
-        err instanceof Error ? err.message : err
+        `[plan-change] Failed to add overage item for user ${user.id}:`,
+        err instanceof Error ? err.message : err,
       );
     }
   }
@@ -158,17 +149,17 @@ export async function GET(request: NextRequest) {
         cancel_at_period_end: false,
       },
       {
-        idempotencyKey: `plan_change_${dbUser.id}_${targetPlan.slug}_${mainItem.id}`,
-      }
+        idempotencyKey: `plan_change_${user.id}_${targetPlan.slug}_${mainItem.id}`,
+      },
     );
   } catch (err) {
     console.error(
-      `[plan-change] Failed to update subscription for user ${dbUser.id}:`,
-      err instanceof Error ? err.message : err
+      `[plan-change] Failed to update subscription for user ${user.id}:`,
+      err instanceof Error ? err.message : err,
     );
     return NextResponse.json(
       { error: "Failed to process plan change" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 

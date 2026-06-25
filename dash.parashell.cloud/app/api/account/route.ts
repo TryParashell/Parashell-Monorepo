@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { getWorkOS } from "@workos-inc/authkit-nextjs";
 import {
   extractBearerToken,
   verifyWorkosAccessToken,
@@ -17,7 +18,7 @@ function jsonError(error: string, description: string, status: number) {
         "Cache-Control": "no-store",
         "WWW-Authenticate": 'Bearer realm="parashell", error="' + error + '"',
       },
-    }
+    },
   );
 }
 
@@ -28,7 +29,7 @@ export async function GET(request: NextRequest) {
     return jsonError(
       "invalid_request",
       "An Authorization header with a Bearer token is required",
-      401
+      401,
     );
   }
 
@@ -38,45 +39,55 @@ export async function GET(request: NextRequest) {
     return jsonError(
       "invalid_token",
       "The access token is invalid or has expired",
-      401
+      401,
     );
   }
 
   const dbUser = await getUserByWorkosId(claims.sub);
 
-  if (!dbUser) {
+  let workosUser;
+  try {
+    workosUser = await getWorkOS().userManagement.getUser(claims.sub);
+  } catch (err) {
+    console.error(
+      "[account] Failed to retrieve WorkOS user:",
+      err instanceof Error ? err.message : err,
+    );
     return jsonError("invalid_token", "User account not found", 401);
   }
 
-  const subscription = await getSubscriptionState(dbUser.stripeCustomerId);
+  const stripeCustomerId = dbUser?.stripeCustomerId ?? null;
+  const subscription = await getSubscriptionState(stripeCustomerId);
   const plan = getPlanBySlug(subscription.planSlug);
 
   let creditsRemaining = 0;
-  if (dbUser.stripeCustomerId) {
+  if (stripeCustomerId) {
     try {
-      creditsRemaining = await getCreditBalance(dbUser.stripeCustomerId);
+      creditsRemaining = await getCreditBalance(stripeCustomerId);
     } catch (err) {
       console.error(
         "[account] Failed to resolve credit balance:",
-        err instanceof Error ? err.message : err
+        err instanceof Error ? err.message : err,
       );
       creditsRemaining = 0;
     }
   }
 
   const fullName =
-    [dbUser.firstName, dbUser.lastName].filter(Boolean).join(" ").trim() ||
-    null;
+    [workosUser.firstName, workosUser.lastName]
+      .filter(Boolean)
+      .join(" ")
+      .trim() || null;
 
   return Response.json(
     {
       user: {
-        id: dbUser.workosId,
-        email: dbUser.email,
-        firstName: dbUser.firstName,
-        lastName: dbUser.lastName,
+        id: claims.sub,
+        email: workosUser.email,
+        firstName: workosUser.firstName,
+        lastName: workosUser.lastName,
         fullName,
-        profilePictureUrl: dbUser.profilePictureUrl,
+        profilePictureUrl: workosUser.profilePictureUrl,
       },
       plan: {
         slug: subscription.planSlug,
@@ -98,6 +109,6 @@ export async function GET(request: NextRequest) {
       headers: {
         "Cache-Control": "no-store",
       },
-    }
+    },
   );
 }

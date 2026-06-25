@@ -13,23 +13,16 @@ export default async function DashboardLayout({
 }) {
   const { user } = await withAuth({ ensureSignedIn: true });
 
-  const dbUser = await ensureUser({
-    id: user.id,
-    email: user.email,
-    firstName: user.firstName,
-    lastName: user.lastName,
-    profilePictureUrl: user.profilePictureUrl,
-  });
+  const appUser = await ensureUser(user.id);
 
-  if (!dbUser.onboardingCompletedAt) {
+  if (!appUser.onboardingCompletedAt) {
     redirect("/onboarding");
   }
 
   await ensureStripeCustomer({
-    id: dbUser.id,
-    workosId: dbUser.workosId,
-    email: dbUser.email,
-    stripeCustomerId: dbUser.stripeCustomerId,
+    workosId: user.id,
+    email: user.email,
+    stripeCustomerId: appUser.stripeCustomerId,
   });
 
   return (
@@ -48,16 +41,12 @@ export default async function DashboardLayout({
       <div className="flex-1 w-full max-w-7xl mx-auto px-5 pt-4 pb-12">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-[240px_minmax(0,1fr)]">
           <AppSidebar
-            firstName={dbUser.firstName ?? user.firstName ?? ""}
-            lastName={dbUser.lastName ?? user.lastName ?? ""}
-            email={dbUser.email}
-            profilePictureUrl={
-              dbUser.profilePictureUrl ?? user.profilePictureUrl ?? undefined
-            }
+            firstName={user.firstName ?? ""}
+            lastName={user.lastName ?? ""}
+            email={user.email}
+            profilePictureUrl={user.profilePictureUrl ?? undefined}
           />
-          <div className="min-w-0">
-            {children}
-          </div>
+          <div className="min-w-0">{children}</div>
         </div>
       </div>
     </div>

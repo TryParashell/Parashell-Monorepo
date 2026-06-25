@@ -1,12 +1,9 @@
-import type { User } from "@/lib/schema";
-import { type ResumeState } from "@/lib/onboarding";
+import { isProfileComplete, type ResumeState } from "@/lib/onboarding";
 
-export async function resolveOnboardingResume(
-  dbUser: User,
-): Promise<ResumeState> {
-  const profileComplete = Boolean(
-    dbUser.firstName && dbUser.lastName && dbUser.country,
-  );
-
-  return profileComplete ? { step: "plan" } : { step: "profile" };
+export function resolveOnboardingResume(params: {
+  firstName: string | null | undefined;
+  lastName: string | null | undefined;
+  country: string | null | undefined;
+}): ResumeState {
+  return isProfileComplete(params) ? { step: "plan" } : { step: "profile" };
 }

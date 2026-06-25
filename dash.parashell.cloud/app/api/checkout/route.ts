@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
   if (!appUrl) {
     return NextResponse.json(
       { error: "APP_URL is not configured" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 
@@ -28,16 +28,13 @@ export async function GET(request: NextRequest) {
   if (!priceId || typeof priceId !== "string" || priceId.length > 255) {
     return NextResponse.json(
       { error: "priceId query parameter is required" },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
   const plan = PLANS.find((p) => p.stripePriceId === priceId);
   if (!plan) {
-    return NextResponse.json(
-      { error: "Invalid price ID" },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: "Invalid price ID" }, { status: 400 });
   }
 
   const isOnboarding = !dbUser.onboardingCompletedAt;
@@ -45,7 +42,7 @@ export async function GET(request: NextRequest) {
 
   if (subscription.isActive && subscription.planSlug !== "free") {
     return NextResponse.redirect(
-      `${appUrl}/dashboard/billing?error=already_subscribed`
+      `${appUrl}/dashboard/billing?error=already_subscribed`,
     );
   }
 
@@ -63,28 +60,27 @@ export async function GET(request: NextRequest) {
       await voidActiveGrants(stripeCustomerId);
     } catch (err) {
       console.error(
-        `[checkout] Failed to cancel free subscription for user ${dbUser.id}:`,
-        err instanceof Error ? err.message : err
+        `[checkout] Failed to cancel free subscription for user ${user.id}:`,
+        err instanceof Error ? err.message : err,
       );
       return NextResponse.json(
         { error: "Failed to process subscription change" },
-        { status: 500 }
+        { status: 500 },
       );
     }
   }
 
   if (!stripeCustomerId) {
     stripeCustomerId = await ensureStripeCustomer({
-      id: dbUser.id,
-      workosId: dbUser.workosId,
-      email: dbUser.email,
+      workosId: user.id,
+      email: user.email,
       stripeCustomerId: null,
     });
 
     if (!stripeCustomerId) {
       return NextResponse.json(
         { error: "Failed to create billing account" },
-        { status: 500 }
+        { status: 500 },
       );
     }
   }
@@ -104,7 +100,7 @@ export async function GET(request: NextRequest) {
     ? `${appUrl}/onboarding?canceled=true`
     : `${appUrl}/dashboard/billing?canceled=true`;
 
-  const idempotencyKey = `checkout_${dbUser.id}_${plan.slug}`;
+  const idempotencyKey = `checkout_${user.id}_${plan.slug}`;
 
   let session;
   try {
@@ -118,30 +114,29 @@ export async function GET(request: NextRequest) {
         cancel_url: cancelUrl,
         subscription_data: {
           metadata: {
-            workos_id: dbUser.workosId,
-            user_id: dbUser.id,
+            workos_id: user.id,
           },
         },
       },
       {
         idempotencyKey,
-      }
+      },
     );
   } catch (err) {
     console.error(
-      `[checkout] Failed to create checkout session for user ${dbUser.id}:`,
-      err instanceof Error ? err.message : err
+      `[checkout] Failed to create checkout session for user ${user.id}:`,
+      err instanceof Error ? err.message : err,
     );
     return NextResponse.json(
       { error: "Failed to create checkout session" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 
   if (!session.url) {
     return NextResponse.json(
       { error: "Failed to create checkout session" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 

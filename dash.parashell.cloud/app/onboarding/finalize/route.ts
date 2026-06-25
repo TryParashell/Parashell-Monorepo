@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { getUserByWorkosId, completeOnboarding } from "@/lib/user";
+import { isProfileComplete } from "@/lib/onboarding";
 import { getSubscriptionState } from "@/lib/subscription";
 
 export async function GET() {
@@ -14,20 +15,26 @@ export async function GET() {
     );
   }
 
-  const dbUser = await getUserByWorkosId(user.id);
-  if (!dbUser) {
+  const appUser = await getUserByWorkosId(user.id);
+  if (!appUser) {
     return NextResponse.redirect(`${appUrl}/onboarding`);
   }
 
-  if (dbUser.onboardingCompletedAt) {
+  if (appUser.onboardingCompletedAt) {
     return NextResponse.redirect(`${appUrl}/dashboard`);
   }
 
-  if (!dbUser.firstName || !dbUser.lastName || !dbUser.country) {
+  if (
+    !isProfileComplete({
+      firstName: user.firstName,
+      lastName: user.lastName,
+      country: appUser.country,
+    })
+  ) {
     return NextResponse.redirect(`${appUrl}/onboarding`);
   }
 
-  const subscription = await getSubscriptionState(dbUser.stripeCustomerId);
+  const subscription = await getSubscriptionState(appUser.stripeCustomerId);
   if (!subscription.isActive) {
     return NextResponse.redirect(`${appUrl}/onboarding?error=payment_required`);
   }

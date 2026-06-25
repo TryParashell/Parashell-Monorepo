@@ -9,27 +9,25 @@ import { OnboardingFlow } from "./onboarding-flow";
 export default async function OnboardingPage() {
   const { user } = await withAuth({ ensureSignedIn: true });
 
-  const dbUser = await ensureUser({
-    id: user.id,
-    email: user.email,
-    firstName: user.firstName,
-    lastName: user.lastName,
-    profilePictureUrl: user.profilePictureUrl,
-  });
+  const appUser = await ensureUser(user.id);
 
-  if (dbUser.onboardingCompletedAt) {
+  if (appUser.onboardingCompletedAt) {
     redirect("/dashboard");
   }
 
-  const resume = await resolveOnboardingResume(dbUser);
+  const resume = resolveOnboardingResume({
+    firstName: user.firstName,
+    lastName: user.lastName,
+    country: appUser.country,
+  });
 
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <OnboardingFlow
-        email={dbUser.email}
-        initialFirstName={dbUser.firstName ?? user.firstName ?? ""}
-        initialLastName={dbUser.lastName ?? user.lastName ?? ""}
-        initialCountry={dbUser.country ?? ""}
+        email={user.email}
+        initialFirstName={user.firstName ?? ""}
+        initialLastName={user.lastName ?? ""}
+        initialCountry={appUser.country ?? ""}
         countries={listCountries()}
         plans={PLANS}
         resume={resume}

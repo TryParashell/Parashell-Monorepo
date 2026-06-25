@@ -17,15 +17,9 @@ export async function getUserByWorkosId(workosId: string) {
   return result[0] ?? null;
 }
 
-export async function ensureUser(workosUser: {
-  id: string;
-  email: string;
-  firstName: string | null;
-  lastName: string | null;
-  profilePictureUrl: string | null;
-}) {
-  if (!workosUser.id || !workosUser.email) {
-    throw new Error("WorkOS user id and email are required");
+export async function ensureUser(workosId: string) {
+  if (!workosId || typeof workosId !== "string") {
+    throw new Error("workosId is required");
   }
 
   const db = await getDb();
@@ -34,24 +28,13 @@ export async function ensureUser(workosUser: {
   const result = await db
     .insert(users)
     .values({
-      id: crypto.randomUUID(),
-      workosId: workosUser.id,
-      email: workosUser.email,
-      firstName: workosUser.firstName,
-      lastName: workosUser.lastName,
-      profilePictureUrl: workosUser.profilePictureUrl,
+      workosId,
       createdAt: now,
       updatedAt: now,
     })
     .onConflictDoUpdate({
       target: users.workosId,
-      set: {
-        email: workosUser.email,
-        firstName: workosUser.firstName,
-        lastName: workosUser.lastName,
-        profilePictureUrl: workosUser.profilePictureUrl,
-        updatedAt: now,
-      },
+      set: { updatedAt: now },
     })
     .returning();
 
@@ -61,8 +44,6 @@ export async function ensureUser(workosUser: {
 export async function saveOnboardingProfile(data: {
   workosId: string;
   title: string;
-  firstName: string;
-  lastName: string;
   country: string;
 }) {
   if (!data.workosId) {
@@ -70,16 +51,25 @@ export async function saveOnboardingProfile(data: {
   }
 
   const db = await getDb();
+  const now = new Date();
+
   const result = await db
-    .update(users)
-    .set({
+    .insert(users)
+    .values({
+      workosId: data.workosId,
       title: data.title,
-      firstName: data.firstName,
-      lastName: data.lastName,
       country: data.country,
-      updatedAt: new Date(),
+      createdAt: now,
+      updatedAt: now,
     })
-    .where(eq(users.workosId, data.workosId))
+    .onConflictDoUpdate({
+      target: users.workosId,
+      set: {
+        title: data.title,
+        country: data.country,
+        updatedAt: now,
+      },
+    })
     .returning();
 
   return result[0] ?? null;

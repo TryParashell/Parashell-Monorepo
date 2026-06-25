@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { withAuth, getWorkOS } from "@workos-inc/authkit-nextjs";
 import { saveOnboardingProfile, getUserByWorkosId } from "@/lib/user";
+import { isProfileComplete } from "@/lib/onboarding";
 import { isValidCountryCode } from "@/lib/countries";
 import { isValidTitle } from "@/lib/titles";
 import { verifyHcaptchaToken } from "@/lib/hcaptcha";
@@ -114,8 +115,6 @@ export async function submitOnboardingProfile(
   const saved = await saveOnboardingProfile({
     workosId: user.id,
     title,
-    firstName,
-    lastName,
     country,
   });
 
@@ -141,12 +140,18 @@ export async function selectOnboardingPlan(
 ): Promise<PlanFormState> {
   const { user } = await withAuth({ ensureSignedIn: true });
 
-  const dbUser = await getUserByWorkosId(user.id);
-  if (!dbUser) {
+  const appUser = await getUserByWorkosId(user.id);
+  if (!appUser) {
     return { error: "Account not found. Please sign in again." };
   }
 
-  if (!dbUser.firstName || !dbUser.lastName || !dbUser.country) {
+  if (
+    !isProfileComplete({
+      firstName: user.firstName,
+      lastName: user.lastName,
+      country: appUser.country,
+    })
+  ) {
     return { error: "Complete your profile before choosing a plan." };
   }
 

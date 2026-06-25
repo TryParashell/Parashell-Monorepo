@@ -4,7 +4,6 @@ import { users } from "@/lib/schema";
 import { eq } from "drizzle-orm";
 
 export async function ensureStripeCustomer(user: {
-  id: string;
   workosId: string;
   email: string;
   stripeCustomerId: string | null;
@@ -32,19 +31,18 @@ export async function ensureStripeCustomer(user: {
           email: user.email,
           metadata: {
             workos_id: user.workosId,
-            user_id: user.id,
           },
         },
         {
-          idempotencyKey: `create_customer_${user.id}`,
-        }
+          idempotencyKey: `create_customer_${user.workosId}`,
+        },
       );
       stripeCustomerId = customer.id;
     }
   } catch (err) {
     console.error(
-      `[provisioning] Failed to create/find Stripe customer for user ${user.id}:`,
-      err instanceof Error ? err.message : err
+      `[provisioning] Failed to create/find Stripe customer for user ${user.workosId}:`,
+      err instanceof Error ? err.message : err,
     );
     return null;
   }
@@ -52,7 +50,7 @@ export async function ensureStripeCustomer(user: {
   await db
     .update(users)
     .set({ stripeCustomerId, updatedAt: new Date() })
-    .where(eq(users.id, user.id));
+    .where(eq(users.workosId, user.workosId));
 
   return stripeCustomerId;
 }
