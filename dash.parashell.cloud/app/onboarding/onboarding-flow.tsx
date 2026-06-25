@@ -14,6 +14,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Combobox,
   ComboboxContent,
@@ -36,6 +37,7 @@ import type { ResumeState } from "@/lib/onboarding";
 import { HCAPTCHA_SITE_KEY } from "@/lib/hcaptcha";
 import { HcaptchaField } from "./hcaptcha-field";
 import { CountryFlag } from "./country-flag";
+import { useGeoCountry } from "./use-geo-country";
 import {
   submitOnboardingProfile,
   selectOnboardingPlan,
@@ -181,10 +183,24 @@ export function OnboardingFlow({
     [countryItems, initialCountry],
   );
 
-  const [selectedCountry, setSelectedCountry] = useState<CountryItem | null>(
+  const [userCountry, setUserCountry] = useState<CountryItem | null>(
     initialCountryItem,
   );
+  const [countryTouched, setCountryTouched] = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
+
+  const geo = useGeoCountry(initialCountryItem === null);
+
+  const geoCountryItem = useMemo<CountryItem | null>(() => {
+    if (!geo.countryCode) {
+      return null;
+    }
+    return countryItems.find((c) => c.value === geo.countryCode) ?? null;
+  }, [geo.countryCode, countryItems]);
+
+  const selectedCountry = countryTouched
+    ? userCountry
+    : (userCountry ?? geoCountryItem);
 
   const clientStep: Step = profileState.ok ? "plan" : "profile";
 
@@ -250,26 +266,38 @@ export function OnboardingFlow({
                 </div>
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="country-input">Country</Label>
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="country-input">Country</Label>
+                  {geo.loading && (
+                    <Spinner className="size-3.5 text-muted-foreground" />
+                  )}
+                </div>
                 <input
                   type="hidden"
                   name="country"
                   value={selectedCountry?.value ?? ""}
                 />
-                <CountryCombobox
-                  items={countryItems}
-                  value={selectedCountry}
-                  onValueChange={setSelectedCountry}
-                  id="country-input"
-                  placeholder="Select your country"
-                  invalid={!!profileState.errors.country}
-                  renderItemLabel={(item) => (
-                    <span className="flex items-center gap-2">
-                      <CountryFlag code={item.value} title={item.label} />
-                      <span>{item.label}</span>
-                    </span>
-                  )}
-                />
+                {geo.loading ? (
+                  <Skeleton className="h-8 w-full" />
+                ) : (
+                  <CountryCombobox
+                    items={countryItems}
+                    value={selectedCountry}
+                    onValueChange={(next) => {
+                      setCountryTouched(true);
+                      setUserCountry(next);
+                    }}
+                    id="country-input"
+                    placeholder="Select your country"
+                    invalid={!!profileState.errors.country}
+                    renderItemLabel={(item) => (
+                      <span className="flex items-center gap-2">
+                        <CountryFlag code={item.value} title={item.label} />
+                        <span>{item.label}</span>
+                      </span>
+                    )}
+                  />
+                )}
                 {profileState.errors.country && (
                   <p className="text-xs text-destructive" aria-live="polite">
                     {profileState.errors.country}
