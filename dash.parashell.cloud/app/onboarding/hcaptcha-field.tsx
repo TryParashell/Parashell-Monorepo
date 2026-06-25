@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
 
 type HcaptchaApi = {
   render: (
@@ -76,6 +77,7 @@ export function HcaptchaField({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [rendered, setRendered] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -105,6 +107,7 @@ export function HcaptchaField({
           onVerify("");
         },
       });
+      setRendered(true);
     };
 
     loadHcaptchaScript(render);
@@ -124,11 +127,14 @@ export function HcaptchaField({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div
-        ref={containerRef}
-        data-invalid={invalid || undefined}
-        className="min-h-[78px] overflow-hidden data-[invalid]:ring-2 data-[invalid]:ring-destructive/40"
-      />
+      <div className="relative min-h-[78px]">
+        <div
+          ref={containerRef}
+          data-invalid={invalid || undefined}
+          className="overflow-hidden data-[invalid]:ring-2 data-[invalid]:ring-destructive/40"
+        />
+        {!rendered && <Skeleton className="absolute inset-0 h-full w-full" />}
+      </div>
       {failed && (
         <p className="text-xs text-destructive" aria-live="polite">
           The captcha failed to load. Refresh and try again.
