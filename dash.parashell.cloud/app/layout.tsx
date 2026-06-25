@@ -16,8 +16,8 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Dashboard",
-  description: "WorkOS Gated Dashboard",
+  title: "Parashell",
+  description: "Parashell Dashboard",
 };
 
 export default function RootLayout({
