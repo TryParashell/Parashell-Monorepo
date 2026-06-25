@@ -27,6 +27,7 @@ import type { Plan } from "@/lib/plans";
 import type { ResumeState } from "@/lib/onboarding";
 import { HCAPTCHA_SITE_KEY } from "@/lib/hcaptcha";
 import { HcaptchaField } from "./hcaptcha-field";
+import { TitleSelect } from "./title-select";
 import {
   CountryField,
   CountryFieldSkeleton,
@@ -159,41 +160,48 @@ export function OnboardingFlow({
         {step === "profile" && (
           <form action={profileAction}>
             <CardContent className="flex flex-col gap-4 pb-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="firstName">First name</Label>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="firstName">First name</Label>
+                <div className="flex items-center gap-2">
+                  <TitleSelect invalid={!!profileState.errors.title} />
                   <Input
                     id="firstName"
                     name="firstName"
+                    className="flex-1"
                     autoComplete="given-name"
                     defaultValue={initialFirstName}
                     required
                     maxLength={255}
                     aria-invalid={!!profileState.errors.firstName}
                   />
-                  {profileState.errors.firstName && (
-                    <p className="text-xs text-destructive" aria-live="polite">
-                      {profileState.errors.firstName}
-                    </p>
-                  )}
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="lastName">Last name</Label>
-                  <Input
-                    id="lastName"
-                    name="lastName"
-                    autoComplete="family-name"
-                    defaultValue={initialLastName}
-                    required
-                    maxLength={255}
-                    aria-invalid={!!profileState.errors.lastName}
-                  />
-                  {profileState.errors.lastName && (
-                    <p className="text-xs text-destructive" aria-live="polite">
-                      {profileState.errors.lastName}
-                    </p>
-                  )}
-                </div>
+                {profileState.errors.title && (
+                  <p className="text-xs text-destructive" aria-live="polite">
+                    {profileState.errors.title}
+                  </p>
+                )}
+                {profileState.errors.firstName && (
+                  <p className="text-xs text-destructive" aria-live="polite">
+                    {profileState.errors.firstName}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="lastName">Last name</Label>
+                <Input
+                  id="lastName"
+                  name="lastName"
+                  autoComplete="family-name"
+                  defaultValue={initialLastName}
+                  required
+                  maxLength={255}
+                  aria-invalid={!!profileState.errors.lastName}
+                />
+                {profileState.errors.lastName && (
+                  <p className="text-xs text-destructive" aria-live="polite">
+                    {profileState.errors.lastName}
+                  </p>
+                )}
               </div>
               <Suspense fallback={<CountryFieldSkeleton />}>
                 <CountryField

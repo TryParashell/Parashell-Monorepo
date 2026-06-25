@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS "users" (
   "id" text PRIMARY KEY,
   "workos_id" varchar(255) NOT NULL UNIQUE,
   "email" varchar(255) NOT NULL,
+  "title" varchar(8),
   "first_name" varchar(255),
   "last_name" varchar(255),
   "profile_picture_url" text,

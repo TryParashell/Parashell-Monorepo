@@ -60,6 +60,7 @@ export async function ensureUser(workosUser: {
 
 export async function saveOnboardingProfile(data: {
   workosId: string;
+  title: string;
   firstName: string;
   lastName: string;
   country: string;
@@ -72,6 +73,7 @@ export async function saveOnboardingProfile(data: {
   const result = await db
     .update(users)
     .set({
+      title: data.title,
       firstName: data.firstName,
       lastName: data.lastName,
       country: data.country,

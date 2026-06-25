@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useState } from "react";
+import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -75,11 +76,28 @@ export function CountryField({
           (a as CountryItem).value === (b as CountryItem).value
         }
       >
-        <ComboboxInput
-          id="country-input"
-          placeholder="Select your country"
-          aria-invalid={invalid}
-        />
+        <div className="flex items-center">
+          <div
+            aria-hidden="true"
+            draggable={false}
+            className={cn(
+              "pointer-events-none flex h-8 shrink-0 select-none items-center justify-center overflow-hidden rounded-lg border border-input transition-all duration-200 ease-out",
+              selected
+                ? "mr-2 w-8 opacity-100"
+                : "mr-0 w-0 border-transparent opacity-0",
+            )}
+          >
+            {selected && (
+              <CountryFlag code={selected.value} title={selected.label} />
+            )}
+          </div>
+          <ComboboxInput
+            className="flex-1"
+            id="country-input"
+            placeholder="Select your country"
+            aria-invalid={invalid}
+          />
+        </div>
         <ComboboxContent>
           <ComboboxEmpty>No country found.</ComboboxEmpty>
           <ComboboxList>

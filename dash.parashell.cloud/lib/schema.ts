@@ -10,6 +10,7 @@ export const users = pgTable("users", {
   id: text("id").primaryKey(),
   workosId: varchar("workos_id", { length: 255 }).notNull().unique(),
   email: varchar("email", { length: 255 }).notNull(),
+  title: varchar("title", { length: 8 }),
   firstName: varchar("first_name", { length: 255 }),
   lastName: varchar("last_name", { length: 255 }),
   profilePictureUrl: text("profile_picture_url"),

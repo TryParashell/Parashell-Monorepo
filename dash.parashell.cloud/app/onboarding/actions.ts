@@ -5,10 +5,15 @@ import { z } from "zod";
 import { withAuth, getWorkOS } from "@workos-inc/authkit-nextjs";
 import { saveOnboardingProfile, getUserByWorkosId } from "@/lib/user";
 import { isValidCountryCode } from "@/lib/countries";
+import { isValidTitle } from "@/lib/titles";
 import { verifyHcaptchaToken } from "@/lib/hcaptcha";
 import { getPlanBySlug } from "@/lib/plans";
 
 const profileSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .refine((value) => isValidTitle(value), "Select a title"),
   firstName: z
     .string()
     .trim()
@@ -29,6 +34,7 @@ const profileSchema = z.object({
 export type ProfileFormState = {
   ok: boolean;
   errors: {
+    title?: string;
     firstName?: string;
     lastName?: string;
     country?: string;
@@ -43,7 +49,9 @@ export async function submitOnboardingProfile(
 ): Promise<ProfileFormState> {
   const { user } = await withAuth({ ensureSignedIn: true });
 
+  const titleRaw = formData.get("title");
   const parsed = profileSchema.safeParse({
+    title: typeof titleRaw === "string" ? titleRaw : "",
     firstName: formData.get("firstName"),
     lastName: formData.get("lastName"),
     country: formData.get("country"),
@@ -54,6 +62,7 @@ export async function submitOnboardingProfile(
     return {
       ok: false,
       errors: {
+        title: fieldErrors.title?.[0],
         firstName: fieldErrors.firstName?.[0],
         lastName: fieldErrors.lastName?.[0],
         country: fieldErrors.country?.[0],
@@ -81,7 +90,7 @@ export async function submitOnboardingProfile(
     };
   }
 
-  const { firstName, lastName, country } = parsed.data;
+  const { title, firstName, lastName, country } = parsed.data;
 
   try {
     await getWorkOS().userManagement.updateUser({
@@ -104,6 +113,7 @@ export async function submitOnboardingProfile(
 
   const saved = await saveOnboardingProfile({
     workosId: user.id,
+    title,
     firstName,
     lastName,
     country,
