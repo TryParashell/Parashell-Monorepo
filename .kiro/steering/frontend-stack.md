@@ -28,10 +28,10 @@ React and `react-dom` versions MUST match each other exactly, and MUST satisfy t
 
 ### ShadCN
 
-Initialize ShadCN with the exact command below. It targets a Next.js monorepo with the `b0` preset:
+Initialize ShadCN with the exact command below. It targets Next.js with the `b0` preset:
 
 ```bash
-pnpm dlx shadcn@latest init --preset b0 --template next --monorepo --pointer
+pnpm dlx shadcn@latest init --preset b0 --template next --pointer
 ```
 
 Add components through the ShadCN CLI (`pnpm dlx shadcn@latest add <component>`) rather than hand-copying source, so the registry and dependency resolution stay correct.
@@ -82,23 +82,11 @@ pnpm add @trpc/server @trpc/client @trpc/react-query @trpc/next @tanstack/react-
 
 Define routers and procedures on the server, infer types on the client, and never duplicate request or response type definitions by hand.
 
-### Phosphor Icons
+### Lucide Icons
 
-Use Phosphor for all iconography. Install the current `@phosphor-icons/react` package, not the deprecated `phosphor-react` package:
+Use Lucide for all iconography. Install the current Lucide package.
 
-```bash
-pnpm add @phosphor-icons/react
-```
-
-Import icons by name and render them as components:
-
-```tsx
-import { Horse, Heart, Cube } from "@phosphor-icons/react";
-
-<Heart weight="fill" size={24} />;
-```
-
-Do not pull in other icon sets (Lucide, Heroicons, react-icons, etc.) for new work. Standardize on Phosphor so weights and sizing stay consistent across the UI.
+Do not pull in other icon sets (Phosphor, Heroicons, react-icons, etc.) for new work. Standardize on Lucide so weights and sizing stay consistent across the UI.
 
 ## Package Manager
 
