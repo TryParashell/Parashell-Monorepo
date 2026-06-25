@@ -29,7 +29,6 @@ const SCRIPT_ID = "hcaptcha-api-script";
 const SCRIPT_SRC =
   "https://js.hcaptcha.com/1/api.js?render=explicit&onload=onHcaptchaLoad";
 
-let scriptStatus: "idle" | "loading" | "ready" = "idle";
 const readyCallbacks = new Set<() => void>();
 
 function loadHcaptchaScript(onReady: () => void): void {
@@ -37,7 +36,7 @@ function loadHcaptchaScript(onReady: () => void): void {
     return;
   }
 
-  if (scriptStatus === "ready" && window.hcaptcha) {
+  if (window.hcaptcha) {
     onReady();
     return;
   }
@@ -45,18 +44,16 @@ function loadHcaptchaScript(onReady: () => void): void {
   readyCallbacks.add(onReady);
 
   window.onHcaptchaLoad = () => {
-    scriptStatus = "ready";
     for (const cb of readyCallbacks) {
       cb();
     }
     readyCallbacks.clear();
   };
 
-  if (scriptStatus === "loading" || document.getElementById(SCRIPT_ID)) {
+  if (document.getElementById(SCRIPT_ID)) {
     return;
   }
 
-  scriptStatus = "loading";
   const script = document.createElement("script");
   script.id = SCRIPT_ID;
   script.src = SCRIPT_SRC;
