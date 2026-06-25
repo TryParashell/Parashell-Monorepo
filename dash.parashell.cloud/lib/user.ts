@@ -1,6 +1,6 @@
 import { getDb } from "@/lib/db";
-import { users, phoneVerifications, supportTickets } from "@/lib/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { users } from "@/lib/schema";
+import { eq } from "drizzle-orm";
 
 export async function getUserByWorkosId(workosId: string) {
   if (!workosId || typeof workosId !== "string") {
