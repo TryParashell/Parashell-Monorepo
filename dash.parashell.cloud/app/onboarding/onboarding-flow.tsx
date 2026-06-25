@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { Suspense, useActionState, useEffect, useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { ArrowRight, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,15 +14,6 @@ import {
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-} from "@/components/ui/combobox";
 import {
   Dialog,
   DialogContent,
@@ -36,20 +27,17 @@ import type { Plan } from "@/lib/plans";
 import type { ResumeState } from "@/lib/onboarding";
 import { HCAPTCHA_SITE_KEY } from "@/lib/hcaptcha";
 import { HcaptchaField } from "./hcaptcha-field";
-import { CountryFlag } from "./country-flag";
-import { useGeoCountry } from "./use-geo-country";
+import {
+  CountryField,
+  CountryFieldSkeleton,
+  type CountryItem,
+} from "./country-field";
 import {
   submitOnboardingProfile,
   selectOnboardingPlan,
   type ProfileFormState,
   type PlanFormState,
 } from "./actions";
-
-type CountryItem = {
-  value: string;
-  label: string;
-  callingCode: string;
-};
 
 type Step = "profile" | "plan";
 
@@ -101,47 +89,6 @@ function PlanSubmitButton({
   );
 }
 
-function CountryCombobox({
-  items,
-  value,
-  onValueChange,
-  id,
-  placeholder,
-  renderItemLabel,
-  invalid,
-}: {
-  items: CountryItem[];
-  value: CountryItem | null;
-  onValueChange: (value: CountryItem | null) => void;
-  id: string;
-  placeholder: string;
-  renderItemLabel: (item: CountryItem) => React.ReactNode;
-  invalid?: boolean;
-}) {
-  return (
-    <Combobox
-      items={items}
-      value={value}
-      onValueChange={(next) => onValueChange(next as CountryItem | null)}
-      isItemEqualToValue={(a, b) =>
-        (a as CountryItem).value === (b as CountryItem).value
-      }
-    >
-      <ComboboxInput id={id} placeholder={placeholder} aria-invalid={invalid} />
-      <ComboboxContent>
-        <ComboboxEmpty>No country found.</ComboboxEmpty>
-        <ComboboxList>
-          {(item: CountryItem) => (
-            <ComboboxItem key={item.value} value={item}>
-              {renderItemLabel(item)}
-            </ComboboxItem>
-          )}
-        </ComboboxList>
-      </ComboboxContent>
-    </Combobox>
-  );
-}
-
 export function OnboardingFlow({
   email,
   initialFirstName,
@@ -183,24 +130,12 @@ export function OnboardingFlow({
     [countryItems, initialCountry],
   );
 
-  const [userCountry, setUserCountry] = useState<CountryItem | null>(
-    initialCountryItem,
-  );
-  const [countryTouched, setCountryTouched] = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
+  const [mounted, setMounted] = useState(false);
 
-  const geo = useGeoCountry(initialCountryItem === null);
-
-  const geoCountryItem = useMemo<CountryItem | null>(() => {
-    if (!geo.countryCode) {
-      return null;
-    }
-    return countryItems.find((c) => c.value === geo.countryCode) ?? null;
-  }, [geo.countryCode, countryItems]);
-
-  const selectedCountry = countryTouched
-    ? userCountry
-    : (userCountry ?? geoCountryItem);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const clientStep: Step = profileState.ok ? "plan" : "profile";
 
@@ -265,45 +200,15 @@ export function OnboardingFlow({
                   )}
                 </div>
               </div>
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center gap-2">
-                  <Label htmlFor="country-input">Country</Label>
-                  {geo.loading && (
-                    <Spinner className="size-3.5 text-muted-foreground" />
-                  )}
-                </div>
-                <input
-                  type="hidden"
-                  name="country"
-                  value={selectedCountry?.value ?? ""}
+              <Suspense fallback={<CountryFieldSkeleton />}>
+                <CountryField
+                  items={countryItems}
+                  initialCountry={initialCountryItem}
+                  geoEnabled={mounted && initialCountryItem === null}
+                  invalid={!!profileState.errors.country}
+                  error={profileState.errors.country}
                 />
-                {geo.loading ? (
-                  <Skeleton className="h-8 w-full" />
-                ) : (
-                  <CountryCombobox
-                    items={countryItems}
-                    value={selectedCountry}
-                    onValueChange={(next) => {
-                      setCountryTouched(true);
-                      setUserCountry(next);
-                    }}
-                    id="country-input"
-                    placeholder="Select your country"
-                    invalid={!!profileState.errors.country}
-                    renderItemLabel={(item) => (
-                      <span className="flex items-center gap-2">
-                        <CountryFlag code={item.value} title={item.label} />
-                        <span>{item.label}</span>
-                      </span>
-                    )}
-                  />
-                )}
-                {profileState.errors.country && (
-                  <p className="text-xs text-destructive" aria-live="polite">
-                    {profileState.errors.country}
-                  </p>
-                )}
-              </div>
+              </Suspense>
               <input type="hidden" name="hcaptchaToken" value={captchaToken} />
               <HcaptchaField
                 siteKey={HCAPTCHA_SITE_KEY}
