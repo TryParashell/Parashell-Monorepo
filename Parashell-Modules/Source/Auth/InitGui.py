@@ -20,8 +20,6 @@
 # *                                                                         	    *
 # ********************************************************************************
 
-import webbrowser
-
 import FreeCAD
 import FreeCADGui
 
@@ -276,8 +274,10 @@ class AuthStatusSlot(QtCore.QObject):
 
     @QtCore.Slot(str)
     def _open_browser(self, url):
-        if not webbrowser.open(url):
-            QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
+        QtCore.QTimer.singleShot(
+            0,
+            lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(url)),
+        )
 
     @QtCore.Slot(dict)
     def _on_login_finished(self, session):
