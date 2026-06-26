@@ -6,6 +6,6 @@
     "skip_compile": ["agent_config.py"]
   },
   "Auth": {
-    "skip_compile": ["auth_config.py"]
+    "skip_compile": []
   }
 }
