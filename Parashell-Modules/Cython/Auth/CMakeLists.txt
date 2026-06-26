@@ -8,7 +8,6 @@ file(GLOB Auth_Binaries CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
 SET(Auth_SRCS
     Init.py
     InitGui.py
-    auth_config.py
 )
 
 SET(Auth_ALL ${Auth_SRCS} ${Auth_Binaries})
