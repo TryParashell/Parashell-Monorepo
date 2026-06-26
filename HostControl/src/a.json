@@ -24,6 +24,12 @@
       "desc": "AgentUI widget",
       "host": "localhost:3000",
       "ver": 0
+    },
+    "wos": {
+      "name": "desktop oauth",
+      "desc": "WorkOS hostname for Auth",
+      "host": "restful-friend-60.authkit.app",
+      "ver": 0
     }
   }
 }
