@@ -1,6 +1,6 @@
 {
   "Bridge": {
-    "skip_compile": ["bridge_prompts.py"]
+    "skip_compile": ["acs.py"]
   },
   "Agent": {
     "skip_compile": []

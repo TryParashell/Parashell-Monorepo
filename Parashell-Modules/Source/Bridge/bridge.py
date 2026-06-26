@@ -1442,9 +1442,9 @@ def main():
     else:
         logger.info("Using secure discovery to locate the Parashell RPC server")
     _load_tools()
-    import bridge_prompts
+    import acs
 
-    bridge_prompts.register()
+    acs.register()
     mcp.run(transport="stdio")
 
 
