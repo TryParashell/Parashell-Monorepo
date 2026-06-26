@@ -24,7 +24,7 @@ def compiled_initgui_basename(module: str) -> str:
 
 
 def _profiling_enabled() -> bool:
-    return os.environ.get("PARASHELL_CYTHON_PROFILE", "yes").strip().lower() in (
+    return os.environ.get("PARASHELL_CYTHON_PROFILE", "").strip().lower() in (
         "1",
         "true",
         "yes",
