@@ -82,6 +82,7 @@ class AgentSidebar:
         self._toolbar = None
         self._retry_timer = None
         self._shutting_down = False
+        self._logging = False
 
     def start(self):
         self._build_ui()
@@ -253,7 +254,13 @@ class AgentSidebar:
         FreeCAD.Console.PrintMessage("Parashell Agent: sidebar active.\n")
 
     def _on_bridge_log(self, line):
-        FreeCAD.Console.PrintMessage(f"Parashell Agent: {line}\n")
+        if self._logging:
+            return
+        self._logging = True
+        try:
+            FreeCAD.Console.PrintMessage(f"Parashell Agent: {line}\n")
+        finally:
+            self._logging = False
 
     def _schedule_retry(self):
         if self._shutting_down:
