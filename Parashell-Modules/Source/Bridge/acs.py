@@ -20,6 +20,10 @@
 #*                                                                         	    *
 #********************************************************************************
 
+"""
+Asset creation strategy / wrapper for plaintext MCP prompts
+"""
+
 from bridge import mcp, asset_creation_strategy as _asset_creation_strategy
 
 
