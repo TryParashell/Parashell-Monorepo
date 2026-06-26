@@ -71,15 +71,23 @@ def collect_extensions(
 
         if is_top_level and entry.name == FREECAD_INIT:
             target_name = compiled_init_basename(module)
+            cython_name = target_name
         elif is_top_level and entry.name == FREECAD_INITGUI:
             target_name = compiled_initgui_basename(module)
+            cython_name = target_name
         elif entry.name == PACKAGE_INIT:
             content = entry.read_text(encoding="utf-8").strip()
             if not content:
                 continue
-            target_name = "__init__" if is_top_level else f"{rel.parent.name}__init__"
+            if is_top_level:
+                target_name = "__init__"
+                cython_name = f"{module}.__init__"
+            else:
+                target_name = f"{rel.parent.name}__init__"
+                cython_name = target_name
         else:
             target_name = entry.stem
+            cython_name = target_name
 
         out_subdir = "" if is_top_level else rel.parent.as_posix()
 
@@ -93,7 +101,7 @@ def collect_extensions(
             )
 
         shutil.copy2(entry, target_path)
-        extensions.append((target_filename, target_name))
+        extensions.append((target_filename, cython_name))
         out_subdirs[target_name] = out_subdir
 
     return extensions, out_subdirs
@@ -135,6 +143,11 @@ def compile_module(
         setup_path = work_dir / "setup_cython.py"
         setup_path.write_text(render_setup_script(extensions), encoding="utf-8")
 
+        for _src, cython_name in extensions:
+            if "." in cython_name:
+                package_dir = Path(cython_name.replace(".", os.sep)).parent
+                (work_dir / package_dir).mkdir(parents=True, exist_ok=True)
+
         env = os.environ.copy()
         for flag in ("CFLAGS", "CXXFLAGS"):
             env[flag] = re.sub(r"\s-g\b", "", env.get(flag, "")) + " -g0"
@@ -147,12 +160,19 @@ def compile_module(
         )
 
         produced: list[Path] = []
-        for compiled in work_dir.iterdir():
+        strip_available = shutil.which("strip") is not None
+        for compiled in work_dir.rglob("*"):
+            rel_parts = compiled.relative_to(work_dir).parts
+            if rel_parts and rel_parts[0] == "build":
+                continue
             if compiled.is_file() and compiled.suffix in (".so", ".pyd"):
-                if compiled.suffix == ".so":
-                    subprocess.run(["strip", "--strip-all", str(compiled)], check=False)
-                elif compiled.suffix == ".pyd":
-                    subprocess.run(["strip", str(compiled)], check=False)
+                if strip_available:
+                    strip_cmd = (
+                        ["strip", "--strip-all", str(compiled)]
+                        if compiled.suffix == ".so"
+                        else ["strip", str(compiled)]
+                    )
+                    subprocess.run(strip_cmd, check=False)
                 stem = compiled.name.split(".")[0]
                 subdir = out_subdirs.get(stem, "")
                 dest_dir = output_dir / subdir if subdir else output_dir
