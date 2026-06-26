@@ -244,6 +244,8 @@ class AuthStatusSlot(QtCore.QObject):
             self._begin_login()
 
     def _begin_login(self):
+        if self._thread is not None:
+            return
         try:
             flow = auth_core.LoginFlow()
         except Exception as exc:
@@ -255,17 +257,22 @@ class AuthStatusSlot(QtCore.QObject):
         self._button.setEnabled(False)
         self._button.setToolTip("Complete the sign-in in your browser")
 
-        self._thread = QtCore.QThread()
-        self._worker = _LoginWorker(flow)
-        self._worker.moveToThread(self._thread)
-        self._thread.started.connect(self._worker.run)
-        self._worker.open_browser.connect(self._open_browser)
-        self._worker.finished.connect(self._on_login_finished)
-        self._worker.failed.connect(self._on_login_failed)
-        self._worker.finished.connect(self._thread.quit)
-        self._worker.failed.connect(self._thread.quit)
-        self._thread.finished.connect(self._cleanup_thread)
-        self._thread.start()
+        thread = QtCore.QThread()
+        worker = _LoginWorker(flow)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.open_browser.connect(self._open_browser)
+        worker.finished.connect(self._on_login_finished)
+        worker.failed.connect(self._on_login_failed)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        worker.failed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._on_thread_finished)
+        self._thread = thread
+        self._worker = worker
+        thread.start()
 
     @QtCore.Slot(str)
     def _open_browser(self, url):
@@ -290,13 +297,9 @@ class AuthStatusSlot(QtCore.QObject):
                 "Parashell sign-in failed: " + message, 6000
             )
 
-    def _cleanup_thread(self):
-        if self._worker is not None:
-            self._worker.deleteLater()
-            self._worker = None
-        if self._thread is not None:
-            self._thread.deleteLater()
-            self._thread = None
+    def _on_thread_finished(self):
+        self._worker = None
+        self._thread = None
 
     def _show_details(self):
         session = auth_core.current_session()
