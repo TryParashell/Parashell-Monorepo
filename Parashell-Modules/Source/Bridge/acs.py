@@ -33,3 +33,7 @@ def register() -> None:
     @mcp.prompt()
     def asset_creation_strategy() -> str:
         return _asset_creation_strategy()
+
+"""
+END_ACS
+"""
