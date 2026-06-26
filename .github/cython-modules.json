@@ -3,7 +3,7 @@
     "skip_compile": ["bridge_prompts.py"]
   },
   "Agent": {
-    "skip_compile": ["agent_config.py"]
+    "skip_compile": []
   },
   "Auth": {
     "skip_compile": []
