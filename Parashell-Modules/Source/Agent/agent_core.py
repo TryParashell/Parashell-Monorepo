@@ -184,9 +184,9 @@ class McpInProcessBridge(QObject):
             return
 
         try:
-            import bridge_prompts
+            import acs
 
-            bridge_prompts.register()
+            acs.register()
         except Exception as exc:
             self._relay_stderr.emit(
                 "Parashell Agent: bridge prompt registration failed: " + str(exc)
