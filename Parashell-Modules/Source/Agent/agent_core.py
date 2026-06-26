@@ -143,9 +143,15 @@ class McpInProcessBridge(QObject):
     def __init__(self, bridge_dir: str, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._bridge_dir = bridge_dir
-        self._relay_stdout.connect(self.stdout)
-        self._relay_stderr.connect(self.stderr)
-        self._relay_exited.connect(self.exited)
+        self._relay_stdout.connect(
+            self.stdout, QtCore.Qt.ConnectionType.QueuedConnection
+        )
+        self._relay_stderr.connect(
+            self.stderr, QtCore.Qt.ConnectionType.QueuedConnection
+        )
+        self._relay_exited.connect(
+            self.exited, QtCore.Qt.ConnectionType.QueuedConnection
+        )
         self._portal = None
         self._loop = None
         self._read_writer = None
