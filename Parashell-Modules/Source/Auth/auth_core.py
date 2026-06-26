@@ -65,13 +65,9 @@ def _verifying_ssl_context() -> ssl.SSLContext:
         return ssl.create_default_context()
 
 
-_SUCCESS_HTML = (
-    b"Success! You may close this tab and return to Parashell"
-)
+_SUCCESS_HTML = b"Success! You may close this tab and return to Parashell"
 
-_FAILURE_HTML = (
-    b"Uh oh! Something broke, contact support or your sales rep for help"
-)
+_FAILURE_HTML = b"Uh oh! Something broke, contact support or your sales rep for help"
 
 
 class _CallbackHandler(BaseHTTPRequestHandler):

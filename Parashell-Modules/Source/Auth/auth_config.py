@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
 import os
+import ssl
 import sys
+import urllib.request
 
 VERSION = "0.1.0"
 
@@ -17,6 +20,11 @@ AUTHORIZE_PATH = "/oauth2/authorize"
 TOKEN_PATH = "/oauth2/token"
 USERINFO_PATH = "/oauth2/userinfo"
 JWKS_PATH = "/oauth2/jwks"
+
+HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
+HOSTCONTROL_SCHEMA = 1
+HOSTCONTROL_TIMEOUT = 10.0
+WOS_SERVICE_ID = "wos"
 
 LOOPBACK_HOST = "127.0.0.1"
 CALLBACK_PATH = "/callback"
@@ -36,16 +44,59 @@ AUTH_FILE_NAME = "auth.json"
 
 STATUS_OBJECT_NAME = "ParashellAuthStatusSlot"
 
+_resolved_domain: str | None = None
+
 
 def user_agent() -> str:
     return USER_AGENT_PREFIX + VERSION
 
 
-def authkit_domain() -> str:
+def _verifying_ssl_context() -> ssl.SSLContext:
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
+def _fetch_service_host(service_id: str) -> str:
+    request = urllib.request.Request(
+        HOSTCONTROL_URL,
+        headers={"User-Agent": user_agent(), "Accept": "application/json"},
+        method="GET",
+    )
+    context = _verifying_ssl_context()
+    with urllib.request.urlopen(
+        request, timeout=HOSTCONTROL_TIMEOUT, context=context
+    ) as response:
+        document = json.loads(response.read().decode("utf-8"))
+    if not isinstance(document, dict) or document.get("schema") != HOSTCONTROL_SCHEMA:
+        raise ValueError("unexpected HostControl schema")
+    services = document.get("services")
+    if not isinstance(services, dict):
+        raise ValueError("HostControl document is missing services")
+    service = services.get(service_id)
+    if not isinstance(service, dict):
+        raise ValueError("HostControl has no service " + service_id)
+    host = service.get("host")
+    if not isinstance(host, str) or not host:
+        raise ValueError("HostControl service " + service_id + " has no host")
+    return host.rstrip("/")
+
+
+def authkit_domain(force: bool = False) -> str:
+    global _resolved_domain
     value = os.environ.get(ENV_AUTHKIT_DOMAIN, "").strip()
     if value:
         return value.rstrip("/")
-    return AUTHKIT_DOMAIN.rstrip("/")
+    if _resolved_domain and not force:
+        return _resolved_domain
+    try:
+        _resolved_domain = _fetch_service_host(WOS_SERVICE_ID)
+    except Exception:
+        _resolved_domain = AUTHKIT_DOMAIN.rstrip("/")
+    return _resolved_domain
 
 
 def client_id() -> str:

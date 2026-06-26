@@ -34,6 +34,7 @@ def _eye_icon(revealed):
 
 
 class _LoginWorker(QtCore.QObject):
+    open_browser = QtCore.Signal(str)
     finished = QtCore.Signal(dict)
     failed = QtCore.Signal(str)
 
@@ -44,6 +45,8 @@ class _LoginWorker(QtCore.QObject):
     @QtCore.Slot()
     def run(self):
         try:
+            url = self._flow.authorize_url()
+            self.open_browser.emit(url)
             code = self._flow.wait_for_code()
             session = self._flow.exchange(code)
             auth_core.store().save(session)
@@ -225,9 +228,6 @@ class AuthStatusSlot:
                 "Parashell Auth: could not start the sign-in flow: %s\n" % exc
             )
             return
-        url = flow.authorize_url()
-        if not webbrowser.open(url):
-            QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
         self._button.setText("Signing in\u2026")
         self._button.setEnabled(False)
         self._button.setToolTip("Complete the sign-in in your browser")
@@ -236,12 +236,18 @@ class AuthStatusSlot:
         self._worker = _LoginWorker(flow)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
+        self._worker.open_browser.connect(self._open_browser)
         self._worker.finished.connect(self._on_login_finished)
         self._worker.failed.connect(self._on_login_failed)
         self._worker.finished.connect(self._thread.quit)
         self._worker.failed.connect(self._thread.quit)
         self._thread.finished.connect(self._cleanup_thread)
         self._thread.start()
+
+    @QtCore.Slot(str)
+    def _open_browser(self, url):
+        if not webbrowser.open(url):
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
 
     @QtCore.Slot(dict)
     def _on_login_finished(self, session):
