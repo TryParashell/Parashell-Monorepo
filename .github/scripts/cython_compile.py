@@ -23,10 +23,29 @@ def compiled_initgui_basename(module: str) -> str:
     return f"_{module.lower()}_initgui"
 
 
-def render_setup_script(extensions: list[tuple[str, str]]) -> str:
-    ext_lines = "\n".join(
-        f'    Extension("{name}", ["{src}"]),' for src, name in extensions
+def _profiling_enabled() -> bool:
+    return os.environ.get("PARASHELL_CYTHON_PROFILE", "yes").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
     )
+
+
+def render_setup_script(extensions: list[tuple[str, str]]) -> str:
+    profile = _profiling_enabled()
+    macros = '[("CYTHON_TRACE", "1"), ("CYTHON_TRACE_NOGIL", "1")]' if profile else "[]"
+    ext_lines = "\n".join(
+        f'    Extension("{name}", ["{src}"], define_macros={macros}),'
+        for src, name in extensions
+    )
+    directives = (
+        '    "language_level": "3",\n'
+        '    "always_allow_keywords": True,\n'
+        '    "binding": True,\n'
+    )
+    if profile:
+        directives += '    "profile": True,\n    "linetrace": True,\n'
     return (
         "from setuptools import setup, Extension\n"
         "from Cython.Build import cythonize\n"
@@ -34,9 +53,7 @@ def render_setup_script(extensions: list[tuple[str, str]]) -> str:
         f"{ext_lines}\n"
         "]\n"
         "compiler_directives = {\n"
-        '    "language_level": "3",\n'
-        '    "always_allow_keywords": True,\n'
-        '    "binding": True,\n'
+        f"{directives}"
         "}\n"
         "setup(\n"
         '    name="parashell_cython_module",\n'
