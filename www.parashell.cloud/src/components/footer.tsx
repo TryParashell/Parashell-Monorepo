@@ -5,11 +5,7 @@ import {
   FaLinkedin,
   FaTwitter,
 } from "react-icons/fa";
-import {
-  Logo,
-  LogoImageDesktop,
-  LogoImageMobile,
-} from "@/components/logo";
+import { Logo, LogoImageDesktop, LogoImageMobile } from "@/components/logo";
 
 import { cn } from "@/lib/utils";
 
@@ -60,7 +56,7 @@ const defaultProps: FooterProps = {
         { name: "Parametrics", href: "#" },
         { name: "Open Source", href: "open-source" },
       ],
-    }
+    },
   ],
   copyright: "© 2026 Parashell. All rights reserved.",
   legalLinks: [
@@ -100,7 +96,7 @@ const Footer = (props: Props) => {
               </p>
             </div>
             {visibleSections.map((section, sectionIdx) => (
-              <div key={sectionIdx}>
+              <div key={sectionIdx} className="lg:col-start-6">
                 <h3 className="mb-4 text-sm font-semibold tracking-tight">
                   {section.title}
                 </h3>

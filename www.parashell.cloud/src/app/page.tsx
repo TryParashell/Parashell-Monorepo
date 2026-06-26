@@ -1,5 +1,6 @@
 import { HeroActions } from "@/components/home/hero-actions";
 import { HeroGrainGradient } from "@/components/home/hero-grain-gradient";
+import { FeatureSection } from "@/components/home/feature-section";
 import { Highlighter } from "@/components/ui/highlighter";
 
 export default function Home() {
@@ -21,6 +22,7 @@ export default function Home() {
       <div className="mt-20">
         <HeroGrainGradient />
       </div>
+      <FeatureSection />
     </main>
   );
 }
