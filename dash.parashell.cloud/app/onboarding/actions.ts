@@ -2,8 +2,22 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { withAuth, getWorkOS } from "@workos-inc/authkit-nextjs";
+import { withAuth, getWorkOS, signOut } from "@workos-inc/authkit-nextjs";
 import { saveOnboardingProfile, getUserByWorkosId } from "@/lib/user";
+
+function isWorkosUserNotFound(err: unknown): boolean {
+  if (!err || typeof err !== "object") {
+    return false;
+  }
+  const status = (err as { status?: number }).status;
+  const code = (err as { code?: string }).code;
+  const message = err instanceof Error ? err.message : String(err);
+  return (
+    status === 404 ||
+    code === "entity_not_found" ||
+    /user not found/i.test(message)
+  );
+}
 import { isProfileComplete } from "@/lib/onboarding";
 import { isValidCountryCode } from "@/lib/countries";
 import { isValidTitle } from "@/lib/titles";
@@ -104,6 +118,9 @@ export async function submitOnboardingProfile(
       `[onboarding] Failed to sync profile to WorkOS for user ${user.id}:`,
       err instanceof Error ? err.message : err,
     );
+    if (isWorkosUserNotFound(err)) {
+      await signOut();
+    }
     return {
       ok: false,
       errors: {

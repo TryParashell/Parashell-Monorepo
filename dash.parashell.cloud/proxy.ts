@@ -10,7 +10,11 @@ export default authkitProxy({
   redirectUri,
   middlewareAuth: {
     enabled: true,
-    unauthenticatedPaths: ["/api/account", "/api/stripe/webhook"],
+    unauthenticatedPaths: [
+      "/api/account",
+      "/api/mecontrol",
+      "/api/stripe/webhook",
+    ],
   },
 });
 
