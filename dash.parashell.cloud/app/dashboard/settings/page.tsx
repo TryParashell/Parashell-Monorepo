@@ -1,11 +1,12 @@
 import { withAuth } from "@workos-inc/authkit-nextjs";
+import Link from "next/link";
 import { getUserByWorkosId } from "@/lib/user";
 import { getSubscriptionState } from "@/lib/subscription";
 import { listCountries } from "@/lib/countries";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import { ProfileForm } from "./profile-form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 
 export default async function SettingsPage() {
@@ -25,6 +26,13 @@ export default async function SettingsPage() {
     dbUser?.stripeCustomerId ?? null,
   );
   const planName = subscription.planSlug;
+  const renewalDate = subscription.currentPeriodEnd
+    ? subscription.currentPeriodEnd.toLocaleDateString("en-US", {
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+      })
+    : "—";
   const memberSince = dbUser?.createdAt
     ? dbUser.createdAt.toLocaleDateString("en-US", {
         month: "long",
@@ -71,14 +79,22 @@ export default async function SettingsPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="rounded-lg border border-border p-4">
               <p className="text-sm text-muted-foreground">Plan</p>
-              <div className="mt-1 flex items-center gap-2">
-                <Badge variant="secondary" className="capitalize">
-                  {planName}
-                </Badge>
-              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-ml-2.5 mt-1 capitalize"
+                render={<Link href="/dashboard/billing" />}
+              >
+                {planName}
+              </Button>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Renewal date: {renewalDate}
+              </p>
             </div>
             <div className="rounded-lg border border-border p-4">
-              <p className="text-sm text-muted-foreground">Member since</p>
+              <p className="text-sm text-muted-foreground">
+                Using Parashell since
+              </p>
               <p className="mt-1 text-sm font-medium text-foreground">
                 {memberSince}
               </p>
