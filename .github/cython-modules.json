@@ -6,6 +6,6 @@
     "skip_compile": []
   },
   "Auth": {
-    "skip_compile": []
+    "skip_compile": ["aqs.py"]
   }
 }
