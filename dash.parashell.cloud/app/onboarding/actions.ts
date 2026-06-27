@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { withAuth, getWorkOS } from "@workos-inc/authkit-nextjs";
+import { withAuth } from "@workos-inc/authkit-nextjs";
 import { saveOnboardingProfile, getUserByWorkosId } from "@/lib/user";
 import { isProfileComplete } from "@/lib/onboarding";
 import { isValidCountryCode } from "@/lib/countries";
@@ -117,19 +117,6 @@ export async function submitOnboardingProfile(
         form: "We couldn't save your details. Please try again.",
       },
     };
-  }
-
-  try {
-    await getWorkOS().userManagement.updateUser({
-      userId: user.id,
-      firstName,
-      lastName,
-    });
-  } catch (err) {
-    console.error(
-      `[onboarding] WorkOS name sync failed for ${user.id} (saved locally, continuing):`,
-      err instanceof Error ? err.message : err,
-    );
   }
 
   return { ok: true, errors: {} };

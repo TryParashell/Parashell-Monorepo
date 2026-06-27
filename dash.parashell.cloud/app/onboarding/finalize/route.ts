@@ -26,8 +26,8 @@ export async function GET() {
 
   if (
     !isProfileComplete({
-      firstName: user.firstName,
-      lastName: user.lastName,
+      firstName: appUser.firstName,
+      lastName: appUser.lastName,
       country: appUser.country,
     })
   ) {
