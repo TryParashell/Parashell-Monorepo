@@ -8,15 +8,17 @@ import {
 import { getUserByWorkosId } from "@/lib/user";
 import { getSubscriptionState } from "@/lib/subscription";
 import { listCountries } from "@/lib/countries";
+import { listDeviceSessions } from "@/lib/sessions";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import { ProfileForm } from "./profile-form";
+import { DevicesTable } from "@/components/devices-table";
 import { Highlighter } from "@/components/ui/highlighter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 
 export default async function SettingsPage() {
-  const { user } = await withAuth({ ensureSignedIn: true });
+  const { user, sessionId } = await withAuth({ ensureSignedIn: true });
   const dbUser = await getUserByWorkosId(user.id);
 
   const firstName = dbUser?.firstName ?? user.firstName ?? "";
@@ -61,6 +63,8 @@ export default async function SettingsPage() {
       tenure = { value: days, unit: days === 1 ? "day" : "days" };
     }
   }
+
+  const deviceSessions = await listDeviceSessions(user.id);
 
   return (
     <div className="flex flex-col gap-6">
@@ -133,6 +137,17 @@ export default async function SettingsPage() {
               )}
             </div>
           </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Devices</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <DevicesTable
+            sessions={deviceSessions}
+            currentSessionId={sessionId}
+          />
         </CardContent>
       </Card>
     </div>
