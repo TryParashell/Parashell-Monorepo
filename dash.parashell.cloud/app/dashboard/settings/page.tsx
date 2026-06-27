@@ -1,20 +1,28 @@
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { getUserByWorkosId } from "@/lib/user";
 import { getSubscriptionState } from "@/lib/subscription";
-import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { listCountries } from "@/lib/countries";
+import { ProfileAvatar } from "@/components/profile-avatar";
+import { ProfileForm } from "./profile-form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
 
 export default async function SettingsPage() {
   const { user } = await withAuth({ ensureSignedIn: true });
   const dbUser = await getUserByWorkosId(user.id);
 
+  const firstName = dbUser?.firstName ?? user.firstName ?? "";
+  const lastName = dbUser?.lastName ?? user.lastName ?? "";
+  const country = dbUser?.country ?? "";
+
   const initials =
-    `${(user.firstName ?? "").charAt(0)}${(user.lastName ?? "").charAt(0)}`.toUpperCase() ||
-    "?";
+    `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase() || "?";
+
+  const countries = listCountries();
 
   const subscription = await getSubscriptionState(
-    dbUser?.stripeCustomerId ?? null
+    dbUser?.stripeCustomerId ?? null,
   );
   const planName = subscription.planSlug;
   const memberSince = dbUser?.createdAt
@@ -29,7 +37,7 @@ export default async function SettingsPage() {
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          View your account details.
+          Manage your account details.
         </p>
       </div>
       <Card>
@@ -38,40 +46,52 @@ export default async function SettingsPage() {
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="flex items-center gap-4">
-            <Avatar className="size-16">
-              {user.profilePictureUrl && (
-                <AvatarImage
-                  src={user.profilePictureUrl}
-                  alt={`${user.firstName ?? ""} ${user.lastName ?? ""}`}
-                />
-              )}
-              <AvatarFallback className="text-lg">{initials}</AvatarFallback>
-            </Avatar>
+            <ProfileAvatar
+              email={user.email}
+              profilePictureUrl={user.profilePictureUrl}
+              name={`${firstName} ${lastName}`.trim()}
+              initials={initials}
+              className="size-16"
+              fallbackClassName="text-lg"
+            />
             <div>
               <p className="text-lg font-medium text-foreground">
-                {user.firstName} {user.lastName}
+                {firstName} {lastName}
               </p>
               <p className="text-sm text-muted-foreground">{user.email}</p>
             </div>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-lg border border-border p-4">
-              <p className="text-sm text-muted-foreground">Plan</p>
-              <div className="mt-1 flex items-center gap-2">
-                <Badge variant="secondary" className="capitalize">
-                  {planName}
-                </Badge>
-              </div>
-            </div>
-            <div className="rounded-lg border border-border p-4">
-              <p className="text-sm text-muted-foreground">Member since</p>
-              <p className="mt-1 text-sm font-medium text-foreground">
-                {memberSince}
-              </p>
-            </div>
-          </div>
+          <Separator />
+          <ProfileForm
+            firstName={firstName}
+            lastName={lastName}
+            country={country}
+            countries={countries}
+          />
         </CardContent>
       </Card>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Plan</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Badge variant="secondary" className="capitalize">
+              {planName}
+            </Badge>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Member since</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm font-medium text-foreground">
+              {memberSince}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }
