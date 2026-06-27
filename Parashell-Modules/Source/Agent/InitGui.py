@@ -89,6 +89,9 @@ class AgentSidebar:
         self._logging = False
 
     def start(self):
+        FreeCAD.Console.PrintWarning(
+            "Parashell Agent: build marker PARA119-v3 active\n"
+        )
         self._build_ui()
         self._launch()
         self._register_shutdown_hooks()
