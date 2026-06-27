@@ -74,15 +74,14 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const firstName = dbUser?.firstName ?? workosUser.firstName ?? null;
+  const lastName = dbUser?.lastName ?? workosUser.lastName ?? null;
   const fullName =
-    [workosUser.firstName, workosUser.lastName]
-      .filter(Boolean)
-      .join(" ")
-      .trim() || null;
+    [firstName, lastName].filter(Boolean).join(" ").trim() || null;
 
   const profileComplete = isProfileComplete({
-    firstName: workosUser.firstName,
-    lastName: workosUser.lastName,
+    firstName,
+    lastName,
     country: dbUser?.country,
   });
   const completedAt = dbUser?.onboardingCompletedAt ?? null;
@@ -97,8 +96,8 @@ export async function GET(request: NextRequest) {
         user: {
           id: claims.sub,
           email: workosUser.email,
-          firstName: workosUser.firstName,
-          lastName: workosUser.lastName,
+          firstName,
+          lastName,
           fullName,
           profilePictureUrl: workosUser.profilePictureUrl,
           title: dbUser?.title ?? null,

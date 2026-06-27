@@ -2,22 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { withAuth, getWorkOS, signOut } from "@workos-inc/authkit-nextjs";
+import { withAuth, getWorkOS } from "@workos-inc/authkit-nextjs";
 import { saveOnboardingProfile, getUserByWorkosId } from "@/lib/user";
-
-function isWorkosUserNotFound(err: unknown): boolean {
-  if (!err || typeof err !== "object") {
-    return false;
-  }
-  const status = (err as { status?: number }).status;
-  const code = (err as { code?: string }).code;
-  const message = err instanceof Error ? err.message : String(err);
-  return (
-    status === 404 ||
-    code === "entity_not_found" ||
-    /user not found/i.test(message)
-  );
-}
 import { isProfileComplete } from "@/lib/onboarding";
 import { isValidCountryCode } from "@/lib/countries";
 import { isValidTitle } from "@/lib/titles";
@@ -116,28 +102,6 @@ export async function submitOnboardingProfile(
 
   const { title, firstName, lastName, country } = parsed.data;
 
-  try {
-    await getWorkOS().userManagement.updateUser({
-      userId: user.id,
-      firstName,
-      lastName,
-    });
-  } catch (err) {
-    console.error(
-      `[onboarding] Failed to sync profile to WorkOS for user ${user.id}:`,
-      err instanceof Error ? err.message : err,
-    );
-    if (isWorkosUserNotFound(err)) {
-      await signOut();
-    }
-    return {
-      ok: false,
-      errors: {
-        form: "We couldn't save your details. Please try again.",
-      },
-    };
-  }
-
   const saved = await saveOnboardingProfile({
     workosId: user.id,
     title,
@@ -153,6 +117,19 @@ export async function submitOnboardingProfile(
         form: "We couldn't save your details. Please try again.",
       },
     };
+  }
+
+  try {
+    await getWorkOS().userManagement.updateUser({
+      userId: user.id,
+      firstName,
+      lastName,
+    });
+  } catch (err) {
+    console.error(
+      `[onboarding] WorkOS name sync failed for ${user.id} (saved locally, continuing):`,
+      err instanceof Error ? err.message : err,
+    );
   }
 
   return { ok: true, errors: {} };
@@ -175,8 +152,8 @@ export async function selectOnboardingPlan(
 
   if (
     !isProfileComplete({
-      firstName: user.firstName,
-      lastName: user.lastName,
+      firstName: appUser.firstName,
+      lastName: appUser.lastName,
       country: appUser.country,
     })
   ) {
