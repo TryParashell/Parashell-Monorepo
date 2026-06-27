@@ -107,7 +107,6 @@ class _DetailsPopup(QtWidgets.QDialog):
         grid.setVerticalSpacing(8)
         rows = [
             ("Email", "email", True),
-            ("User ID", "sub", True),
             ("Organization", "org_id", True),
         ]
         row_index = 0
