@@ -51,8 +51,7 @@ export function ProfileForm({
   );
 
   const initialCountryItem = useMemo(
-    () =>
-      countryItems.find((c) => c.value === country.toUpperCase()) ?? null,
+    () => countryItems.find((c) => c.value === country.toUpperCase()) ?? null,
     [countryItems, country],
   );
 

@@ -68,30 +68,24 @@ export default async function SettingsPage() {
             country={country}
             countries={countries}
           />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="rounded-lg border border-border p-4">
+              <p className="text-sm text-muted-foreground">Plan</p>
+              <div className="mt-1 flex items-center gap-2">
+                <Badge variant="secondary" className="capitalize">
+                  {planName}
+                </Badge>
+              </div>
+            </div>
+            <div className="rounded-lg border border-border p-4">
+              <p className="text-sm text-muted-foreground">Member since</p>
+              <p className="mt-1 text-sm font-medium text-foreground">
+                {memberSince}
+              </p>
+            </div>
+          </div>
         </CardContent>
       </Card>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Plan</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Badge variant="secondary" className="capitalize">
-              {planName}
-            </Badge>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Member since</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm font-medium text-foreground">
-              {memberSince}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
     </div>
   );
 }

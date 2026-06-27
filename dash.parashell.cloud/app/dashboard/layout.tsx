@@ -41,8 +41,8 @@ export default async function DashboardLayout({
       <div className="flex-1 w-full max-w-7xl mx-auto px-5 pt-4 pb-12">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-[240px_minmax(0,1fr)]">
           <AppSidebar
-            firstName={user.firstName ?? ""}
-            lastName={user.lastName ?? ""}
+            firstName={appUser.firstName ?? user.firstName ?? ""}
+            lastName={appUser.lastName ?? user.lastName ?? ""}
             email={user.email}
             profilePictureUrl={user.profilePictureUrl ?? undefined}
           />
