@@ -48,11 +48,13 @@ export function ProfileAvatar({
   fallbackClassName?: string;
 }) {
   const hasPhoto = isValidImageUrl(profilePictureUrl);
-  const [identiconUri, setIdenticonUri] = useState<string | null>(null);
+  const [identicon, setIdenticon] = useState<{
+    email: string;
+    uri: string;
+  } | null>(null);
 
   useEffect(() => {
     if (hasPhoto || !email) {
-      setIdenticonUri(null);
       return;
     }
 
@@ -60,13 +62,14 @@ export function ProfileAvatar({
     emailToSeed(email)
       .then((seed) => {
         if (active) {
-          setIdenticonUri(buildIdenticon(seed));
+          setIdenticon({ email, uri: buildIdenticon(seed) });
         }
       })
-      .catch(() => {
-        if (active) {
-          setIdenticonUri(null);
-        }
+      .catch((err) => {
+        console.error(
+          "[profile-avatar] Failed to build identicon:",
+          err instanceof Error ? err.message : err,
+        );
       });
 
     return () => {
@@ -74,6 +77,8 @@ export function ProfileAvatar({
     };
   }, [email, hasPhoto]);
 
+  const identiconUri =
+    !hasPhoto && identicon?.email === email ? identicon.uri : null;
   const src = hasPhoto ? profilePictureUrl : identiconUri;
 
   return (
