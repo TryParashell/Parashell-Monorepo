@@ -231,7 +231,10 @@ class AuthenticatedTransport(xmlrpc.client.Transport):
 
     def request(self, host, handler, request_body, verbose=False):
         with self._request_lock:
-            return super().request(host, handler, request_body, verbose=verbose)
+            try:
+                return super().request(host, handler, request_body, verbose=verbose)
+            finally:
+                super().close()
 
     def close(self):
         with self._request_lock:
