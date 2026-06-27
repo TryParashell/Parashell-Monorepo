@@ -30,6 +30,12 @@
       "desc": "WorkOS hostname for Auth",
       "host": "restful-friend-60.authkit.app",
       "ver": 0
+    },
+    "app": {
+      "name": "webapp",
+      "desc": "Parashell web platform",
+      "host": "dash.parashell.cloud",
+      "ver": 0
     }
   }
 }

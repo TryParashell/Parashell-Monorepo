@@ -28,6 +28,7 @@ HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 HOSTCONTROL_SCHEMA = 1
 HOSTCONTROL_TIMEOUT = 10.0
 CORTEX_SERVICE_ID = "ctx"
+APP_SERVICE_ID = "app"
 
 
 class DiscoveryError(RuntimeError):
@@ -334,3 +335,7 @@ def _fetch_hostcontrol_host(service_id: str) -> str:
 
 def discover_cortex_url() -> str:
     return _service_url(_fetch_hostcontrol_host(CORTEX_SERVICE_ID))
+
+
+def discover_app_url() -> str:
+    return _service_url(_fetch_hostcontrol_host(APP_SERVICE_ID))
