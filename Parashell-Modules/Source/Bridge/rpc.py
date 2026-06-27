@@ -232,24 +232,32 @@ class _ViewportInputFilter:
                 pass
 
 
+_event_pump_active = False
+
+
 def _wait_qt(milliseconds: int) -> None:
     if milliseconds <= 0:
         return
+    global _event_pump_active
     QtCore = _resolve_qtcore()
     QtWidgets = _resolve_qtwidgets()
     app = QtWidgets.QApplication.instance()
     deadline = time.monotonic() + (milliseconds / 1000.0)
-    while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            break
-        if app is not None:
+    if app is None or _event_pump_active:
+        time.sleep(max(0.0, deadline - time.monotonic()))
+        return
+    _event_pump_active = True
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
             app.processEvents(
                 QtCore.QEventLoop.ProcessEventsFlag.ExcludeSocketNotifiers,
                 min(50, int(remaining * 1000)),
             )
-        else:
-            time.sleep(min(0.05, remaining))
+    finally:
+        _event_pump_active = False
 
 
 def _engage_viewport_lock(notice_ms: int = 0) -> None:
@@ -2360,6 +2368,7 @@ def _restore_navi_cube(view, previous: bool | None) -> None:
 
 
 def _settle_view(view) -> None:
+    global _event_pump_active
     try:
         view.stopAnimating()
     except Exception:
@@ -2367,19 +2376,29 @@ def _settle_view(view) -> None:
     QtCore = _resolve_qtcore()
     QtWidgets = _resolve_qtwidgets()
     app = QtWidgets.QApplication.instance()
-    for _ in range(3):
-        FreeCADGui.updateGui()
+    if _event_pump_active:
         try:
             view.redraw()
         except Exception:
             pass
-        if app is not None:
-            app.processEvents(
-                QtCore.QEventLoop.ProcessEventsFlag.ExcludeSocketNotifiers, 30
-            )
-        else:
-            time.sleep(0.03)
-    FreeCADGui.updateGui()
+        return
+    _event_pump_active = True
+    try:
+        for _ in range(3):
+            FreeCADGui.updateGui()
+            try:
+                view.redraw()
+            except Exception:
+                pass
+            if app is not None:
+                app.processEvents(
+                    QtCore.QEventLoop.ProcessEventsFlag.ExcludeSocketNotifiers, 30
+                )
+            else:
+                time.sleep(0.03)
+        FreeCADGui.updateGui()
+    finally:
+        _event_pump_active = False
 
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
