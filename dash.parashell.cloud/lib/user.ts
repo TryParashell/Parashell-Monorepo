@@ -138,3 +138,30 @@ export async function linkStripeCustomer(
 
   return setUserStripeCustomerId(workosId, stripeCustomerId);
 }
+
+export async function updateUserProfile(data: {
+  workosId: string;
+  firstName: string;
+  lastName: string;
+  country: string;
+}) {
+  if (!data.workosId) {
+    throw new Error("workosId is required to update profile");
+  }
+
+  const db = await getDb();
+  const now = new Date();
+
+  const result = await db
+    .update(users)
+    .set({
+      firstName: data.firstName,
+      lastName: data.lastName,
+      country: data.country,
+      updatedAt: now,
+    })
+    .where(eq(users.workosId, data.workosId))
+    .returning();
+
+  return result[0] ?? null;
+}
