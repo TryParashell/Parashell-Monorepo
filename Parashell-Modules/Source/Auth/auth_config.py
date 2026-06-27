@@ -125,7 +125,14 @@ def app_domain(force: bool = False) -> str:
 
 def _is_loopback_host(host: str) -> bool:
     name = host.split("/", 1)[0].rsplit(":", 1)[0].strip().strip("[]").lower()
-    return name in ("localhost", "::1") or name.startswith("127.")
+    if name == "localhost":
+        return True
+    try:
+        import ipaddress
+
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
 
 
 def app_base_url() -> str:
