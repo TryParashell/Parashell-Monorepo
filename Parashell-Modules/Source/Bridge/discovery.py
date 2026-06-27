@@ -7,6 +7,7 @@ import os
 import ssl
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 import xmlrpc.client
@@ -214,6 +215,7 @@ class AuthenticatedTransport(xmlrpc.client.Transport):
         super().__init__(use_builtin_types=use_builtin_types)
         self._auth_token = token
         self._timeout = timeout
+        self._request_lock = threading.RLock()
 
     def make_connection(self, host):
         connection = super().make_connection(host)
@@ -226,6 +228,14 @@ class AuthenticatedTransport(xmlrpc.client.Transport):
         headers = list(extra_headers or [])
         headers.append(("Authorization", "Bearer " + self._auth_token))
         return host, headers, x509
+
+    def request(self, host, handler, request_body, verbose=False):
+        with self._request_lock:
+            return super().request(host, handler, request_body, verbose=verbose)
+
+    def close(self):
+        with self._request_lock:
+            super().close()
 
 
 def make_server_proxy(

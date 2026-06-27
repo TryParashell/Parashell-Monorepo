@@ -2886,8 +2886,15 @@ def _restore_view_overrides(doc, saved: dict[str, dict[str, Any]]) -> None:
         pass
 
 
+_MAX_SNAPSHOT_DEPTH = 256
+
+
 def _serialize_snapshot_node(
-    obj, doc_name: str, include_subelements: bool
+    obj,
+    doc_name: str,
+    include_subelements: bool,
+    seen: set[str] | None = None,
+    depth: int = 0,
 ) -> dict[str, Any]:
     type_id = str(getattr(obj, "TypeId", ""))
     node: dict[str, Any] = {
@@ -3002,10 +3009,23 @@ def _serialize_snapshot_node(
                 node["vertices"] = vertices
 
     children = list(getattr(obj, "Group", []) or [])
-    if children:
-        node["children"] = [
-            _serialize_snapshot_node(c, doc_name, include_subelements) for c in children
-        ]
+    if children and depth < _MAX_SNAPSHOT_DEPTH:
+        if seen is None:
+            seen = set()
+        seen.add(obj.Name)
+        child_nodes = []
+        for c in children:
+            child_name = getattr(c, "Name", None)
+            if child_name is None or child_name in seen:
+                continue
+            seen.add(child_name)
+            child_nodes.append(
+                _serialize_snapshot_node(
+                    c, doc_name, include_subelements, seen, depth + 1
+                )
+            )
+        if child_nodes:
+            node["children"] = child_nodes
     return node
 
 
