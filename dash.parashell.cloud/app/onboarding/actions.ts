@@ -24,6 +24,13 @@ import { isValidTitle } from "@/lib/titles";
 import { verifyHcaptchaToken } from "@/lib/hcaptcha";
 import { getPlanBySlug } from "@/lib/plans";
 
+function capitalizeName(value: string): string {
+  return value
+    .split(" ")
+    .map((part) => (part ? part.charAt(0).toUpperCase() + part.slice(1) : part))
+    .join(" ");
+}
+
 const profileSchema = z.object({
   title: z
     .string()
@@ -33,12 +40,14 @@ const profileSchema = z.object({
     .string()
     .trim()
     .min(1, "First name is required")
-    .max(255, "First name is too long"),
+    .max(255, "First name is too long")
+    .transform(capitalizeName),
   lastName: z
     .string()
     .trim()
     .min(1, "Last name is required")
-    .max(255, "Last name is too long"),
+    .max(255, "Last name is too long")
+    .transform(capitalizeName),
   country: z
     .string()
     .trim()
