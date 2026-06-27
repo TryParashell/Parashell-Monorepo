@@ -437,6 +437,10 @@ class AuthStatusSlot(QtCore.QObject):
             return
         if payload.get("_error"):
             return
+        if not auth_core.is_signed_in():
+            self._stop_polling()
+            self._refresh()
+            return
         auth_core.update_mecontrol(payload)
         if bool(payload.get("isSetup")):
             if not self._setup_alerted:
