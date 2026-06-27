@@ -10,7 +10,7 @@ import {
   LogOut,
   ChevronsUpDown,
 } from "lucide-react";
-import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { ProfileAvatar } from "@/components/profile-avatar";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -84,15 +84,14 @@ export function AppSidebar({
         <div className="flex min-h-8 w-full items-center gap-2 px-2 py-2">
           <DropdownMenu>
             <DropdownMenuTrigger className="flex w-full min-w-0 items-center gap-2 rounded-md outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-ring">
-              <Avatar className="size-7 shrink-0">
-                {profilePictureUrl && (
-                  <AvatarImage
-                    src={profilePictureUrl}
-                    alt={`${firstName} ${lastName}`}
-                  />
-                )}
-                <AvatarFallback className="text-xs">{initials}</AvatarFallback>
-              </Avatar>
+              <ProfileAvatar
+                email={email}
+                profilePictureUrl={profilePictureUrl}
+                name={`${firstName} ${lastName}`.trim()}
+                initials={initials}
+                className="size-7 shrink-0"
+                fallbackClassName="text-xs"
+              />
               <div className="flex min-w-0 flex-1 flex-col items-start">
                 <span className="w-full truncate text-left text-sm font-medium text-primary">
                   {firstName} {lastName}
