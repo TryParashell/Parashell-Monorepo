@@ -28,6 +28,13 @@ import type { ResumeState } from "@/lib/onboarding";
 import { HCAPTCHA_SITE_KEY } from "@/lib/hcaptcha";
 import { HcaptchaField } from "./hcaptcha-field";
 import { TitleSelect } from "./title-select";
+
+function capitalizeName(value: string): string {
+  return value
+    .split(" ")
+    .map((part) => (part ? part.charAt(0).toUpperCase() + part.slice(1) : part))
+    .join(" ");
+}
 import {
   CountryField,
   CountryFieldSkeleton,
@@ -178,6 +185,11 @@ export function OnboardingFlow({
                     className="flex-1"
                     autoComplete="given-name"
                     defaultValue={initialFirstName}
+                    onBlur={(event) => {
+                      event.currentTarget.value = capitalizeName(
+                        event.currentTarget.value,
+                      );
+                    }}
                     required
                     maxLength={255}
                     aria-invalid={!!profileState.errors.firstName}
@@ -201,6 +213,11 @@ export function OnboardingFlow({
                   name="lastName"
                   autoComplete="family-name"
                   defaultValue={initialLastName}
+                  onBlur={(event) => {
+                    event.currentTarget.value = capitalizeName(
+                      event.currentTarget.value,
+                    );
+                  }}
                   required
                   maxLength={255}
                   aria-invalid={!!profileState.errors.lastName}
