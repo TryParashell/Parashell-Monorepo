@@ -1,6 +1,8 @@
 CREATE TABLE IF NOT EXISTS "users" (
   "workos_id" varchar(255) PRIMARY KEY,
   "title" varchar(8),
+  "first_name" varchar(255),
+  "last_name" varchar(255),
   "country" varchar(2),
   "onboarding_completed_at" timestamp with time zone,
   "stripe_customer_id" varchar(255) UNIQUE,

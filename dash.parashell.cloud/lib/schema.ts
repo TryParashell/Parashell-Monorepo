@@ -3,6 +3,8 @@ import { pgTable, varchar, timestamp, boolean } from "drizzle-orm/pg-core";
 export const users = pgTable("users", {
   workosId: varchar("workos_id", { length: 255 }).primaryKey(),
   title: varchar("title", { length: 8 }),
+  firstName: varchar("first_name", { length: 255 }),
+  lastName: varchar("last_name", { length: 255 }),
   country: varchar("country", { length: 2 }),
   onboardingCompletedAt: timestamp("onboarding_completed_at", {
     withTimezone: true,

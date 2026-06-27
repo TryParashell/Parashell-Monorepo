@@ -44,6 +44,8 @@ export async function ensureUser(workosId: string) {
 export async function saveOnboardingProfile(data: {
   workosId: string;
   title: string;
+  firstName: string;
+  lastName: string;
   country: string;
 }) {
   if (!data.workosId) {
@@ -58,6 +60,8 @@ export async function saveOnboardingProfile(data: {
     .values({
       workosId: data.workosId,
       title: data.title,
+      firstName: data.firstName,
+      lastName: data.lastName,
       country: data.country,
       createdAt: now,
       updatedAt: now,
@@ -66,6 +70,8 @@ export async function saveOnboardingProfile(data: {
       target: users.workosId,
       set: {
         title: data.title,
+        firstName: data.firstName,
+        lastName: data.lastName,
         country: data.country,
         updatedAt: now,
       },

@@ -141,6 +141,8 @@ export async function submitOnboardingProfile(
   const saved = await saveOnboardingProfile({
     workosId: user.id,
     title,
+    firstName,
+    lastName,
     country,
   });
 
