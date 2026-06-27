@@ -223,11 +223,7 @@ export function OnboardingFlow({
                   name="lastName"
                   autoComplete="family-name"
                   defaultValue={initialLastName}
-                  onBlur={(event) => {
-                    event.currentTarget.value = capitalizeName(
-                      event.currentTarget.value,
-                    );
-                  }}
+                  onChange={applyNameCapitalization}
                   required
                   maxLength={255}
                   aria-invalid={!!profileState.errors.lastName}
