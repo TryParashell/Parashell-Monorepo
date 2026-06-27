@@ -5,7 +5,7 @@
 #*                                                                         	    *
 #*   This file is part of the Parashell Mod system.                        	    *
 #*                                                                         	    *
-#*   PROPRIETARY AND NON-CONFIDENTIAL                                           *
+#*   PROPRIETARY // NON-CONFIDENTIAL                                           *
 #*                                                                         	    *
 #*   This file contains proprietary resources used by compiled       		    *
 #*   Cython modules within the Parashell Mod system. It is provided in     	    *
