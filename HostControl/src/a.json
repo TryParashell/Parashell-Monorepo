@@ -10,7 +10,7 @@
     "eph": {
       "name": "ephemeral",
       "desc": "Chat completion image uploads",
-      "host": "api-ephemeral.parashell.cloud",
+      "host": "localhost:8090",
       "ver": 0
     },
     "api": {
@@ -34,7 +34,7 @@
     "app": {
       "name": "webapp",
       "desc": "Parashell web platform",
-      "host": "dash.parashell.cloud",
+      "host": "localhost:3001",
       "ver": 0
     }
   }
