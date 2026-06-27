@@ -436,3 +436,41 @@ def valid_access_token() -> str | None:
     refreshed = refresh_session(session)
     _store.save(refreshed)
     return refreshed.get("access_token") or None
+
+
+def fetch_mecontrol(access_token: str) -> dict:
+    request = urllib.request.Request(
+        auth_config.mecontrol_url(),
+        headers={
+            "User-Agent": auth_config.user_agent(),
+            "Accept": "application/json",
+            "Authorization": "Bearer " + access_token,
+        },
+        method="GET",
+    )
+    context = _verifying_ssl_context()
+    with urllib.request.urlopen(
+        request, timeout=auth_config.HTTP_TIMEOUT, context=context
+    ) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if not isinstance(payload, dict):
+        return {}
+    return payload
+
+
+def update_mecontrol(payload: dict) -> dict | None:
+    if not isinstance(payload, dict):
+        return None
+    session = _store.load()
+    if session is None:
+        return None
+    session["mecontrol"] = payload
+    session["mecontrol_updated_at"] = int(time.time())
+    account = payload.get("account")
+    if isinstance(account, dict):
+        name = account.get("name")
+        user = session.get("user")
+        if name and isinstance(user, dict):
+            user["name"] = name
+    _store.save(session)
+    return session

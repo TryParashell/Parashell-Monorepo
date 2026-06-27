@@ -25,6 +25,10 @@ HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 HOSTCONTROL_SCHEMA = 1
 HOSTCONTROL_TIMEOUT = 10.0
 WOS_SERVICE_ID = "wos"
+APP_SERVICE_ID = "app"
+
+MECONTROL_PATH = "/api/mecontrol"
+SETUP_PATH = "/onboarding"
 
 LOOPBACK_HOST = "127.0.0.1"
 CALLBACK_PATH = "/callback"
@@ -38,6 +42,7 @@ ACCESS_TOKEN_FALLBACK_TTL = 240
 ENV_AUTHKIT_DOMAIN = "PARASHELL_AUTHKIT_DOMAIN"
 ENV_CLIENT_ID = "PARASHELL_WORKOS_CLIENT_ID"
 ENV_CONFIG_DIR = "PARASHELL_PARA_DIR"
+ENV_APP_DOMAIN = "PARASHELL_APP_DOMAIN"
 
 CONFIG_DIR_NAME = "PARA"
 AUTH_FILE_NAME = "auth.json"
@@ -45,6 +50,7 @@ AUTH_FILE_NAME = "auth.json"
 STATUS_OBJECT_NAME = "ParashellAuthStatusSlot"
 
 _resolved_domain: str | None = None
+_resolved_app_domain: str | None = None
 
 
 def user_agent() -> str:
@@ -104,6 +110,45 @@ def client_id() -> str:
     if value:
         return value
     return CLIENT_ID
+
+
+def app_domain(force: bool = False) -> str:
+    global _resolved_app_domain
+    value = os.environ.get(ENV_APP_DOMAIN, "").strip()
+    if value:
+        return value.rstrip("/")
+    if _resolved_app_domain and not force:
+        return _resolved_app_domain
+    _resolved_app_domain = _fetch_service_host(APP_SERVICE_ID)
+    return _resolved_app_domain
+
+
+def _is_loopback_host(host: str) -> bool:
+    name = host.split("/", 1)[0].rsplit(":", 1)[0].strip().strip("[]").lower()
+    if name == "localhost":
+        return True
+    try:
+        import ipaddress
+
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
+def app_base_url() -> str:
+    domain = app_domain()
+    if domain.startswith("http://") or domain.startswith("https://"):
+        return domain.rstrip("/")
+    scheme = "http://" if _is_loopback_host(domain) else "https://"
+    return scheme + domain
+
+
+def mecontrol_url() -> str:
+    return app_base_url() + MECONTROL_PATH
+
+
+def app_setup_url() -> str:
+    return app_base_url() + SETUP_PATH
 
 
 def _base_url() -> str:
