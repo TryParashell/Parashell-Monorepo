@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useActionState, useEffect, useMemo, useState } from "react";
+import type { ChangeEvent } from "react";
 import { useFormStatus } from "react-dom";
 import { ArrowRight, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,19 @@ function capitalizeName(value: string): string {
     .split(" ")
     .map((part) => (part ? part.charAt(0).toUpperCase() + part.slice(1) : part))
     .join(" ");
+}
+
+function applyNameCapitalization(event: ChangeEvent<HTMLInputElement>): void {
+  const input = event.currentTarget;
+  const start = input.selectionStart;
+  const end = input.selectionEnd;
+  const capitalized = capitalizeName(input.value);
+  if (capitalized !== input.value) {
+    input.value = capitalized;
+    if (start !== null && end !== null) {
+      input.setSelectionRange(start, end);
+    }
+  }
 }
 import {
   CountryField,
@@ -185,11 +199,7 @@ export function OnboardingFlow({
                     className="flex-1"
                     autoComplete="given-name"
                     defaultValue={initialFirstName}
-                    onBlur={(event) => {
-                      event.currentTarget.value = capitalizeName(
-                        event.currentTarget.value,
-                      );
-                    }}
+                    onChange={applyNameCapitalization}
                     required
                     maxLength={255}
                     aria-invalid={!!profileState.errors.firstName}
