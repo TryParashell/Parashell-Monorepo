@@ -24,6 +24,9 @@
 Initialise the Auth module's gui counterpart
 """
 
+import time
+import webbrowser
+
 import FreeCAD
 import FreeCADGui
 
@@ -55,30 +58,6 @@ def _eye_icon(revealed):
         painter.drawLine(3, 13, 13, 3)
     painter.end()
     return QtGui.QIcon(pixmap)
-
-
-class _LoginWorker(QtCore.QObject):
-    open_browser = QtCore.Signal(str)
-    finished = QtCore.Signal(dict)
-    failed = QtCore.Signal(str)
-
-    def __init__(self, flow):
-        super().__init__()
-        self._flow = flow
-
-    @QtCore.Slot()
-    def run(self):
-        try:
-            url = self._flow.authorize_url()
-            self.open_browser.emit(url)
-            code = self._flow.wait_for_code()
-            session = self._flow.exchange(code)
-            auth_core.store().save(session)
-            self.finished.emit(session)
-        except Exception as exc:
-            self.failed.emit(str(exc))
-        finally:
-            self._flow.close()
 
 
 class _DetailsPopup(QtWidgets.QDialog):
@@ -194,8 +173,9 @@ class AuthStatusSlot(QtCore.QObject):
     def __init__(self):
         super().__init__()
         self._button = None
-        self._thread = None
-        self._worker = None
+        self._flow = None
+        self._poll_timer = None
+        self._deadline = 0.0
         self._popup = None
 
     def start(self):
@@ -238,7 +218,7 @@ class AuthStatusSlot(QtCore.QObject):
         self._button.setEnabled(True)
 
     def _on_click(self):
-        if self._thread is not None:
+        if self._flow is not None:
             return
         if auth_core.is_signed_in():
             self._show_details()
@@ -246,7 +226,7 @@ class AuthStatusSlot(QtCore.QObject):
             self._begin_login()
 
     def _begin_login(self):
-        if self._thread is not None:
+        if self._flow is not None:
             return
         try:
             flow = auth_core.LoginFlow()
@@ -255,55 +235,66 @@ class AuthStatusSlot(QtCore.QObject):
                 "Parashell Auth: could not start the sign-in flow: %s\n" % exc
             )
             return
+        self._flow = flow
+        self._deadline = time.monotonic() + auth_config.CALLBACK_TIMEOUT
         self._button.setText("Signing in\u2026")
         self._button.setEnabled(False)
         self._button.setToolTip("Complete the sign-in in your browser")
+        try:
+            webbrowser.open(flow.authorize_url(), new=2, autoraise=True)
+        except Exception as exc:
+            FreeCAD.Console.PrintWarning(
+                "Parashell Auth: could not open the browser: %s\n" % exc
+            )
+        timer = QtCore.QTimer(self)
+        timer.setInterval(200)
+        timer.timeout.connect(self._poll_login)
+        self._poll_timer = timer
+        timer.start()
 
-        thread = QtCore.QThread()
-        worker = _LoginWorker(flow)
-        worker.moveToThread(thread)
-        thread.started.connect(worker.run)
-        worker.open_browser.connect(self._open_browser)
-        worker.finished.connect(self._on_login_finished)
-        worker.failed.connect(self._on_login_failed)
-        worker.finished.connect(thread.quit)
-        worker.failed.connect(thread.quit)
-        worker.finished.connect(worker.deleteLater)
-        worker.failed.connect(worker.deleteLater)
-        thread.finished.connect(thread.deleteLater)
-        thread.finished.connect(self._on_thread_finished)
-        self._thread = thread
-        self._worker = worker
-        thread.start()
+    def _poll_login(self):
+        flow = self._flow
+        if flow is None:
+            return
+        try:
+            code = flow.poll_for_code()
+        except Exception as exc:
+            self._end_login(error=str(exc))
+            return
+        if code is None:
+            if time.monotonic() >= self._deadline:
+                self._end_login(error="Timed out waiting for the sign-in to complete.")
+            return
+        try:
+            session = flow.exchange(code)
+            auth_core.store().save(session)
+        except Exception as exc:
+            self._end_login(error=str(exc))
+            return
+        self._end_login(session=session)
 
-    @QtCore.Slot(str)
-    def _open_browser(self, url):
-        QtCore.QTimer.singleShot(
-            0,
-            lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(url)),
-        )
-
-    @QtCore.Slot(dict)
-    def _on_login_finished(self, session):
-        email = session.get("user", {}).get("email", "")
+    def _end_login(self, session=None, error=None):
+        if self._poll_timer is not None:
+            self._poll_timer.stop()
+            self._poll_timer.deleteLater()
+            self._poll_timer = None
+        if self._flow is not None:
+            self._flow.close()
+            self._flow = None
+        if error is not None:
+            FreeCAD.Console.PrintWarning("Parashell Auth: sign-in failed: %s\n" % error)
+            self._refresh()
+            main_window = FreeCADGui.getMainWindow()
+            if main_window is not None:
+                main_window.statusBar().showMessage(
+                    "Parashell sign-in failed: " + error, 6000
+                )
+            return
+        email = (session or {}).get("user", {}).get("email", "")
         FreeCAD.Console.PrintMessage(
             "Parashell Auth: signed in%s\n" % ((" as " + email) if email else "")
         )
         self._refresh()
-
-    @QtCore.Slot(str)
-    def _on_login_failed(self, message):
-        FreeCAD.Console.PrintWarning("Parashell Auth: sign-in failed: %s\n" % message)
-        self._refresh()
-        main_window = FreeCADGui.getMainWindow()
-        if main_window is not None:
-            main_window.statusBar().showMessage(
-                "Parashell sign-in failed: " + message, 6000
-            )
-
-    def _on_thread_finished(self):
-        self._worker = None
-        self._thread = None
 
     def _show_details(self):
         session = auth_core.current_session()

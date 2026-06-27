@@ -158,6 +158,29 @@ class LoginFlow:
             raise AuthError("No authorization code was returned.")
         return code
 
+    def poll_for_code(self) -> str | None:
+        previous_timeout = self._server.timeout
+        self._server.timeout = 0
+        try:
+            self._server.handle_request()
+        finally:
+            self._server.timeout = previous_timeout
+        result = self._server.auth_result
+        if result is None:
+            return None
+        if result.get("error"):
+            raise AuthError(
+                result.get("error_description")
+                or result.get("error")
+                or "sign-in error"
+            )
+        if result.get("state") != self._state:
+            raise AuthError("State mismatch in the authentication callback.")
+        code = result.get("code")
+        if not code:
+            raise AuthError("No authorization code was returned.")
+        return code
+
     def exchange(self, code: str) -> dict:
         response = _post_token(
             {
