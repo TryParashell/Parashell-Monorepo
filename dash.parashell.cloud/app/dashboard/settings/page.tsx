@@ -1,10 +1,16 @@
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import Link from "next/link";
+import {
+  differenceInDays,
+  differenceInMonths,
+  differenceInYears,
+} from "date-fns";
 import { getUserByWorkosId } from "@/lib/user";
 import { getSubscriptionState } from "@/lib/subscription";
 import { listCountries } from "@/lib/countries";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import { ProfileForm } from "./profile-form";
+import { Highlighter } from "@/components/ui/highlighter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -39,6 +45,22 @@ export default async function SettingsPage() {
         year: "numeric",
       })
     : "Unknown";
+
+  let tenure: { value: number; unit: string } | null = null;
+  if (dbUser?.createdAt) {
+    const now = new Date();
+    const created = dbUser.createdAt;
+    const years = differenceInYears(now, created);
+    const months = differenceInMonths(now, created);
+    const days = differenceInDays(now, created);
+    if (years >= 1) {
+      tenure = { value: years, unit: years === 1 ? "year" : "years" };
+    } else if (months >= 1) {
+      tenure = { value: months, unit: months === 1 ? "month" : "months" };
+    } else {
+      tenure = { value: days, unit: days === 1 ? "day" : "days" };
+    }
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -98,6 +120,17 @@ export default async function SettingsPage() {
               <p className="mt-1 text-sm font-medium text-foreground">
                 {memberSince}
               </p>
+              {tenure && (
+                <p className="mt-2 text-lg">
+                  That&apos;s{" "}
+                  <span className="text-primary">
+                    <Highlighter action="underline" color="currentColor">
+                      {tenure.value} {tenure.unit}
+                    </Highlighter>
+                  </span>
+                  !
+                </p>
+              )}
             </div>
           </div>
         </CardContent>
