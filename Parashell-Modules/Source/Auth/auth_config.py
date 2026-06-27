@@ -12,14 +12,12 @@ USER_AGENT_PREFIX = "PS-Auth/"
 
 AUTHKIT_DOMAIN = "restful-friend-60.authkit.app"
 
-CLIENT_ID = "client_01KW2Q1V8XZAHTZXED53WN4PFJ"
+CLIENT_ID = "client_01KW5DSJDM0JS33D3FFNBZVBV5"
 
-SCOPES = "openid profile email offline_access"
+WORKOS_API_BASE = "https://api.workos.com"
 
-AUTHORIZE_PATH = "/oauth2/authorize"
-TOKEN_PATH = "/oauth2/token"
-USERINFO_PATH = "/oauth2/userinfo"
-JWKS_PATH = "/oauth2/jwks"
+AUTHORIZE_PATH = "/user_management/authorize"
+AUTHENTICATE_PATH = "/user_management/authenticate"
 
 HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 HOSTCONTROL_SCHEMA = 1
@@ -41,6 +39,7 @@ ACCESS_TOKEN_FALLBACK_TTL = 240
 
 ENV_AUTHKIT_DOMAIN = "PARASHELL_AUTHKIT_DOMAIN"
 ENV_CLIENT_ID = "PARASHELL_WORKOS_CLIENT_ID"
+ENV_WORKOS_API_BASE = "PARASHELL_WORKOS_API_BASE"
 ENV_CONFIG_DIR = "PARASHELL_PARA_DIR"
 ENV_APP_DOMAIN = "PARASHELL_APP_DOMAIN"
 
@@ -151,27 +150,19 @@ def app_setup_url() -> str:
     return app_base_url() + SETUP_PATH
 
 
-def _base_url() -> str:
-    domain = authkit_domain()
-    if domain.startswith("http://") or domain.startswith("https://"):
-        return domain.rstrip("/")
-    return "https://" + domain
+def api_base() -> str:
+    value = os.environ.get(ENV_WORKOS_API_BASE, "").strip()
+    if value:
+        return value.rstrip("/")
+    return WORKOS_API_BASE
 
 
 def authorize_url() -> str:
-    return _base_url() + AUTHORIZE_PATH
+    return api_base() + AUTHORIZE_PATH
 
 
-def token_url() -> str:
-    return _base_url() + TOKEN_PATH
-
-
-def userinfo_url() -> str:
-    return _base_url() + USERINFO_PATH
-
-
-def jwks_url() -> str:
-    return _base_url() + JWKS_PATH
+def authenticate_url() -> str:
+    return api_base() + AUTHENTICATE_PATH
 
 
 def config_dir() -> str:

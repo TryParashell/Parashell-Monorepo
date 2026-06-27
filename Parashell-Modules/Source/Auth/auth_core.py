@@ -123,7 +123,7 @@ class LoginFlow:
                 "client_id": auth_config.client_id(),
                 "redirect_uri": self._redirect_uri,
                 "response_type": "code",
-                "scope": auth_config.SCOPES,
+                "provider": "authkit",
                 "state": self._state,
                 "code_challenge": self._challenge,
                 "code_challenge_method": "S256",
@@ -182,12 +182,11 @@ class LoginFlow:
         return code
 
     def exchange(self, code: str) -> dict:
-        response = _post_token(
+        response = _authenticate(
             {
                 "grant_type": "authorization_code",
                 "client_id": auth_config.client_id(),
                 "code": code,
-                "redirect_uri": self._redirect_uri,
                 "code_verifier": self._verifier,
             }
         )
@@ -200,15 +199,15 @@ class LoginFlow:
             pass
 
 
-def _post_token(fields: dict) -> dict:
-    data = urllib.parse.urlencode(fields).encode("utf-8")
+def _authenticate(fields: dict) -> dict:
+    data = json.dumps(fields).encode("utf-8")
     request = urllib.request.Request(
-        auth_config.token_url(),
+        auth_config.authenticate_url(),
         data=data,
         headers={
             "User-Agent": auth_config.user_agent(),
             "Accept": "application/json",
-            "Content-Type": "application/x-www-form-urlencoded",
+            "Content-Type": "application/json",
         },
         method="POST",
     )
@@ -219,11 +218,11 @@ def _post_token(fields: dict) -> dict:
         ) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise AuthError("Token request failed: " + _read_error(exc))
+        raise AuthError("Authentication failed: " + _read_error(exc))
     except urllib.error.URLError as exc:
         raise AuthError("Could not reach the authentication server: %s" % exc.reason)
     if not isinstance(payload, dict) or not payload.get("access_token"):
-        raise AuthError("Token response did not contain an access token.")
+        raise AuthError("Authentication response did not contain an access token.")
     return payload
 
 
@@ -243,35 +242,19 @@ def _read_error(exc) -> str:
         return "HTTP %s" % getattr(exc, "code", "error")
 
 
-def fetch_userinfo(access_token: str) -> dict:
-    request = urllib.request.Request(
-        auth_config.userinfo_url(),
-        headers={
-            "User-Agent": auth_config.user_agent(),
-            "Accept": "application/json",
-            "Authorization": "Bearer " + access_token,
-        },
-        method="GET",
-    )
-    context = _verifying_ssl_context()
-    with urllib.request.urlopen(
-        request, timeout=auth_config.HTTP_TIMEOUT, context=context
-    ) as response:
-        payload = json.loads(response.read().decode("utf-8"))
-    if not isinstance(payload, dict):
-        return {}
-    return payload
-
-
-def _user_from_claims(claims: dict) -> dict:
+def _user_from_workos(user: dict, organization_id: str) -> dict:
+    first_name = user.get("first_name") or ""
+    last_name = user.get("last_name") or ""
+    name = (first_name + " " + last_name).strip()
     return {
-        "sub": claims.get("sub", ""),
-        "email": claims.get("email", ""),
-        "email_verified": bool(claims.get("email_verified", False)),
-        "name": claims.get("name", ""),
-        "given_name": claims.get("given_name", ""),
-        "family_name": claims.get("family_name", ""),
-        "org_id": claims.get("org_id", ""),
+        "sub": user.get("id", ""),
+        "email": user.get("email", ""),
+        "email_verified": bool(user.get("email_verified", False)),
+        "name": name,
+        "given_name": first_name,
+        "family_name": last_name,
+        "org_id": organization_id or "",
+        "profile_picture_url": user.get("profile_picture_url") or "",
     }
 
 
@@ -290,30 +273,22 @@ def _expires_at(response: dict, access_token: str) -> int:
 def build_session(response: dict) -> dict:
     now = int(time.time())
     access_token = response.get("access_token", "")
-    id_token = response.get("id_token", "") or ""
-    claims = decode_jwt_claims(id_token)
-    user = _user_from_claims(claims)
-    if not user["email"]:
+    user_object = response.get("user")
+    if not isinstance(user_object, dict):
+        user_object = {}
+    organization_id = response.get("organization_id", "") or ""
+    user = _user_from_workos(user_object, organization_id)
+    if not user["sub"]:
         access_claims = decode_jwt_claims(access_token)
-        if access_claims.get("sub") and not user["sub"]:
+        if access_claims.get("sub"):
             user["sub"] = access_claims["sub"]
-        try:
-            info = fetch_userinfo(access_token)
-            merged = _user_from_claims(info)
-            for key, value in merged.items():
-                if value and not user.get(key):
-                    user[key] = value
-        except Exception:
-            pass
     return {
         "version": 1,
         "authkit_domain": auth_config.authkit_domain(),
         "client_id": auth_config.client_id(),
         "access_token": access_token,
-        "id_token": id_token,
         "refresh_token": response.get("refresh_token", ""),
-        "token_type": response.get("token_type", "bearer"),
-        "scope": response.get("scope", auth_config.SCOPES),
+        "token_type": response.get("token_type", "Bearer"),
         "access_token_expires_at": _expires_at(response, access_token),
         "obtained_at": now,
         "user": user,
@@ -324,7 +299,7 @@ def refresh_session(session: dict) -> dict:
     refresh_token = session.get("refresh_token")
     if not refresh_token:
         raise AuthError("No refresh token is available; sign in again.")
-    response = _post_token(
+    response = _authenticate(
         {
             "grant_type": "refresh_token",
             "client_id": auth_config.client_id(),
