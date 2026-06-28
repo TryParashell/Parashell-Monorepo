@@ -67,7 +67,10 @@ STATUS_ICONS = {
     STATUS_GENERAL: ICON_GENERAL,
 }
 
-STATUS_ICON_RESET_MS = 4000
+FAVICON_PATH = "/favicon.ico"
+STATUS_PATH = "/status"
+STATUS_QUERY_KEY = "s"
+CALLBACK_GRACE_MS = 4000
 
 
 def status_icon_name(state: str) -> str:
