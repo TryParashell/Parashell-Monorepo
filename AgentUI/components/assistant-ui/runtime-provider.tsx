@@ -10,6 +10,7 @@ import { lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 
 import { FileUploadAttachmentAdapter } from "@/lib/attachment-adapter";
 import { useModelStore } from "@/lib/model-store";
+import { useAuthStore } from "@/lib/auth/auth-store";
 import { useMcp } from "@/lib/mcp/use-mcp";
 import { useSelectionContext } from "@/lib/use-selection-context";
 import { useChatTitleTool } from "@/lib/chat-title-tool";
@@ -56,7 +57,13 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
           body,
         }) => {
           const model = selectedModelRef.current;
+          const token = useAuthStore.getState().getAccessToken();
+          const headers: Record<string, string> = {};
+          if (token) {
+            headers.Authorization = `Bearer ${token}`;
+          }
           return {
+            headers,
             body: {
               ...body,
               id,

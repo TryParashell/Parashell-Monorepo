@@ -16,6 +16,10 @@ import {
 import { applyImageContextWindow, isOpenAiModel } from "@/lib/image-context";
 import { offloadImagesInMessages } from "@/lib/ephemeral-offload";
 import { extractReadableError } from "@/lib/error-message";
+import {
+  extractBearerToken,
+  verifyWorkosAccessToken,
+} from "@/lib/auth/access-token";
 
 export const runtime = "edge";
 export const maxDuration = 30;
@@ -53,6 +57,33 @@ export async function POST(req: Request) {
     );
   }
 
+  const accessToken = extractBearerToken(req.headers.get("authorization"));
+  if (!accessToken) {
+    return new Response(JSON.stringify({ error: "Authentication required." }), {
+      status: 401,
+      headers: {
+        "content-type": "application/json",
+        "WWW-Authenticate": 'Bearer realm="parashell"',
+      },
+    });
+  }
+
+  const claims = await verifyWorkosAccessToken(accessToken);
+  if (!claims || typeof claims.sub !== "string" || claims.sub.length === 0) {
+    return new Response(
+      JSON.stringify({ error: "The session is invalid or has expired." }),
+      {
+        status: 401,
+        headers: {
+          "content-type": "application/json",
+          "WWW-Authenticate": 'Bearer realm="parashell", error="invalid_token"',
+        },
+      },
+    );
+  }
+
+  const userId = claims.sub;
+
   const {
     messages,
     system,
@@ -79,6 +110,7 @@ export async function POST(req: Request) {
   const openai = createOpenAI({
     apiKey: process.env.OPENAI_API_KEY,
     baseURL: process.env.OPENAI_BASE_URL,
+    headers: { "X-Parashell-User-Id": userId },
     fetch: createReasoningFetch(reasoningEnabled, effort),
   });
 

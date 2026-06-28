@@ -45,6 +45,7 @@ import { SettingsCommand } from "@/components/assistant-ui/settings-command";
 import { ChatTitle } from "@/components/assistant-ui/chat-title";
 import { ChatsCommand } from "@/components/assistant-ui/chats-command";
 import { DocumentMentionPopover } from "@/components/assistant-ui/document-mention-popover";
+import { UserAvatar } from "@/components/auth/user-avatar";
 import { Backlight } from "@/components/magicui/backlight";
 import { ShineBorder } from "@/components/magicui/shine-border";
 import { SET_CHAT_NAME_TOOL } from "@/lib/chat-title-tool";
@@ -82,8 +83,9 @@ function ThreadTopBar() {
     <div className="animate-in slide-in-from-top-2 fade-in absolute inset-x-0 top-0 z-30 duration-300 ease-out">
       <div className="@container flex h-9 items-center gap-2 border-b bg-background/55 px-3 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/40">
         <ChatTitle />
-        <div className="ml-auto flex shrink-0 items-center">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <ChatsCommand />
+          <UserAvatar />
         </div>
       </div>
     </div>

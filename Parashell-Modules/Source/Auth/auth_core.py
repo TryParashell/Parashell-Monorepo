@@ -489,6 +489,8 @@ class TokenStore:
 
 _store = TokenStore()
 
+_refresh_lock = threading.Lock()
+
 
 def store() -> TokenStore:
     return _store
@@ -513,9 +515,8 @@ def sign_out() -> None:
     _store.clear()
 
 
-def valid_access_token() -> str | None:
-    session = _store.load()
-    if session is None:
+def _token_if_valid(session: dict) -> str | None:
+    if not session:
         return None
     expires_at = int(session.get("access_token_expires_at", 0) or 0)
     now = int(time.time())
@@ -523,9 +524,26 @@ def valid_access_token() -> str | None:
         expires_at == 0 or now < expires_at - auth_config.ACCESS_TOKEN_LEEWAY
     ):
         return session["access_token"]
-    refreshed = refresh_session(session)
-    _store.save(refreshed)
-    return refreshed.get("access_token") or None
+    return None
+
+
+def valid_access_token() -> str | None:
+    session = _store.load()
+    if session is None:
+        return None
+    token = _token_if_valid(session)
+    if token:
+        return token
+    with _refresh_lock:
+        session = _store.load()
+        if session is None:
+            return None
+        token = _token_if_valid(session)
+        if token:
+            return token
+        refreshed = refresh_session(session)
+        _store.save(refreshed)
+        return refreshed.get("access_token") or None
 
 
 def fetch_mecontrol(access_token: str) -> dict:

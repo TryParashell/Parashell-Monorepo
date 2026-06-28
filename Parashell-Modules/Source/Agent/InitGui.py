@@ -26,6 +26,7 @@ Initialise the Agent module's gui counterpart
 
 import atexit
 import os
+import sys
 
 import FreeCAD
 import FreeCADGui
@@ -72,6 +73,60 @@ def _resolve_bridge_dir():
     return None
 
 
+def _resolve_auth_core():
+    try:
+        import auth_core
+
+        return auth_core
+    except Exception:
+        pass
+
+    sibling = os.path.join(os.path.dirname(_module_dir()), "Auth")
+    if os.path.isdir(sibling):
+        if sibling not in sys.path:
+            sys.path.insert(0, sibling)
+        try:
+            import auth_core
+
+            return auth_core
+        except Exception:
+            return None
+    return None
+
+
+def _build_auth_provider():
+    auth_core = _resolve_auth_core()
+    if auth_core is None:
+        FreeCAD.Console.PrintWarning(
+            "Parashell Agent: Auth module not found; the Agent will load without "
+            "a signed-in session.\n"
+        )
+        return None
+
+    def provider():
+        try:
+            if not auth_core.is_signed_in():
+                return None
+            token = auth_core.valid_access_token()
+            if not token:
+                return None
+            session = auth_core.current_session() or {}
+            user = session.get("user") or {}
+            return {
+                "accessToken": token,
+                "user": {
+                    "sub": user.get("sub", ""),
+                    "email": user.get("email", ""),
+                    "name": user.get("name", ""),
+                    "profilePictureUrl": user.get("profile_picture_url", ""),
+                },
+            }
+        except Exception:
+            return None
+
+    return provider
+
+
 class AgentSidebar:
     def __init__(self):
         self._dock = None
@@ -84,11 +139,13 @@ class AgentSidebar:
         self._retry_timer = None
         self._shutting_down = False
         self._logging = False
+        self._auth_provider = None
 
     def start(self):
         if hostcontrol.is_killed():
             return
         hostcontrol.register_kill(self._kill)
+        self._auth_provider = _build_auth_provider()
         self._build_ui()
         self._launch()
         self._register_shutdown_hooks()
@@ -240,6 +297,7 @@ class AgentSidebar:
                 agent_config.VERSION,
                 bridge_dir,
                 self._host_widget,
+                auth_provider=self._auth_provider,
             )
         except Exception as exc:
             self._set_status("Failed to create the Parashell Agent view.")
