@@ -10,19 +10,11 @@ VERSION = "0.1.0"
 
 USER_AGENT_PREFIX = "PS-Auth/"
 
-WORKOS_API_BASE = "https://api.workos.com"
-
-AUTHORIZE_PATH = "/user_management/authorize"
-AUTHENTICATE_PATH = "/user_management/authenticate"
-
 HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 HOSTCONTROL_SCHEMA = 1
 HOSTCONTROL_TIMEOUT = 10.0
 WOS_SERVICE_ID = "wos"
 APP_SERVICE_ID = "app"
-
-MECONTROL_PATH = "/api/mecontrol"
-SETUP_PATH = "/onboarding"
 
 LOOPBACK_HOST = "127.0.0.1"
 CALLBACK_PATH = "/callback"
@@ -76,6 +68,7 @@ def status_icon_name(state: str) -> str:
 _resolved_domain: str | None = None
 _resolved_app_domain: str | None = None
 _resolved_client_id: str | None = None
+_service_cache: dict[str, dict] = {}
 
 
 def user_agent() -> str:
@@ -113,16 +106,22 @@ def _fetch_service(service_id: str) -> dict:
     return service
 
 
-def _fetch_service_host(service_id: str) -> str:
-    service = _fetch_service(service_id)
+def _service(service_id: str, force: bool = False) -> dict:
+    if force or service_id not in _service_cache:
+        _service_cache[service_id] = _fetch_service(service_id)
+    return _service_cache[service_id]
+
+
+def _service_host(service_id: str, force: bool = False) -> str:
+    service = _service(service_id, force)
     host = service.get("host")
     if not isinstance(host, str) or not host:
         raise ValueError("HostControl service " + service_id + " has no host")
     return host.rstrip("/")
 
 
-def _fetch_service_extra(service_id: str, key: str) -> str:
-    service = _fetch_service(service_id)
+def _service_extra(service_id: str, key: str, force: bool = False) -> str:
+    service = _service(service_id, force)
     extra = service.get("extra_data")
     if not isinstance(extra, dict):
         raise ValueError("HostControl service " + service_id + " has no extra_data")
@@ -141,7 +140,7 @@ def authkit_domain(force: bool = False) -> str:
         return value.rstrip("/")
     if _resolved_domain and not force:
         return _resolved_domain
-    _resolved_domain = _fetch_service_host(WOS_SERVICE_ID)
+    _resolved_domain = _service_host(WOS_SERVICE_ID, force)
     return _resolved_domain
 
 
@@ -152,7 +151,7 @@ def client_id(force: bool = False) -> str:
         return value
     if _resolved_client_id and not force:
         return _resolved_client_id
-    _resolved_client_id = _fetch_service_extra(WOS_SERVICE_ID, "client_id")
+    _resolved_client_id = _service_extra(WOS_SERVICE_ID, "client_id", force)
     return _resolved_client_id
 
 
@@ -163,7 +162,7 @@ def app_domain(force: bool = False) -> str:
         return value.rstrip("/")
     if _resolved_app_domain and not force:
         return _resolved_app_domain
-    _resolved_app_domain = _fetch_service_host(APP_SERVICE_ID)
+    _resolved_app_domain = _service_host(APP_SERVICE_ID, force)
     return _resolved_app_domain
 
 
@@ -188,26 +187,26 @@ def app_base_url() -> str:
 
 
 def mecontrol_url() -> str:
-    return app_base_url() + MECONTROL_PATH
+    return app_base_url() + _service_extra(APP_SERVICE_ID, "mecontrol_path")
 
 
 def app_setup_url() -> str:
-    return app_base_url() + SETUP_PATH
+    return app_base_url() + _service_extra(APP_SERVICE_ID, "setup_path")
 
 
 def api_base() -> str:
     value = os.environ.get(ENV_WORKOS_API_BASE, "").strip()
     if value:
         return value.rstrip("/")
-    return WORKOS_API_BASE
+    return _service_extra(WOS_SERVICE_ID, "api_base").rstrip("/")
 
 
 def authorize_url() -> str:
-    return api_base() + AUTHORIZE_PATH
+    return api_base() + _service_extra(WOS_SERVICE_ID, "authorize_path")
 
 
 def authenticate_url() -> str:
-    return api_base() + AUTHENTICATE_PATH
+    return api_base() + _service_extra(WOS_SERVICE_ID, "authenticate_path")
 
 
 def config_dir() -> str:
