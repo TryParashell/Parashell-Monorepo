@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import sys
 import threading
@@ -69,14 +68,30 @@ def _channel_bootstrap_js() -> str:
     new QWebChannel(qt.webChannelTransport, function (channel) {
       var auth = channel.objects.auth_native;
       if (auth) {
+        var lastAuth = null;
+        function pollAuth() {
+          auth.current(function (payload) {
+            if (payload !== lastAuth) {
+              lastAuth = payload;
+              window.parashellAuthPayload = payload;
+              window.dispatchEvent(
+                new CustomEvent("parashell-auth-change", { detail: payload })
+              );
+            }
+          });
+        }
         window.parashellAuth = {
           get: function (cb) {
             auth.current(cb);
           },
           subscribe: function (cb) {
-            auth.sessionChanged.connect(cb);
+            window.addEventListener("parashell-auth-change", function (event) {
+              cb(event.detail);
+            });
           },
         };
+        pollAuth();
+        window.setInterval(pollAuth, 2000);
         window.dispatchEvent(new Event("parashell-auth-ready"));
       }
       var native = channel.objects.mcp_native;
@@ -340,87 +355,6 @@ class McpInProcessBridge(QObject):
                 pass
 
 
-class AuthBridge(QObject):
-    sessionChanged = Signal(str)
-
-    def __init__(self, parent: QObject | None = None) -> None:
-        super().__init__(parent)
-        self._payload = ""
-
-    @Slot(result=str)
-    def current(self) -> str:
-        return self._payload
-
-    def set_session(self, payload: str) -> None:
-        text = payload or ""
-        if text == self._payload:
-            return
-        self._payload = text
-        self.sessionChanged.emit(text)
-
-
-class _AuthPoller(QObject):
-    def __init__(
-        self, provider, bridge: AuthBridge, parent: QObject | None = None
-    ) -> None:
-        super().__init__(parent)
-        self._provider = provider
-        self._bridge = bridge
-        self._lock = threading.Lock()
-        self._latest = ""
-        self._dirty = False
-        self._busy = False
-        self._stopped = False
-        self._timer = QtCore.QTimer(self)
-        self._timer.setInterval(2000)
-        self._timer.timeout.connect(self._tick)
-
-    def start(self) -> None:
-        if self._stopped or self._provider is None:
-            return
-        if not self._timer.isActive():
-            self._timer.start()
-        self._tick()
-
-    def stop(self) -> None:
-        self._stopped = True
-        self._timer.stop()
-
-    def _tick(self) -> None:
-        if self._stopped:
-            return
-        pending = None
-        start_worker = False
-        with self._lock:
-            if self._dirty:
-                pending = self._latest
-                self._dirty = False
-            if not self._busy:
-                self._busy = True
-                start_worker = True
-        if pending is not None:
-            self._bridge.set_session(pending)
-        if start_worker:
-            threading.Thread(target=self._work, name="agent-auth", daemon=True).start()
-
-    def _work(self) -> None:
-        try:
-            payload = self._provider()
-        except Exception:
-            payload = None
-        if payload:
-            try:
-                text = json.dumps(payload)
-            except (TypeError, ValueError):
-                text = ""
-        else:
-            text = ""
-        with self._lock:
-            self._latest = text
-            self._dirty = True
-            self._busy = False
-
-
 class AgentWidget(QtWidgets.QWidget):
     def __init__(
         self,
@@ -464,11 +398,23 @@ class AgentWidget(QtWidgets.QWidget):
         hide_scrollbars.setSourceCode(_scrollbar_hidden_css_js())
         self._page.scripts().insert(hide_scrollbars)
 
-        self._auth = AuthBridge(self)
-        self._channel.registerObject("auth_native", self._auth)
-        self._auth_poller = None
+        self._auth = None
+        self._auth_start = None
+        self._auth_stop = None
         if auth_provider is not None:
-            self._auth_poller = _AuthPoller(auth_provider, self._auth, self)
+            try:
+                import ags
+
+                bridge, start, stop = ags.create_agent_auth_bridge(auth_provider)
+                self._auth = bridge
+                self._auth_start = start
+                self._auth_stop = stop
+            except Exception:
+                self._auth = None
+                self._auth_start = None
+                self._auth_stop = None
+        if self._auth is not None:
+            self._channel.registerObject("auth_native", self._auth)
 
         if self._bridge is not None:
             self._channel.registerObject("mcp_native", self._bridge)
@@ -493,16 +439,16 @@ class AgentWidget(QtWidgets.QWidget):
         if self._loaded:
             return
         self._loaded = True
-        if self._auth_poller is not None:
-            self._auth_poller.start()
+        if self._auth_start is not None:
+            self._auth_start()
         self._page.load(QtCore.QUrl(self._agent_url))
 
     def bridge(self) -> McpInProcessBridge | None:
         return self._bridge
 
     def shutdown(self) -> None:
-        if self._auth_poller is not None:
-            self._auth_poller.stop()
+        if self._auth_stop is not None:
+            self._auth_stop()
         if self._bridge is not None:
             self._bridge.shutdown()
 
