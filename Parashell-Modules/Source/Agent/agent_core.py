@@ -360,37 +360,48 @@ class AuthBridge(QObject):
 
 
 class _AuthPoller(QObject):
-    _delivered = Signal(str)
-
     def __init__(
         self, provider, bridge: AuthBridge, parent: QObject | None = None
     ) -> None:
         super().__init__(parent)
         self._provider = provider
         self._bridge = bridge
+        self._lock = threading.Lock()
+        self._latest = ""
+        self._dirty = False
         self._busy = False
         self._stopped = False
-        self._delivered.connect(self._apply, QtCore.Qt.ConnectionType.QueuedConnection)
         self._timer = QtCore.QTimer(self)
-        self._timer.setInterval(5000)
-        self._timer.timeout.connect(self._spawn)
+        self._timer.setInterval(2000)
+        self._timer.timeout.connect(self._tick)
 
     def start(self) -> None:
         if self._stopped or self._provider is None:
             return
         if not self._timer.isActive():
             self._timer.start()
-        self._spawn()
+        self._tick()
 
     def stop(self) -> None:
         self._stopped = True
         self._timer.stop()
 
-    def _spawn(self) -> None:
-        if self._busy or self._stopped or self._provider is None:
+    def _tick(self) -> None:
+        if self._stopped:
             return
-        self._busy = True
-        threading.Thread(target=self._work, name="agent-auth", daemon=True).start()
+        pending = None
+        start_worker = False
+        with self._lock:
+            if self._dirty:
+                pending = self._latest
+                self._dirty = False
+            if not self._busy:
+                self._busy = True
+                start_worker = True
+        if pending is not None:
+            self._bridge.set_session(pending)
+        if start_worker:
+            threading.Thread(target=self._work, name="agent-auth", daemon=True).start()
 
     def _work(self) -> None:
         try:
@@ -404,14 +415,10 @@ class _AuthPoller(QObject):
                 text = ""
         else:
             text = ""
-        self._delivered.emit(text)
-
-    @Slot(str)
-    def _apply(self, text: str) -> None:
-        self._busy = False
-        if self._stopped:
-            return
-        self._bridge.set_session(text)
+        with self._lock:
+            self._latest = text
+            self._dirty = True
+            self._busy = False
 
 
 class AgentWidget(QtWidgets.QWidget):
