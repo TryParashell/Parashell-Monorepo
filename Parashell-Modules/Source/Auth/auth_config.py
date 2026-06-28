@@ -10,8 +10,6 @@ VERSION = "0.1.0"
 
 USER_AGENT_PREFIX = "PS-Auth/"
 
-CLIENT_ID = "client_01KW7T6JQ6EG5MVGVPCY3FY9Q0"
-
 WORKOS_API_BASE = "https://api.workos.com"
 
 AUTHORIZE_PATH = "/user_management/authorize"
@@ -77,6 +75,7 @@ def status_icon_name(state: str) -> str:
 
 _resolved_domain: str | None = None
 _resolved_app_domain: str | None = None
+_resolved_client_id: str | None = None
 
 
 def user_agent() -> str:
@@ -92,7 +91,7 @@ def _verifying_ssl_context() -> ssl.SSLContext:
         return ssl.create_default_context()
 
 
-def _fetch_service_host(service_id: str) -> str:
+def _fetch_service(service_id: str) -> dict:
     request = urllib.request.Request(
         HOSTCONTROL_URL,
         headers={"User-Agent": user_agent(), "Accept": "application/json"},
@@ -111,10 +110,28 @@ def _fetch_service_host(service_id: str) -> str:
     service = services.get(service_id)
     if not isinstance(service, dict):
         raise ValueError("HostControl has no service " + service_id)
+    return service
+
+
+def _fetch_service_host(service_id: str) -> str:
+    service = _fetch_service(service_id)
     host = service.get("host")
     if not isinstance(host, str) or not host:
         raise ValueError("HostControl service " + service_id + " has no host")
     return host.rstrip("/")
+
+
+def _fetch_service_extra(service_id: str, key: str) -> str:
+    service = _fetch_service(service_id)
+    extra = service.get("extra_data")
+    if not isinstance(extra, dict):
+        raise ValueError("HostControl service " + service_id + " has no extra_data")
+    value = extra.get(key)
+    if not isinstance(value, str) or not value:
+        raise ValueError(
+            "HostControl service " + service_id + " extra_data has no " + key
+        )
+    return value
 
 
 def authkit_domain(force: bool = False) -> str:
@@ -128,11 +145,15 @@ def authkit_domain(force: bool = False) -> str:
     return _resolved_domain
 
 
-def client_id() -> str:
+def client_id(force: bool = False) -> str:
+    global _resolved_client_id
     value = os.environ.get(ENV_CLIENT_ID, "").strip()
     if value:
         return value
-    return CLIENT_ID
+    if _resolved_client_id and not force:
+        return _resolved_client_id
+    _resolved_client_id = _fetch_service_extra(WOS_SERVICE_ID, "client_id")
+    return _resolved_client_id
 
 
 def app_domain(force: bool = False) -> str:

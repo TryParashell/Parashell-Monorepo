@@ -29,7 +29,10 @@
       "name": "desktop oauth",
       "desc": "WorkOS hostname for Auth",
       "host": "restful-friend-60.authkit.app",
-      "ver": 0
+      "ver": 0,
+      "extra_data": {
+        "client_id": "client_01KW7T6JQ6EG5MVGVPCY3FY9Q0"
+      }
     },
     "app": {
       "name": "webapp",
