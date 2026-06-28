@@ -18,8 +18,7 @@ export function SignedOutView() {
           </EmptyMedia>
           <EmptyTitle>Sign in to Parashell</EmptyTitle>
           <EmptyDescription>
-            Use the Parashell account button in FreeCAD to sign in, then the
-            Agent will be ready to use.
+            Use the Sign in button in Parashell.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
