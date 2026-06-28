@@ -34,7 +34,9 @@
         "client_id": "client_01KW7T6JQ6EG5MVGVPCY3FY9Q0",
         "api_base": "https://api.workos.com",
         "authorize_path": "/user_management/authorize",
-        "authenticate_path": "/user_management/authenticate"
+        "authenticate_path": "/user_management/authenticate",
+        "loopback_host": "127.0.0.1",
+        "callback_path": "/callback"
       }
     },
     "app": {

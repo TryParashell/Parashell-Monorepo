@@ -137,7 +137,7 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         if parsed.path == auth_config.STATUS_PATH:
             self._serve_status()
             return
-        if parsed.path != auth_config.CALLBACK_PATH:
+        if parsed.path != auth_config.callback_path():
             self.send_response(404)
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -222,7 +222,9 @@ class LoginFlow:
     def __init__(self):
         self._verifier, self._challenge = generate_pkce()
         self._state = generate_state()
-        self._server = _CallbackServer((auth_config.LOOPBACK_HOST, 0), _CallbackHandler)
+        loopback_host = auth_config.loopback_host()
+        callback_path = auth_config.callback_path()
+        self._server = _CallbackServer((loopback_host, 0), _CallbackHandler)
         self._thread = threading.Thread(
             target=self._server.serve_forever,
             kwargs={"poll_interval": 0.2},
@@ -231,9 +233,9 @@ class LoginFlow:
         self._thread.start()
         port = self._server.server_address[1]
         self._redirect_uri = "http://%s:%d%s" % (
-            auth_config.LOOPBACK_HOST,
+            loopback_host,
             port,
-            auth_config.CALLBACK_PATH,
+            callback_path,
         )
 
     @property

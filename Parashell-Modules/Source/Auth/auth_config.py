@@ -16,20 +16,12 @@ HOSTCONTROL_TIMEOUT = 10.0
 WOS_SERVICE_ID = "wos"
 APP_SERVICE_ID = "app"
 
-LOOPBACK_HOST = "127.0.0.1"
-CALLBACK_PATH = "/callback"
 CALLBACK_TIMEOUT = 300.0
 
 HTTP_TIMEOUT = 30.0
 
 ACCESS_TOKEN_LEEWAY = 60
 ACCESS_TOKEN_FALLBACK_TTL = 240
-
-ENV_AUTHKIT_DOMAIN = "PARASHELL_AUTHKIT_DOMAIN"
-ENV_CLIENT_ID = "PARASHELL_WORKOS_CLIENT_ID"
-ENV_WORKOS_API_BASE = "PARASHELL_WORKOS_API_BASE"
-ENV_CONFIG_DIR = "PARASHELL_PARA_DIR"
-ENV_APP_DOMAIN = "PARASHELL_APP_DOMAIN"
 
 CONFIG_DIR_NAME = "PARA"
 AUTH_FILE_NAME = "auth.json"
@@ -135,9 +127,6 @@ def _service_extra(service_id: str, key: str, force: bool = False) -> str:
 
 def authkit_domain(force: bool = False) -> str:
     global _resolved_domain
-    value = os.environ.get(ENV_AUTHKIT_DOMAIN, "").strip()
-    if value:
-        return value.rstrip("/")
     if _resolved_domain and not force:
         return _resolved_domain
     _resolved_domain = _service_host(WOS_SERVICE_ID, force)
@@ -146,9 +135,6 @@ def authkit_domain(force: bool = False) -> str:
 
 def client_id(force: bool = False) -> str:
     global _resolved_client_id
-    value = os.environ.get(ENV_CLIENT_ID, "").strip()
-    if value:
-        return value
     if _resolved_client_id and not force:
         return _resolved_client_id
     _resolved_client_id = _service_extra(WOS_SERVICE_ID, "client_id", force)
@@ -157,9 +143,6 @@ def client_id(force: bool = False) -> str:
 
 def app_domain(force: bool = False) -> str:
     global _resolved_app_domain
-    value = os.environ.get(ENV_APP_DOMAIN, "").strip()
-    if value:
-        return value.rstrip("/")
     if _resolved_app_domain and not force:
         return _resolved_app_domain
     _resolved_app_domain = _service_host(APP_SERVICE_ID, force)
@@ -195,9 +178,6 @@ def app_setup_url() -> str:
 
 
 def api_base() -> str:
-    value = os.environ.get(ENV_WORKOS_API_BASE, "").strip()
-    if value:
-        return value.rstrip("/")
     return _service_extra(WOS_SERVICE_ID, "api_base").rstrip("/")
 
 
@@ -209,10 +189,15 @@ def authenticate_url() -> str:
     return api_base() + _service_extra(WOS_SERVICE_ID, "authenticate_path")
 
 
+def loopback_host() -> str:
+    return _service_extra(WOS_SERVICE_ID, "loopback_host")
+
+
+def callback_path() -> str:
+    return _service_extra(WOS_SERVICE_ID, "callback_path")
+
+
 def config_dir() -> str:
-    override = os.environ.get(ENV_CONFIG_DIR, "").strip()
-    if override:
-        return override
     if sys.platform == "darwin":
         base = os.path.expanduser("~/Library/Application Support")
     elif os.name == "nt":
