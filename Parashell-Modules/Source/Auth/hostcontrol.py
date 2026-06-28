@@ -136,7 +136,9 @@ def fetch_document(user_agent: str) -> dict:
         raise HostControlError("HostControl returned status " + str(exc.code)) from exc
     except urllib.error.URLError as exc:
         _kill()
-        raise HostControlError("HostControl is unreachable: " + str(exc.reason)) from exc
+        raise HostControlError(
+            "HostControl is unreachable: " + str(exc.reason)
+        ) from exc
     try:
         document = json.loads(body)
     except ValueError as exc:
