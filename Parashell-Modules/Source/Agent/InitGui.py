@@ -33,6 +33,7 @@ import FreeCADGui
 from PySide6 import QtCore, QtWidgets
 
 import agent_config
+import hostcontrol
 
 _singleton = None
 
