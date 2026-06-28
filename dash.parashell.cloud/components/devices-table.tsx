@@ -35,7 +35,7 @@ export function DevicesTable({
     }
     return sessions.filter(
       (session) =>
-        session.kind.toLowerCase().includes(normalized) ||
+        session.application.toLowerCase().includes(normalized) ||
         (session.ipAddress ?? "").toLowerCase().includes(normalized),
     );
   }, [sessions, query]);
@@ -61,7 +61,7 @@ export function DevicesTable({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Device</TableHead>
+              <TableHead>Application</TableHead>
               <TableHead>Last active</TableHead>
               <TableHead>First active</TableHead>
               <TableHead className="text-right">Actions</TableHead>
@@ -81,13 +81,15 @@ export function DevicesTable({
               visible.map((session) => {
                 const isCurrent = session.id === currentSessionId;
                 const deviceLabel = session.ipAddress
-                  ? `${session.kind} (${session.ipAddress})`
-                  : session.kind;
+                  ? `${session.application} (${session.ipAddress})`
+                  : session.application;
                 return (
                   <TableRow key={session.id}>
                     <TableCell>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-foreground">{session.kind}</span>
+                        <span className="text-foreground">
+                          {session.application}
+                        </span>
                         <span className="text-muted-foreground">
                           {session.ipAddress ?? "Unknown IP"}
                         </span>

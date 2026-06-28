@@ -1,53 +1,56 @@
 import { getWorkOS } from "@workos-inc/authkit-nextjs";
-import { UAParser } from "ua-parser-js";
-
-export type DeviceKind = "Web" | "Desktop";
 
 export type DeviceSession = {
   id: string;
-  kind: DeviceKind;
+  application: string;
   ipAddress: string | null;
   lastActiveAt: string;
   firstActiveAt: string;
 };
 
-const WEB_BROWSERS = [
-  "chrome",
-  "chromium",
-  "firefox",
-  "safari",
-  "mobile safari",
-  "edge",
-  "opera",
-  "samsung",
-  "webkit",
-  "yandex",
-  "brave",
-  "vivaldi",
-  "duckduckgo",
-  "internet explorer",
-  "ie",
-];
+type WorkOsSession = {
+  id: string;
+  client_id?: string;
+  ip_address?: string | null;
+  status?: string;
+  created_at?: string;
+  updated_at?: string;
+};
 
-function classifyDevice(userAgent: string | null | undefined): DeviceKind {
-  if (!userAgent) {
+function applicationName(clientId: string | undefined): string {
+  const desktopClientId = process.env.WORKOS_DESKTOP_CLIENT_ID;
+  if (clientId && desktopClientId && clientId === desktopClientId) {
     return "Desktop";
   }
-  const { browser } = UAParser(userAgent);
-  const name = (browser.name ?? "").toLowerCase();
-  if (!name || name.includes("electron")) {
-    return "Desktop";
-  }
-  return WEB_BROWSERS.some((candidate) => name.includes(candidate))
-    ? "Web"
-    : "Desktop";
+  return "Web";
 }
 
-async function fetchSessions(userId: string) {
-  const result = await getWorkOS().userManagement.listSessions(userId, {
-    limit: 100,
-  });
-  return result.data;
+async function fetchRawSessions(userId: string): Promise<WorkOsSession[]> {
+  const apiKey = process.env.WORKOS_API_KEY;
+  if (!apiKey) {
+    return [];
+  }
+
+  const response = await fetch(
+    `https://api.workos.com/user_management/users/${encodeURIComponent(
+      userId,
+    )}/sessions?limit=100`,
+    {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: "application/json",
+      },
+      cache: "no-store",
+    },
+  );
+
+  if (!response.ok) {
+    console.error(`[sessions] Failed to list sessions: ${response.status}`);
+    return [];
+  }
+
+  const body = (await response.json()) as { data?: WorkOsSession[] };
+  return Array.isArray(body.data) ? body.data : [];
 }
 
 export async function listDeviceSessions(
@@ -57,9 +60,9 @@ export async function listDeviceSessions(
     return [];
   }
 
-  let sessions;
+  let sessions: WorkOsSession[];
   try {
-    sessions = await fetchSessions(userId);
+    sessions = await fetchRawSessions(userId);
   } catch (err) {
     console.error(
       "[sessions] Failed to list sessions:",
@@ -68,14 +71,15 @@ export async function listDeviceSessions(
     return [];
   }
 
+  const now = new Date().toISOString();
   return sessions
     .filter((session) => session.status === "active")
     .map((session) => ({
       id: session.id,
-      kind: classifyDevice(session.userAgent),
-      ipAddress: session.ipAddress ?? null,
-      lastActiveAt: session.updatedAt,
-      firstActiveAt: session.createdAt,
+      application: applicationName(session.client_id),
+      ipAddress: session.ip_address ?? null,
+      lastActiveAt: session.updated_at ?? session.created_at ?? now,
+      firstActiveAt: session.created_at ?? session.updated_at ?? now,
     }))
     .sort(
       (a, b) =>
@@ -91,9 +95,9 @@ export async function revokeDeviceSession(
     return false;
   }
 
-  let sessions;
+  let sessions: WorkOsSession[];
   try {
-    sessions = await fetchSessions(userId);
+    sessions = await fetchRawSessions(userId);
   } catch (err) {
     console.error(
       "[sessions] Failed to verify session ownership:",
