@@ -115,7 +115,7 @@ def _callback_page(message: str, initial_state: str) -> bytes:
     document = (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        "<title>Parashell</title>"
+        "<title>Parashell OAuth</title>"
         '<link id="favicon" rel="icon" type="image/x-icon" href="%s?%s=%s">'
         "</head><body>%s%s</body></html>"
     ) % (
