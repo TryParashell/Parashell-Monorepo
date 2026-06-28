@@ -196,6 +196,8 @@ class AgentSidebar:
 
         try:
             url = agent_config.agent_url()
+        except hostcontrol.HostControlError:
+            return
         except Exception as exc:
             self._set_status(
                 "Could not resolve the Parashell Agent endpoint. Retrying..."
