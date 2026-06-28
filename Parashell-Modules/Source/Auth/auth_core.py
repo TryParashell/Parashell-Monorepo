@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import auth_config
 
@@ -65,78 +65,14 @@ def _verifying_ssl_context() -> ssl.SSLContext:
         return ssl.create_default_context()
 
 
-_SUCCESS_MESSAGE = "Success! You may close this tab and return to Parashell"
+_SUCCESS_HTML = b"Success! You may close this tab and return to Parashell"
 
-_FAILURE_MESSAGE = "Uh oh! Something broke, contact support or your sales rep for help"
-
-_MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
-
-_icon_bytes_cache: dict[str, bytes] = {}
-
-
-def _icon_bytes(state: str) -> bytes | None:
-    name = auth_config.status_icon_name(state)
-    cached = _icon_bytes_cache.get(name)
-    if cached is not None:
-        return cached
-    path = os.path.join(_MODULE_DIR, auth_config.DATA_DIR_NAME, name)
-    try:
-        with open(path, "rb") as handle:
-            data = handle.read()
-    except OSError:
-        return None
-    _icon_bytes_cache[name] = data
-    return data
-
-
-_CALLBACK_SCRIPT = (
-    "<script>(function(){"
-    "var link=document.getElementById('favicon');"
-    "var terminal={'%s':1,'%s':1};"
-    "function apply(state){"
-    "link.href='%s?%s='+encodeURIComponent(state)+'&t='+Date.now();}"
-    "function poll(){"
-    "fetch('%s',{cache:'no-store'}).then(function(r){return r.json();})"
-    ".then(function(d){var s=d&&d.state?d.state:'%s';apply(s);"
-    "if(!terminal[s]){setTimeout(poll,500);}})"
-    ".catch(function(){});}"
-    "poll();}());</script>"
-) % (
-    auth_config.STATUS_SUCCESS,
-    auth_config.STATUS_FAILURE,
-    auth_config.FAVICON_PATH,
-    auth_config.STATUS_QUERY_KEY,
-    auth_config.STATUS_PATH,
-    auth_config.STATUS_GENERAL,
-)
-
-
-def _callback_page(message: str, initial_state: str) -> bytes:
-    document = (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        "<title>Parashell</title>"
-        '<link id="favicon" rel="icon" type="image/x-icon" href="%s?%s=%s">'
-        "</head><body>%s%s</body></html>"
-    ) % (
-        auth_config.FAVICON_PATH,
-        auth_config.STATUS_QUERY_KEY,
-        initial_state,
-        message,
-        _CALLBACK_SCRIPT,
-    )
-    return document.encode("utf-8")
+_FAILURE_HTML = b"Uh oh! Something broke, contact support or your sales rep for help"
 
 
 class _CallbackHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlsplit(self.path)
-        if parsed.path == auth_config.FAVICON_PATH:
-            self._serve_favicon(parsed.query)
-            return
-        if parsed.path == auth_config.STATUS_PATH:
-            self._serve_status()
-            return
         if parsed.path != auth_config.CALLBACK_PATH:
             self.send_response(404)
             self.send_header("Content-Length", "0")
@@ -150,48 +86,11 @@ class _CallbackHandler(BaseHTTPRequestHandler):
             "error_description": params.get("error_description", [None])[0],
         }
         self.server.auth_result = result
-        success = bool(result["code"]) and not result["error"]
-        if success:
-            initial_state = auth_config.STATUS_IN_PROGRESS
-            message = _SUCCESS_MESSAGE
-        else:
-            self.server.set_flow_state(auth_config.STATUS_FAILURE)
-            initial_state = auth_config.STATUS_FAILURE
-            message = _FAILURE_MESSAGE
-        body = _callback_page(message, initial_state)
+        body = (
+            _SUCCESS_HTML if result["code"] and not result["error"] else _FAILURE_HTML
+        )
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def _serve_status(self):
-        state = self.server.flow_state()
-        body = json.dumps({"state": state}).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def _serve_favicon(self, query):
-        params = urllib.parse.parse_qs(query)
-        state = params.get(auth_config.STATUS_QUERY_KEY, [auth_config.STATUS_GENERAL])[
-            0
-        ]
-        body = _icon_bytes(state)
-        if body is None:
-            body = _icon_bytes(auth_config.STATUS_GENERAL)
-        if body is None:
-            self.send_response(404)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "image/x-icon")
-        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -200,35 +99,13 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         return
 
 
-class _CallbackServer(ThreadingHTTPServer):
-    daemon_threads = True
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.auth_result = None
-        self._flow_state = auth_config.STATUS_IN_PROGRESS
-        self._state_lock = threading.Lock()
-
-    def set_flow_state(self, state):
-        with self._state_lock:
-            self._flow_state = state
-
-    def flow_state(self):
-        with self._state_lock:
-            return self._flow_state
-
-
 class LoginFlow:
     def __init__(self):
         self._verifier, self._challenge = generate_pkce()
         self._state = generate_state()
-        self._server = _CallbackServer((auth_config.LOOPBACK_HOST, 0), _CallbackHandler)
-        self._thread = threading.Thread(
-            target=self._server.serve_forever,
-            kwargs={"poll_interval": 0.2},
-            daemon=True,
-        )
-        self._thread.start()
+        self._server = HTTPServer((auth_config.LOOPBACK_HOST, 0), _CallbackHandler)
+        self._server.auth_result = None
+        self._server.timeout = 0.5
         port = self._server.server_address[1]
         self._redirect_uri = "http://%s:%d%s" % (
             auth_config.LOOPBACK_HOST,
@@ -240,16 +117,13 @@ class LoginFlow:
     def redirect_uri(self) -> str:
         return self._redirect_uri
 
-    def set_state(self, state: str) -> None:
-        self._server.set_flow_state(state)
-
     def authorize_url(self) -> str:
         query = urllib.parse.urlencode(
             {
                 "client_id": auth_config.client_id(),
                 "redirect_uri": self._redirect_uri,
                 "response_type": "code",
-                "provider": "authkit",
+                "scope": auth_config.SCOPES,
                 "state": self._state,
                 "code_challenge": self._challenge,
                 "code_challenge_method": "S256",
@@ -257,7 +131,20 @@ class LoginFlow:
         )
         return auth_config.authorize_url() + "?" + query
 
-    def _validate(self, result: dict) -> str:
+    def wait_for_code(self, timeout: float | None = None) -> str:
+        deadline = time.monotonic() + (
+            timeout if timeout is not None else auth_config.CALLBACK_TIMEOUT
+        )
+        result = None
+        try:
+            while time.monotonic() < deadline:
+                if self._server.auth_result is not None:
+                    break
+                self._server.handle_request()
+        finally:
+            result = self._server.auth_result
+        if result is None:
+            raise AuthError("Timed out waiting for the sign-in to complete.")
         if result.get("error"):
             raise AuthError(
                 result.get("error_description")
@@ -271,31 +158,36 @@ class LoginFlow:
             raise AuthError("No authorization code was returned.")
         return code
 
-    def wait_for_code(self, timeout: float | None = None) -> str:
-        deadline = time.monotonic() + (
-            timeout if timeout is not None else auth_config.CALLBACK_TIMEOUT
-        )
-        while time.monotonic() < deadline:
-            if self._server.auth_result is not None:
-                break
-            time.sleep(0.05)
-        result = self._server.auth_result
-        if result is None:
-            raise AuthError("Timed out waiting for the sign-in to complete.")
-        return self._validate(result)
-
     def poll_for_code(self) -> str | None:
+        previous_timeout = self._server.timeout
+        self._server.timeout = 0
+        try:
+            self._server.handle_request()
+        finally:
+            self._server.timeout = previous_timeout
         result = self._server.auth_result
         if result is None:
             return None
-        return self._validate(result)
+        if result.get("error"):
+            raise AuthError(
+                result.get("error_description")
+                or result.get("error")
+                or "sign-in error"
+            )
+        if result.get("state") != self._state:
+            raise AuthError("State mismatch in the authentication callback.")
+        code = result.get("code")
+        if not code:
+            raise AuthError("No authorization code was returned.")
+        return code
 
     def exchange(self, code: str) -> dict:
-        response = _authenticate(
+        response = _post_token(
             {
                 "grant_type": "authorization_code",
                 "client_id": auth_config.client_id(),
                 "code": code,
+                "redirect_uri": self._redirect_uri,
                 "code_verifier": self._verifier,
             }
         )
@@ -303,24 +195,20 @@ class LoginFlow:
 
     def close(self):
         try:
-            self._server.shutdown()
-        except Exception:
-            pass
-        try:
             self._server.server_close()
         except Exception:
             pass
 
 
-def _authenticate(fields: dict) -> dict:
-    data = json.dumps(fields).encode("utf-8")
+def _post_token(fields: dict) -> dict:
+    data = urllib.parse.urlencode(fields).encode("utf-8")
     request = urllib.request.Request(
-        auth_config.authenticate_url(),
+        auth_config.token_url(),
         data=data,
         headers={
             "User-Agent": auth_config.user_agent(),
             "Accept": "application/json",
-            "Content-Type": "application/json",
+            "Content-Type": "application/x-www-form-urlencoded",
         },
         method="POST",
     )
@@ -331,11 +219,11 @@ def _authenticate(fields: dict) -> dict:
         ) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise AuthError("Authentication failed: " + _read_error(exc))
+        raise AuthError("Token request failed: " + _read_error(exc))
     except urllib.error.URLError as exc:
         raise AuthError("Could not reach the authentication server: %s" % exc.reason)
     if not isinstance(payload, dict) or not payload.get("access_token"):
-        raise AuthError("Authentication response did not contain an access token.")
+        raise AuthError("Token response did not contain an access token.")
     return payload
 
 
@@ -355,19 +243,35 @@ def _read_error(exc) -> str:
         return "HTTP %s" % getattr(exc, "code", "error")
 
 
-def _user_from_workos(user: dict, organization_id: str) -> dict:
-    first_name = user.get("first_name") or ""
-    last_name = user.get("last_name") or ""
-    name = (first_name + " " + last_name).strip()
+def fetch_userinfo(access_token: str) -> dict:
+    request = urllib.request.Request(
+        auth_config.userinfo_url(),
+        headers={
+            "User-Agent": auth_config.user_agent(),
+            "Accept": "application/json",
+            "Authorization": "Bearer " + access_token,
+        },
+        method="GET",
+    )
+    context = _verifying_ssl_context()
+    with urllib.request.urlopen(
+        request, timeout=auth_config.HTTP_TIMEOUT, context=context
+    ) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if not isinstance(payload, dict):
+        return {}
+    return payload
+
+
+def _user_from_claims(claims: dict) -> dict:
     return {
-        "sub": user.get("id", ""),
-        "email": user.get("email", ""),
-        "email_verified": bool(user.get("email_verified", False)),
-        "name": name,
-        "given_name": first_name,
-        "family_name": last_name,
-        "org_id": organization_id or "",
-        "profile_picture_url": user.get("profile_picture_url") or "",
+        "sub": claims.get("sub", ""),
+        "email": claims.get("email", ""),
+        "email_verified": bool(claims.get("email_verified", False)),
+        "name": claims.get("name", ""),
+        "given_name": claims.get("given_name", ""),
+        "family_name": claims.get("family_name", ""),
+        "org_id": claims.get("org_id", ""),
     }
 
 
@@ -386,22 +290,30 @@ def _expires_at(response: dict, access_token: str) -> int:
 def build_session(response: dict) -> dict:
     now = int(time.time())
     access_token = response.get("access_token", "")
-    user_object = response.get("user")
-    if not isinstance(user_object, dict):
-        user_object = {}
-    organization_id = response.get("organization_id", "") or ""
-    user = _user_from_workos(user_object, organization_id)
-    if not user["sub"]:
+    id_token = response.get("id_token", "") or ""
+    claims = decode_jwt_claims(id_token)
+    user = _user_from_claims(claims)
+    if not user["email"]:
         access_claims = decode_jwt_claims(access_token)
-        if access_claims.get("sub"):
+        if access_claims.get("sub") and not user["sub"]:
             user["sub"] = access_claims["sub"]
+        try:
+            info = fetch_userinfo(access_token)
+            merged = _user_from_claims(info)
+            for key, value in merged.items():
+                if value and not user.get(key):
+                    user[key] = value
+        except Exception:
+            pass
     return {
         "version": 1,
         "authkit_domain": auth_config.authkit_domain(),
         "client_id": auth_config.client_id(),
         "access_token": access_token,
+        "id_token": id_token,
         "refresh_token": response.get("refresh_token", ""),
-        "token_type": response.get("token_type", "Bearer"),
+        "token_type": response.get("token_type", "bearer"),
+        "scope": response.get("scope", auth_config.SCOPES),
         "access_token_expires_at": _expires_at(response, access_token),
         "obtained_at": now,
         "user": user,
@@ -412,7 +324,7 @@ def refresh_session(session: dict) -> dict:
     refresh_token = session.get("refresh_token")
     if not refresh_token:
         raise AuthError("No refresh token is available; sign in again.")
-    response = _authenticate(
+    response = _post_token(
         {
             "grant_type": "refresh_token",
             "client_id": auth_config.client_id(),

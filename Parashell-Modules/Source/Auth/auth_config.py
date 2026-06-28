@@ -12,12 +12,14 @@ USER_AGENT_PREFIX = "PS-Auth/"
 
 AUTHKIT_DOMAIN = "restful-friend-60.authkit.app"
 
-CLIENT_ID = "client_01KW5DSJDM0JS33D3FFNBZVBV5"
+CLIENT_ID = "client_01KW2Q1V8XZAHTZXED53WN4PFJ"
 
-WORKOS_API_BASE = "https://api.workos.com"
+SCOPES = "openid profile email offline_access"
 
-AUTHORIZE_PATH = "/user_management/authorize"
-AUTHENTICATE_PATH = "/user_management/authenticate"
+AUTHORIZE_PATH = "/oauth2/authorize"
+TOKEN_PATH = "/oauth2/token"
+USERINFO_PATH = "/oauth2/userinfo"
+JWKS_PATH = "/oauth2/jwks"
 
 HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 HOSTCONTROL_SCHEMA = 1
@@ -39,7 +41,6 @@ ACCESS_TOKEN_FALLBACK_TTL = 240
 
 ENV_AUTHKIT_DOMAIN = "PARASHELL_AUTHKIT_DOMAIN"
 ENV_CLIENT_ID = "PARASHELL_WORKOS_CLIENT_ID"
-ENV_WORKOS_API_BASE = "PARASHELL_WORKOS_API_BASE"
 ENV_CONFIG_DIR = "PARASHELL_PARA_DIR"
 ENV_APP_DOMAIN = "PARASHELL_APP_DOMAIN"
 
@@ -47,35 +48,6 @@ CONFIG_DIR_NAME = "PARA"
 AUTH_FILE_NAME = "auth.json"
 
 STATUS_OBJECT_NAME = "ParashellAuthStatusSlot"
-
-DATA_DIR_NAME = "data"
-
-STATUS_GENERAL = "general"
-STATUS_IN_PROGRESS = "in_progress"
-STATUS_SUCCESS = "success"
-STATUS_FAILURE = "fail"
-
-ICON_GENERAL = "AuthModGeneral.ico"
-ICON_IN_PROGRESS = "AuthModInProgress.ico"
-ICON_SUCCESS = "AuthModSuccess.ico"
-ICON_FAILURE = "AuthModFail.ico"
-
-STATUS_ICONS = {
-    STATUS_IN_PROGRESS: ICON_IN_PROGRESS,
-    STATUS_SUCCESS: ICON_SUCCESS,
-    STATUS_FAILURE: ICON_FAILURE,
-    STATUS_GENERAL: ICON_GENERAL,
-}
-
-FAVICON_PATH = "/favicon.ico"
-STATUS_PATH = "/status"
-STATUS_QUERY_KEY = "s"
-CALLBACK_GRACE_MS = 4000
-
-
-def status_icon_name(state: str) -> str:
-    return STATUS_ICONS.get(state, ICON_GENERAL)
-
 
 _resolved_domain: str | None = None
 _resolved_app_domain: str | None = None
@@ -179,19 +151,27 @@ def app_setup_url() -> str:
     return app_base_url() + SETUP_PATH
 
 
-def api_base() -> str:
-    value = os.environ.get(ENV_WORKOS_API_BASE, "").strip()
-    if value:
-        return value.rstrip("/")
-    return WORKOS_API_BASE
+def _base_url() -> str:
+    domain = authkit_domain()
+    if domain.startswith("http://") or domain.startswith("https://"):
+        return domain.rstrip("/")
+    return "https://" + domain
 
 
 def authorize_url() -> str:
-    return api_base() + AUTHORIZE_PATH
+    return _base_url() + AUTHORIZE_PATH
 
 
-def authenticate_url() -> str:
-    return api_base() + AUTHENTICATE_PATH
+def token_url() -> str:
+    return _base_url() + TOKEN_PATH
+
+
+def userinfo_url() -> str:
+    return _base_url() + USERINFO_PATH
+
+
+def jwks_url() -> str:
+    return _base_url() + JWKS_PATH
 
 
 def config_dir() -> str:
