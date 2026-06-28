@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import ipaddress
-import json
-import ssl
 import urllib.parse
-import urllib.request
+
+import hostcontrol
 
 LOOPBACK_HOSTNAMES = {"localhost"}
 
@@ -12,9 +11,6 @@ VERSION = "0.1.2"
 
 USER_AGENT_PREFIX = "PS-ELoader/"
 
-HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
-HOSTCONTROL_SCHEMA = 1
-HOSTCONTROL_TIMEOUT = 10.0
 ELOADER_SERVICE_ID = "elo"
 
 MIN_SIDEBAR_WIDTH = 320
@@ -47,24 +43,6 @@ def is_loopback_url(url: str) -> bool:
         return False
 
 
-def _verifying_ssl_context() -> ssl.SSLContext:
-    try:
-        import certifi
-
-        return ssl.create_default_context(cafile=certifi.where())
-    except ImportError:
-        return ssl.create_default_context()
-
-
-def _ssl_context_for(url: str) -> ssl.SSLContext:
-    if not is_loopback_url(url):
-        return _verifying_ssl_context()
-    context = ssl.create_default_context()
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
-    return context
-
-
 def _service_url(host: str) -> str:
     if host.startswith("http://") or host.startswith("https://"):
         return host.rstrip("/")
@@ -74,24 +52,7 @@ def _service_url(host: str) -> str:
 
 
 def _fetch_service_host(service_id: str) -> str:
-    request = urllib.request.Request(
-        HOSTCONTROL_URL,
-        headers={"User-Agent": user_agent(), "Accept": "application/json"},
-        method="GET",
-    )
-    context = _ssl_context_for(HOSTCONTROL_URL)
-    with urllib.request.urlopen(
-        request, timeout=HOSTCONTROL_TIMEOUT, context=context
-    ) as response:
-        document = json.loads(response.read().decode("utf-8"))
-    if not isinstance(document, dict) or document.get("schema") != HOSTCONTROL_SCHEMA:
-        raise ValueError("unexpected HostControl schema")
-    services = document.get("services")
-    if not isinstance(services, dict):
-        raise ValueError("HostControl document is missing services")
-    service = services.get(service_id)
-    if not isinstance(service, dict):
-        raise ValueError("HostControl has no service " + service_id)
+    service = hostcontrol.fetch_service(service_id, user_agent())
     host = service.get("host")
     if not isinstance(host, str) or not host:
         raise ValueError("HostControl service " + service_id + " has no host")

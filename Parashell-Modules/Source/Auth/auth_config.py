@@ -1,18 +1,14 @@
 from __future__ import annotations
 
-import json
 import os
-import ssl
 import sys
-import urllib.request
+
+import hostcontrol
 
 VERSION = "0.1.0"
 
 USER_AGENT_PREFIX = "PS-Auth/"
 
-HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
-HOSTCONTROL_SCHEMA = 1
-HOSTCONTROL_TIMEOUT = 10.0
 WOS_SERVICE_ID = "wos"
 APP_SERVICE_ID = "app"
 
@@ -67,35 +63,8 @@ def user_agent() -> str:
     return USER_AGENT_PREFIX + VERSION
 
 
-def _verifying_ssl_context() -> ssl.SSLContext:
-    try:
-        import certifi
-
-        return ssl.create_default_context(cafile=certifi.where())
-    except ImportError:
-        return ssl.create_default_context()
-
-
 def _fetch_service(service_id: str) -> dict:
-    request = urllib.request.Request(
-        HOSTCONTROL_URL,
-        headers={"User-Agent": user_agent(), "Accept": "application/json"},
-        method="GET",
-    )
-    context = _verifying_ssl_context()
-    with urllib.request.urlopen(
-        request, timeout=HOSTCONTROL_TIMEOUT, context=context
-    ) as response:
-        document = json.loads(response.read().decode("utf-8"))
-    if not isinstance(document, dict) or document.get("schema") != HOSTCONTROL_SCHEMA:
-        raise ValueError("unexpected HostControl schema")
-    services = document.get("services")
-    if not isinstance(services, dict):
-        raise ValueError("HostControl document is missing services")
-    service = services.get(service_id)
-    if not isinstance(service, dict):
-        raise ValueError("HostControl has no service " + service_id)
-    return service
+    return hostcontrol.fetch_service(service_id, user_agent())
 
 
 def _service(service_id: str, force: bool = False) -> dict:

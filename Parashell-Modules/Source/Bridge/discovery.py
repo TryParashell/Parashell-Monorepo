@@ -4,15 +4,15 @@ import ctypes
 import hmac
 import json
 import os
-import ssl
 import sys
 import tempfile
 import threading
 import time
-import urllib.request
 import xmlrpc.client
 from pathlib import Path
 from typing import Any
+
+import hostcontrol
 
 SCHEMA_VERSION = 1
 APP_NAME = "Parashell"
@@ -24,9 +24,6 @@ DEFAULT_REQUEST_TIMEOUT = 30.0
 BRIDGE_VERSION = "0.1.2"
 BRIDGE_USER_AGENT = "PS-Bridge/" + BRIDGE_VERSION
 
-HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
-HOSTCONTROL_SCHEMA = 1
-HOSTCONTROL_TIMEOUT = 10.0
 CORTEX_SERVICE_ID = "ctx"
 APP_SERVICE_ID = "app"
 
@@ -281,15 +278,6 @@ def hostcontrol_user_agent() -> str:
     return BRIDGE_USER_AGENT
 
 
-def verifying_ssl_context() -> ssl.SSLContext:
-    try:
-        import certifi
-
-        return ssl.create_default_context(cafile=certifi.where())
-    except ImportError:
-        return ssl.create_default_context()
-
-
 def _is_loopback_host(hostname: str) -> bool:
     name = hostname.split("/", 1)[0].rsplit(":", 1)[0].strip().strip("[]").lower()
     return name in ("localhost", "::1") or name.startswith("127.")
@@ -309,24 +297,7 @@ def _service_url(host: str) -> str:
 
 
 def _fetch_hostcontrol_host(service_id: str) -> str:
-    request = urllib.request.Request(
-        HOSTCONTROL_URL,
-        headers={"User-Agent": BRIDGE_USER_AGENT, "Accept": "application/json"},
-        method="GET",
-    )
-    context = verifying_ssl_context()
-    with urllib.request.urlopen(
-        request, timeout=HOSTCONTROL_TIMEOUT, context=context
-    ) as response:
-        document = json.loads(response.read().decode("utf-8"))
-    if not isinstance(document, dict) or document.get("schema") != HOSTCONTROL_SCHEMA:
-        raise ValueError("unexpected HostControl schema")
-    services = document.get("services")
-    if not isinstance(services, dict):
-        raise ValueError("HostControl document is missing services")
-    service = services.get(service_id)
-    if not isinstance(service, dict):
-        raise ValueError("HostControl has no service " + service_id)
+    service = hostcontrol.fetch_service(service_id, BRIDGE_USER_AGENT)
     host = service.get("host")
     if not isinstance(host, str) or not host:
         raise ValueError("HostControl service " + service_id + " has no host")
