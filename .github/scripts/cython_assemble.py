@@ -56,15 +56,25 @@ def copy_compiled_binaries(binaries_dirs: list[Path], output_dir: Path) -> int:
 
 
 def copy_assets(source_dir: Path, output_dir: Path, skip_compile: set[str]) -> None:
-    for entry in sorted(source_dir.iterdir()):
+    for entry in sorted(source_dir.rglob("*")):
         if not entry.is_file():
             continue
+        rel = entry.relative_to(source_dir)
+        if any(part == "__pycache__" for part in rel.parts):
+            continue
         if entry.name in ALWAYS_ALLOWED_ASSETS:
-            shutil.copy2(entry, output_dir / entry.name)
+            _copy_into(entry, output_dir / rel)
             continue
-        if entry.suffix == ".py" and entry.name not in skip_compile:
+        if entry.suffix == ".py":
+            if rel.as_posix() in skip_compile or entry.name in skip_compile:
+                _copy_into(entry, output_dir / rel)
             continue
-        shutil.copy2(entry, output_dir / entry.name)
+        _copy_into(entry, output_dir / rel)
+
+
+def _copy_into(source: Path, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, dest)
 
 
 def audit_no_unwrapped_python(output_dir: Path, allowed: set[str]) -> None:

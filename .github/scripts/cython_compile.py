@@ -13,6 +13,7 @@ FREECAD_INIT = "Init.py"
 FREECAD_INITGUI = "InitGui.py"
 PACKAGE_INIT = "__init__.py"
 ALWAYS_ALLOWED_ASSETS = {"CMakeLists.txt"}
+ASSET_DIR_NAMES = {"data"}
 
 
 def compiled_init_basename(module: str) -> str:
@@ -76,6 +77,8 @@ def collect_extensions(
             continue
         rel = entry.relative_to(source_dir)
         if any(part == "__pycache__" for part in rel.parts):
+            continue
+        if any(part in ASSET_DIR_NAMES for part in rel.parts):
             continue
         if entry.name in ALWAYS_ALLOWED_ASSETS:
             continue

@@ -48,6 +48,32 @@ AUTH_FILE_NAME = "auth.json"
 
 STATUS_OBJECT_NAME = "ParashellAuthStatusSlot"
 
+DATA_DIR_NAME = "data"
+
+STATUS_GENERAL = "general"
+STATUS_IN_PROGRESS = "in_progress"
+STATUS_SUCCESS = "success"
+STATUS_FAILURE = "fail"
+
+ICON_GENERAL = "AuthModGeneral.ico"
+ICON_IN_PROGRESS = "AuthModInProgress.ico"
+ICON_SUCCESS = "AuthModSuccess.ico"
+ICON_FAILURE = "AuthModFail.ico"
+
+STATUS_ICONS = {
+    STATUS_IN_PROGRESS: ICON_IN_PROGRESS,
+    STATUS_SUCCESS: ICON_SUCCESS,
+    STATUS_FAILURE: ICON_FAILURE,
+    STATUS_GENERAL: ICON_GENERAL,
+}
+
+STATUS_ICON_RESET_MS = 4000
+
+
+def status_icon_name(state: str) -> str:
+    return STATUS_ICONS.get(state, ICON_GENERAL)
+
+
 _resolved_domain: str | None = None
 _resolved_app_domain: str | None = None
 
