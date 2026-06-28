@@ -16,11 +16,39 @@ HOSTCONTROL_TIMEOUT = 10.0
 DEVICE_ID_HEADER = "X-Parashell-D-ID"
 
 _device_id: str | None = None
-_bricked = False
+_killed = False
+_kill_callbacks: list = []
 
 
 class HostControlError(RuntimeError):
     pass
+
+
+def register_kill(callback) -> None:
+    if _killed:
+        try:
+            callback()
+        except Exception:
+            pass
+        return
+    if callback not in _kill_callbacks:
+        _kill_callbacks.append(callback)
+
+
+def is_killed() -> bool:
+    return _killed
+
+
+def _kill() -> None:
+    global _killed
+    _killed = True
+    callbacks = list(_kill_callbacks)
+    _kill_callbacks.clear()
+    for callback in callbacks:
+        try:
+            callback()
+        except Exception:
+            pass
 
 
 def _machine_identifier() -> str:
@@ -79,21 +107,9 @@ def device_id() -> str:
     return _device_id
 
 
-def is_bricked() -> bool:
-    return _bricked
-
-
-def _verifying_ssl_context() -> ssl.SSLContext:
-    try:
-        import certifi
-
-        return ssl.create_default_context(cafile=certifi.where())
-    except ImportError:
-        return ssl.create_default_context()
-
-
 def fetch_document(user_agent: str) -> dict:
-    global _bricked
+    if _killed:
+        raise HostControlError("Access has been revoked")
     request = urllib.request.Request(
         HOSTCONTROL_URL,
         headers={
@@ -112,27 +128,33 @@ def fetch_document(user_agent: str) -> dict:
             if status is None:
                 status = response.getcode()
             if status < 200 or status >= 300:
-                _bricked = True
+                _kill()
                 raise HostControlError("HostControl returned status " + str(status))
             body = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
-        _bricked = True
+        _kill()
         raise HostControlError("HostControl returned status " + str(exc.code)) from exc
     except urllib.error.URLError as exc:
-        _bricked = True
-        raise HostControlError(
-            "HostControl is unreachable: " + str(exc.reason)
-        ) from exc
+        _kill()
+        raise HostControlError("HostControl is unreachable: " + str(exc.reason)) from exc
     try:
         document = json.loads(body)
     except ValueError as exc:
-        _bricked = True
+        _kill()
         raise HostControlError("HostControl returned invalid JSON") from exc
     if not isinstance(document, dict) or document.get("schema") != HOSTCONTROL_SCHEMA:
-        _bricked = True
+        _kill()
         raise HostControlError("unexpected HostControl schema")
-    _bricked = False
     return document
+
+
+def _verifying_ssl_context() -> ssl.SSLContext:
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
 
 
 def fetch_service(service_id: str, user_agent: str) -> dict:
