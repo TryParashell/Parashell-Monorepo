@@ -86,6 +86,9 @@ class AgentSidebar:
         self._logging = False
 
     def start(self):
+        if hostcontrol.is_killed():
+            return
+        hostcontrol.register_kill(self._kill)
         self._build_ui()
         self._launch()
         self._register_shutdown_hooks()
