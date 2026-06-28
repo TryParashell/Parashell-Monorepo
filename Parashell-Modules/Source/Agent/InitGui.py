@@ -259,6 +259,38 @@ class AgentSidebar:
         QtCore.QTimer.singleShot(0, widget.load)
         FreeCAD.Console.PrintMessage("Parashell Agent: sidebar active.\n")
 
+    def _kill(self):
+        self._shutting_down = True
+        if self._retry_timer is not None:
+            self._retry_timer.stop()
+            self._retry_timer = None
+        if self._widget is not None:
+            try:
+                self._widget.shutdown()
+            except Exception:
+                pass
+            self._widget = None
+        main_window = self._main_window()
+        if main_window is not None:
+            toolbar = main_window.findChild(
+                QtWidgets.QToolBar, agent_config.TOOLBAR_OBJECT_NAME
+            )
+            if toolbar is not None:
+                main_window.removeToolBar(toolbar)
+                toolbar.deleteLater()
+            dock = main_window.findChild(
+                QtWidgets.QDockWidget, agent_config.DOCK_OBJECT_NAME
+            )
+            if dock is not None:
+                main_window.removeDockWidget(dock)
+                dock.deleteLater()
+        self._dock = None
+        self._toolbar = None
+        self._stack = None
+        self._status_label = None
+        self._host_widget = None
+        self._host_layout = None
+
     def _on_bridge_log(self, line):
         if self._logging:
             return
