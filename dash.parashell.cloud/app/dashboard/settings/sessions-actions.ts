@@ -12,13 +12,13 @@ export type RevokeSessionResult = {
 export async function revokeSession(
   sessionId: string,
 ): Promise<RevokeSessionResult> {
-  const { user } = await withAuth({ ensureSignedIn: true });
+  const { accessToken } = await withAuth({ ensureSignedIn: true });
 
   if (typeof sessionId !== "string" || sessionId.length === 0) {
     return { ok: false, error: "Missing session identifier." };
   }
 
-  const revoked = await revokeDeviceSession(user.id, sessionId);
+  const revoked = await revokeDeviceSession(accessToken, sessionId);
   if (!revoked) {
     return {
       ok: false,

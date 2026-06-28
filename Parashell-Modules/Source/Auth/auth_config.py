@@ -10,8 +10,6 @@ VERSION = "0.1.0"
 
 USER_AGENT_PREFIX = "PS-Auth/"
 
-AUTHKIT_DOMAIN = "restful-friend-60.authkit.app"
-
 CLIENT_ID = "client_01KW2Q1V8XZAHTZXED53WN4PFJ"
 
 SCOPES = "openid profile email offline_access"

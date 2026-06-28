@@ -18,7 +18,9 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 
 export default async function SettingsPage() {
-  const { user, sessionId } = await withAuth({ ensureSignedIn: true });
+  const { user, sessionId, accessToken } = await withAuth({
+    ensureSignedIn: true,
+  });
   const dbUser = await getUserByWorkosId(user.id);
 
   const firstName = dbUser?.firstName ?? user.firstName ?? "";
@@ -64,7 +66,7 @@ export default async function SettingsPage() {
     }
   }
 
-  const deviceSessions = await listDeviceSessions(user.id);
+  const deviceSessions = await listDeviceSessions(accessToken);
 
   return (
     <div className="flex flex-col gap-6">
