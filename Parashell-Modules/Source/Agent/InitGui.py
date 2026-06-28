@@ -56,10 +56,6 @@ def _has_bridge_module(directory):
 
 
 def _resolve_bridge_dir():
-    override = os.environ.get(agent_config.ENV_BRIDGE_DIR, "").strip()
-    if _has_bridge_module(override):
-        return override
-
     sibling = os.path.join(os.path.dirname(_module_dir()), "Bridge")
     if _has_bridge_module(sibling):
         return sibling

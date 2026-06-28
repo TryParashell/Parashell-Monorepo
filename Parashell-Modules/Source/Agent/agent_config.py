@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import os
 import ssl
 import urllib.parse
 import urllib.request
@@ -12,9 +11,6 @@ LOOPBACK_HOSTNAMES = {"localhost"}
 VERSION = "0.1.2"
 
 USER_AGENT_PREFIX = "PS-ELoader/"
-
-ENV_AGENT_URL = "PARASHELL_AGENT_URL"
-ENV_BRIDGE_DIR = "PARASHELL_BRIDGE_DIR"
 
 HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 HOSTCONTROL_SCHEMA = 1
@@ -111,7 +107,4 @@ def discover_eloader_url(force: bool = False) -> str:
 
 
 def agent_url() -> str:
-    value = os.environ.get(ENV_AGENT_URL, "").strip()
-    if value:
-        return value
     return discover_eloader_url()
