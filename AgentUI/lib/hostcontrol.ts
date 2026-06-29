@@ -2,6 +2,8 @@ const DEFAULT_HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json";
 const HOSTCONTROL_SCHEMA = 1;
 const CACHE_TTL_MS = 60_000;
 const USER_AGENT = "PS-AgentUI/0.1.2";
+const DEVICE_ID = "agentui-next";
+const DEVICE_ID_HEADER = "X-Parashell-D-ID";
 
 export const EPHEMERAL_SERVICE_ID = "eph";
 
@@ -56,7 +58,11 @@ async function fetchServiceUrl(serviceId: string): Promise<string> {
     process.env.HOSTCONTROL_URL?.trim() || DEFAULT_HOSTCONTROL_URL;
 
   const response = await fetch(documentUrl, {
-    headers: { accept: "application/json", "user-agent": USER_AGENT },
+    headers: {
+      accept: "application/json",
+      "user-agent": USER_AGENT,
+      [DEVICE_ID_HEADER]: DEVICE_ID,
+    },
     cache: "no-store",
   });
   if (!response.ok) {
