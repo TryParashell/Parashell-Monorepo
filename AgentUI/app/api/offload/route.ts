@@ -1,4 +1,9 @@
 import { authenticateRequest } from "@/lib/auth/access-token";
+import {
+  EPHEMERAL_USER_TOKEN_HEADER,
+  mintEphemeralServiceToken,
+} from "@/lib/auth/ephemeral-token";
+import { resolveEphemeralUrl } from "@/lib/hostcontrol";
 
 export const runtime = "edge";
 export const maxDuration = 30;
@@ -19,10 +24,16 @@ export async function POST(req: Request) {
     return auth.response;
   }
 
-  const endpoint = (process.env.EPHEMERAL_URL ?? "").trim().replace(/\/+$/, "");
-  if (!endpoint) {
+  let endpoint: string;
+  try {
+    endpoint = await resolveEphemeralUrl();
+  } catch (err) {
     return Response.json(
-      { error: "EPHEMERAL_URL is not set." },
+      {
+        error: `Could not resolve the ephemeral service from HostControl: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      },
       { status: 503 },
     );
   }
@@ -69,8 +80,18 @@ export async function POST(req: Request) {
   const headers: Record<string, string> = {
     "content-type": "application/json",
   };
-  const token = process.env.EPHEMERAL_TOKEN?.trim();
-  if (token) headers["authorization"] = `Bearer ${token}`;
+
+  let serviceToken: string;
+  try {
+    serviceToken = await mintEphemeralServiceToken(auth.userId);
+  } catch {
+    return Response.json(
+      { error: "Offload service authentication is not configured." },
+      { status: 503 },
+    );
+  }
+  headers["authorization"] = `Bearer ${serviceToken}`;
+  headers[EPHEMERAL_USER_TOKEN_HEADER] = auth.token;
 
   const timeoutRaw = Number.parseFloat(
     process.env.EPHEMERAL_TIMEOUT_SECONDS ?? "",

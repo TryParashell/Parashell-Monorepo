@@ -26,8 +26,8 @@
       "ver": 0
     },
     "wos": {
-      "name": "desktop oauth",
-      "desc": "WorkOS hostname for Auth",
+      "name": "oauth",
+      "desc": "WorkOS Auth",
       "host": "restful-friend-60.authkit.app",
       "ver": 0,
       "extra_data": {

@@ -55,7 +55,7 @@ export async function verifyWorkosAccessToken(
 }
 
 export type AuthenticatedRequest =
-  | { ok: true; userId: string; claims: JWTPayload }
+  | { ok: true; userId: string; token: string; claims: JWTPayload }
   | { ok: false; response: Response };
 
 function unauthorized(message: string, invalidToken: boolean): Response {
@@ -90,5 +90,5 @@ export async function authenticateRequest(
     };
   }
 
-  return { ok: true, userId: claims.sub, claims };
+  return { ok: true, userId: claims.sub, token, claims };
 }

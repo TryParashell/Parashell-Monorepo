@@ -104,6 +104,7 @@ export async function POST(req: Request) {
     applyImageContextWindow(await convertToModelMessages(messages), {
       openAiDetail: isOpenAiModel(model ?? MODEL),
     }),
+    { sub: userId, accessToken: auth.token },
   );
 
   const startTime = Date.now();

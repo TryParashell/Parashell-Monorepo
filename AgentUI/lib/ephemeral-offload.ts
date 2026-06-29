@@ -1,10 +1,20 @@
 import type { ModelMessage } from "ai";
 
+import {
+  EPHEMERAL_USER_TOKEN_HEADER,
+  mintEphemeralServiceToken,
+} from "@/lib/auth/ephemeral-token";
+import { resolveEphemeralUrl } from "@/lib/hostcontrol";
+
+export type EphemeralAuth = {
+  sub: string;
+  accessToken: string;
+};
+
 type OffloadConfig = {
   endpoint: string;
   minChars: number;
   timeoutMs: number;
-  token: string | undefined;
 };
 
 type ImageRef = {
@@ -21,9 +31,13 @@ type Candidate = {
 const DROP = Symbol("drop-image");
 const DROPPED_IMAGE_TEXT = "[image unavailable: offload failed]";
 
-function readConfig(): OffloadConfig | null {
-  const endpoint = (process.env.EPHEMERAL_URL ?? "").trim().replace(/\/+$/, "");
-  if (!endpoint) return null;
+async function readConfig(): Promise<OffloadConfig | null> {
+  let endpoint: string;
+  try {
+    endpoint = await resolveEphemeralUrl();
+  } catch {
+    return null;
+  }
 
   const minCharsRaw = Number.parseInt(
     process.env.EPHEMERAL_OFFLOAD_MIN_CHARS ?? "",
@@ -40,9 +54,7 @@ function readConfig(): OffloadConfig | null {
       ? Math.round(timeoutRaw * 1000)
       : 30000;
 
-  const token = process.env.EPHEMERAL_TOKEN?.trim() || undefined;
-
-  return { endpoint, minChars, timeoutMs, token };
+  return { endpoint, minChars, timeoutMs };
 }
 
 function asString(value: unknown): string | undefined {
@@ -110,6 +122,8 @@ function collect(
 async function offloadOne(
   candidate: Candidate,
   config: OffloadConfig,
+  serviceToken: string,
+  accessToken: string,
 ): Promise<string | null> {
   const body = candidate.value.startsWith("data:")
     ? { data_url: candidate.value }
@@ -120,8 +134,9 @@ async function offloadOne(
 
   const headers: Record<string, string> = {
     "content-type": "application/json",
+    authorization: `Bearer ${serviceToken}`,
+    [EPHEMERAL_USER_TOKEN_HEADER]: accessToken,
   };
-  if (config.token) headers["authorization"] = `Bearer ${config.token}`;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.timeoutMs);
@@ -212,8 +227,9 @@ function ensureNonEmptyContentArrays(node: unknown): unknown {
 
 export async function offloadImagesInMessages(
   messages: ModelMessage[],
+  auth: EphemeralAuth,
 ): Promise<ModelMessage[]> {
-  const config = readConfig();
+  const config = await readConfig();
   if (!config) return messages;
 
   const candidates = new Map<string, Candidate>();
@@ -223,8 +239,17 @@ export async function offloadImagesInMessages(
   }
   if (candidates.size === 0) return messages;
 
+  let serviceToken: string;
+  try {
+    serviceToken = await mintEphemeralServiceToken(auth.sub);
+  } catch {
+    return messages;
+  }
+
   const list = [...candidates.values()];
-  const results = await Promise.all(list.map((c) => offloadOne(c, config)));
+  const results = await Promise.all(
+    list.map((c) => offloadOne(c, config, serviceToken, auth.accessToken)),
+  );
 
   const resolved = new Map<string, string | null>();
   list.forEach((candidate, index) => {

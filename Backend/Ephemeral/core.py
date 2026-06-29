@@ -88,3 +88,27 @@ def object_name(content_type: str, prefix: str) -> str:
     if cleaned_prefix:
         return f"{cleaned_prefix}/{token}.{extension}"
     return f"{token}.{extension}"
+
+
+_USER_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+class UserIdError(ValueError):
+    pass
+
+
+def sanitize_user_id(user_id: str) -> str:
+    if not isinstance(user_id, str):
+        raise UserIdError("user id must be a string")
+    cleaned = user_id.strip()
+    if not cleaned or not _USER_ID_RE.match(cleaned):
+        raise UserIdError("user id contains unsupported characters")
+    return cleaned
+
+
+def user_object_prefix(root: str, user_id: str) -> str:
+    cleaned_root = (root or "").strip("/")
+    cleaned_user = sanitize_user_id(user_id)
+    if cleaned_root:
+        return f"{cleaned_root}/{cleaned_user}"
+    return cleaned_user
