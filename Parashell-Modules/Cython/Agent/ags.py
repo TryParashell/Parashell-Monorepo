@@ -89,3 +89,26 @@ def create_agent_auth_bridge(provider):
     bridge = AgentAuthBridge()
     poller = _AuthPoller(bridge, provider)
     return bridge, poller.start, poller.stop
+
+
+class _SignalForwarder(QtCore.QObject):
+    def __init__(self, callback, parent=None):
+        super().__init__(parent)
+        self._callback = callback
+
+    @QtCore.Slot()
+    def relay(self):
+        self._callback()
+
+    @QtCore.Slot(str)
+    def relay_str(self, value):
+        self._callback(value)
+
+
+def connect(signal, callback, arg=None):
+    forwarder = _SignalForwarder(callback)
+    if arg == "str":
+        signal.connect(forwarder.relay_str)
+    else:
+        signal.connect(forwarder.relay)
+    return forwarder
