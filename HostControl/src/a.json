@@ -17,7 +17,11 @@
       "name": "completions api",
       "desc": "Chat completions server",
       "host": "localhost:4000",
-      "ver": 0
+      "ver": 0,
+      "extra_data": {
+        "schema": "v1",
+        "oai_compat": true
+      }
     },
     "elo": {
       "name": "embed",
