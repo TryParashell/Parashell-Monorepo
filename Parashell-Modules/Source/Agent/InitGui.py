@@ -34,6 +34,7 @@ import FreeCADGui
 from PySide6 import QtCore, QtWidgets
 
 import agent_config
+import ags
 import hostcontrol
 
 _singleton = None
@@ -140,6 +141,9 @@ class AgentSidebar:
         self._shutting_down = False
         self._logging = False
         self._auth_provider = None
+        self._bridge_log_forwarder = None
+        self._retry_forwarder = None
+        self._quit_forwarder = None
 
     def start(self):
         if hostcontrol.is_killed():
@@ -309,7 +313,9 @@ class AgentSidebar:
 
         bridge = widget.bridge()
         if bridge is not None:
-            bridge.stderr.connect(self._on_bridge_log)
+            self._bridge_log_forwarder = ags.connect(
+                bridge.stderr, self._on_bridge_log, arg="str"
+            )
         self._host_layout.addWidget(widget)
         self._widget = widget
         if self._stack is not None:
@@ -364,14 +370,14 @@ class AgentSidebar:
         if self._retry_timer is None:
             self._retry_timer = QtCore.QTimer()
             self._retry_timer.setSingleShot(True)
-            self._retry_timer.timeout.connect(self._launch)
+            self._retry_forwarder = ags.connect(self._retry_timer.timeout, self._launch)
         self._retry_timer.start(5000)
 
     def _register_shutdown_hooks(self):
         atexit.register(self.shutdown)
         app = QtWidgets.QApplication.instance()
         if app is not None:
-            app.aboutToQuit.connect(self.shutdown)
+            self._quit_forwarder = ags.connect(app.aboutToQuit, self.shutdown)
 
     def shutdown(self):
         if self._shutting_down:
