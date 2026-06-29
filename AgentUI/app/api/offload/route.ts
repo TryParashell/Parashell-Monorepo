@@ -1,3 +1,5 @@
+import { authenticateRequest } from "@/lib/auth/access-token";
+
 export const runtime = "edge";
 export const maxDuration = 30;
 
@@ -12,6 +14,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 export async function POST(req: Request) {
+  const auth = await authenticateRequest(req);
+  if (!auth.ok) {
+    return auth.response;
+  }
+
   const endpoint = (process.env.EPHEMERAL_URL ?? "").trim().replace(/\/+$/, "");
   if (!endpoint) {
     return Response.json(
@@ -38,6 +45,13 @@ export async function POST(req: Request) {
   if (!hasDataUrl && !hasData) {
     return Response.json(
       { error: "Either data_url or data is required." },
+      { status: 400 },
+    );
+  }
+
+  if (hasDataUrl && !(body.data_url as string).startsWith("data:")) {
+    return Response.json(
+      { error: "data_url must be a data: URL." },
       { status: 400 },
     );
   }

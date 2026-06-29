@@ -25,6 +25,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { useAuthorizedImage } from "@/hooks/use-authorized-image";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   useModelStore,
@@ -41,6 +42,7 @@ const EFFORT_META: Record<ReasoningEffortChoice, { label: string }> = {
   medium: { label: "Medium" },
   high: { label: "High" },
   xhigh: { label: "X-High" },
+  max: { label: "Max" },
 };
 
 function formatPerMillion(value: number | null | undefined): string {
@@ -77,9 +79,13 @@ function CompanyLogo({
   className?: string;
 }) {
   const src = `/api/logo?company=${encodeURIComponent(company)}&size=48`;
+  const objectUrl = useAuthorizedImage(src);
+  if (!objectUrl) {
+    return null;
+  }
   return (
     <Image
-      src={src}
+      src={objectUrl}
       alt=""
       aria-hidden
       width={16}

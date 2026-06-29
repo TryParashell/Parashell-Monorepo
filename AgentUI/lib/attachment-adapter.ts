@@ -4,6 +4,8 @@ import type {
   PendingAttachment,
 } from "@assistant-ui/react";
 
+import { useAuthStore } from "@/lib/auth/auth-store";
+
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
@@ -37,9 +39,16 @@ function attachmentType(file: File): PendingAttachment["type"] {
 async function offloadDataUrl(dataUrl: string): Promise<string> {
   let response: Response;
   try {
+    const token = useAuthStore.getState().getAccessToken();
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
     response = await fetch("/api/offload", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers,
       body: JSON.stringify({ data_url: dataUrl }),
     });
   } catch (err) {
