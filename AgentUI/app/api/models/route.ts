@@ -1,4 +1,5 @@
 import { authenticateRequest } from "@/lib/auth/access-token";
+import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
 
 export const runtime = "edge";
 
@@ -72,7 +73,6 @@ export async function GET(req: Request) {
   }
 
   const apiKey = process.env.OPENAI_API_KEY;
-  const baseURL = process.env.OPENAI_BASE_URL;
 
   if (!apiKey) {
     return Response.json(
@@ -81,10 +81,17 @@ export async function GET(req: Request) {
     );
   }
 
-  if (!baseURL) {
+  let baseURL: string;
+  try {
+    baseURL = await resolveOpenAiBaseUrl();
+  } catch (err) {
     return Response.json(
-      { error: "OPENAI_BASE_URL is not set." },
-      { status: 500 },
+      {
+        error: `Could not resolve the completions API from HostControl: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      },
+      { status: 503 },
     );
   }
 

@@ -6,16 +6,23 @@ const DEVICE_ID = "agentui-next";
 const DEVICE_ID_HEADER = "X-Parashell-D-ID";
 
 export const EPHEMERAL_SERVICE_ID = "eph";
+export const API_SERVICE_ID = "api";
 
 const LOOPBACK_HOSTNAMES = new Set(["localhost"]);
 
 type HostControlService = {
   host?: unknown;
+  extra_data?: unknown;
 };
 
 type HostControlDocument = {
   schema?: unknown;
   services?: Record<string, HostControlService> | unknown;
+};
+
+export type ResolvedService = {
+  url: string;
+  extra: Record<string, unknown>;
 };
 
 function hostnameOf(host: string): string {
@@ -50,10 +57,10 @@ function serviceUrl(host: string): string {
   return scheme + trimmed.replace(/\/+$/, "");
 }
 
-const cache = new Map<string, { url: string; expires: number }>();
-const inflight = new Map<string, Promise<string>>();
+const cache = new Map<string, { service: ResolvedService; expires: number }>();
+const inflight = new Map<string, Promise<ResolvedService>>();
 
-async function fetchServiceUrl(serviceId: string): Promise<string> {
+async function fetchService(serviceId: string): Promise<ResolvedService> {
   const documentUrl =
     process.env.HOSTCONTROL_URL?.trim() || DEFAULT_HOSTCONTROL_URL;
 
@@ -84,14 +91,23 @@ async function fetchServiceUrl(serviceId: string): Promise<string> {
     throw new Error(`HostControl has no host for service "${serviceId}"`);
   }
 
-  return serviceUrl(host);
+  const extra =
+    service &&
+    typeof service.extra_data === "object" &&
+    service.extra_data !== null
+      ? (service.extra_data as Record<string, unknown>)
+      : {};
+
+  return { url: serviceUrl(host), extra };
 }
 
-export async function resolveServiceUrl(serviceId: string): Promise<string> {
+export async function resolveService(
+  serviceId: string,
+): Promise<ResolvedService> {
   const now = Date.now();
   const cached = cache.get(serviceId);
   if (cached && cached.expires > now) {
-    return cached.url;
+    return cached.service;
   }
 
   const existing = inflight.get(serviceId);
@@ -101,9 +117,9 @@ export async function resolveServiceUrl(serviceId: string): Promise<string> {
 
   const pending = (async () => {
     try {
-      const url = await fetchServiceUrl(serviceId);
-      cache.set(serviceId, { url, expires: Date.now() + CACHE_TTL_MS });
-      return url;
+      const service = await fetchService(serviceId);
+      cache.set(serviceId, { service, expires: Date.now() + CACHE_TTL_MS });
+      return service;
     } finally {
       inflight.delete(serviceId);
     }
@@ -113,6 +129,20 @@ export async function resolveServiceUrl(serviceId: string): Promise<string> {
   return pending;
 }
 
+export async function resolveServiceUrl(serviceId: string): Promise<string> {
+  return (await resolveService(serviceId)).url;
+}
+
 export function resolveEphemeralUrl(): Promise<string> {
   return resolveServiceUrl(EPHEMERAL_SERVICE_ID);
+}
+
+export async function resolveOpenAiBaseUrl(): Promise<string> {
+  const service = await resolveService(API_SERVICE_ID);
+  const rawSchema = service.extra.schema;
+  const schema =
+    typeof rawSchema === "string"
+      ? rawSchema.trim().replace(/^\/+|\/+$/g, "")
+      : "";
+  return schema ? `${service.url}/${schema}` : service.url;
 }

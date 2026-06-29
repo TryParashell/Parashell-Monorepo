@@ -17,6 +17,7 @@ import { applyImageContextWindow, isOpenAiModel } from "@/lib/image-context";
 import { offloadImagesInMessages } from "@/lib/ephemeral-offload";
 import { extractReadableError } from "@/lib/error-message";
 import { authenticateRequest } from "@/lib/auth/access-token";
+import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
 
 export const runtime = "edge";
 export const maxDuration = 30;
@@ -84,9 +85,23 @@ export async function POST(req: Request) {
 
   const reasoningEnabled = reasoning === true;
 
+  let openAiBaseUrl: string;
+  try {
+    openAiBaseUrl = await resolveOpenAiBaseUrl();
+  } catch (err) {
+    return new Response(
+      JSON.stringify({
+        error: `Could not resolve the completions API from HostControl: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      }),
+      { status: 503, headers: { "content-type": "application/json" } },
+    );
+  }
+
   const openai = createOpenAI({
     apiKey: process.env.OPENAI_API_KEY,
-    baseURL: process.env.OPENAI_BASE_URL,
+    baseURL: openAiBaseUrl,
     headers: { "X-Parashell-User-Id": userId },
     fetch: createReasoningFetch(reasoningEnabled, effort),
   });
