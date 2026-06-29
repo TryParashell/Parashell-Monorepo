@@ -2,7 +2,7 @@ import requests
 import os
 import yaml
 
-REASONING_EFFORT_LEVELS = ("minimal", "low", "medium", "high", "xhigh")
+REASONING_EFFORT_LEVELS = ("minimal", "low", "medium", "high", "xhigh", "max")
 
 def derive_reasoning_capabilities(supported_parameters):
     params = set(supported_parameters or [])
