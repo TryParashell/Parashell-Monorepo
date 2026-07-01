@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import BRIDGE_DIR, MODULE_SOURCE, load_module_from_path
+from parashell_test_support import BRIDGE_DIR, MODULE_SOURCE, load_module_from_path
 
 SOURCE_FILES = sorted(MODULE_SOURCE.rglob("*.py"))
 MODULE_DIRS = {"Agent", "Auth", "Bridge"}
