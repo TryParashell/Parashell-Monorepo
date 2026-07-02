@@ -1,0 +1,177 @@
+"""Strict regression tests for all custom Parashell module source files."""
+
+from __future__ import annotations
+
+import ast
+import base64
+import importlib
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from parashell_test_support import BRIDGE_DIR, MODULE_SOURCE, load_module_from_path
+
+SOURCE_FILES = sorted(MODULE_SOURCE.rglob("*.py"))
+MODULE_DIRS = {"Agent", "Auth", "Bridge"}
+PNG_1X1 = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/"
+    "p9sAAAAASUVORK5CYII="
+)
+
+
+def test_all_parashell_source_files_are_discovered() -> None:
+    assert SOURCE_FILES, "Parashell-Modules/Source must contain Python modules"
+    discovered_roots = {
+        path.relative_to(MODULE_SOURCE).parts[0] for path in SOURCE_FILES
+    }
+    assert discovered_roots == MODULE_DIRS
+
+
+@pytest.mark.parametrize(
+    "source_file", SOURCE_FILES, ids=lambda path: str(path.relative_to(MODULE_SOURCE))
+)
+def test_all_parashell_source_files_compile(source_file: Path) -> None:
+    source = source_file.read_text(encoding="utf-8")
+    compile(source, str(source_file), "exec")
+
+
+def test_bridge_helper_responses_are_strict_json_and_text() -> None:
+    sys.path.insert(0, str(BRIDGE_DIR))
+    sys.modules.pop("bridge", None)
+    bridge = importlib.import_module("bridge")
+
+    text = bridge.text_response("hello")
+    assert len(text) == 1
+    assert text[0].type == "text"
+    assert text[0].text == "hello"
+
+    payload = {"ok": True, "items": [1, "two"]}
+    response = bridge.json_response(payload)
+    assert response[0].type == "text"
+    assert json.loads(response[0].text) == payload
+
+
+def test_bridge_png_validation_and_image_fallbacks() -> None:
+    sys.path.insert(0, str(BRIDGE_DIR))
+    sys.modules.pop("bridge", None)
+    bridge = importlib.import_module("bridge")
+
+    assert bridge._is_valid_png_b64(PNG_1X1) is True
+    assert bridge._is_valid_png_b64("") is False
+    assert (
+        bridge._is_valid_png_b64(base64.b64encode(b"not a png").decode("ascii"))
+        is False
+    )
+
+    image_response = bridge.image_content_or_text(PNG_1X1, "fallback")
+    assert image_response[0].type == "image"
+    assert image_response[0].mimeType == "image/png"
+
+    fallback_response = bridge.image_content_or_text("invalid", "fallback")
+    assert fallback_response[0].type == "text"
+    assert fallback_response[0].text == "fallback"
+
+
+def test_bridge_autosave_summary_covers_success_failure_and_empty_states() -> None:
+    sys.path.insert(0, str(BRIDGE_DIR))
+    sys.modules.pop("bridge", None)
+    bridge = importlib.import_module("bridge")
+
+    assert (
+        bridge._format_autosave_summary({"success": False, "error": "disk full"})
+        == "Autosave error: disk full"
+    )
+    assert (
+        bridge._format_autosave_summary({"success": True, "results": []})
+        == "Autosave: no open documents."
+    )
+    summary = bridge._format_autosave_summary(
+        {
+            "success": True,
+            "results": [
+                {"name": "SavedDoc", "saved": True, "path": "/tmp/saved.FCStd"},
+                {"name": "SkippedDoc", "saved": False, "reason": "untitled"},
+            ],
+        }
+    )
+    assert "1 saved, 1 skipped" in summary
+    assert "SavedDoc -> /tmp/saved.FCStd" in summary
+    assert "SkippedDoc skipped: untitled" in summary
+
+
+def test_auth_core_pkce_state_and_jwt_helpers() -> None:
+    auth_core = load_module_from_path(
+        "auth_core_under_test", MODULE_SOURCE / "Auth" / "auth_core.py"
+    )
+
+    verifier, challenge = auth_core.generate_pkce()
+    assert len(verifier) >= 43
+    assert len(challenge) >= 43
+    assert verifier != challenge
+    assert set(verifier) <= set(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    )
+    assert set(auth_core.generate_state()) <= set(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    )
+
+    claims = {"sub": "user_123", "email": "person@example.com"}
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    assert auth_core.decode_jwt_claims(f"header.{payload}.signature") == claims
+    assert auth_core.decode_jwt_claims("malformed") == {}
+    assert auth_core.decode_jwt_claims("") == {}
+
+
+def test_rpc_method_modules_register_at_least_one_rpc_method() -> None:
+    rpc_files = sorted((MODULE_SOURCE / "Bridge" / "rpc_methods").glob("rpc_*.py"))
+    assert rpc_files, "RPC method modules are required"
+    missing_callables: list[str] = []
+    for source_file in rpc_files:
+        tree = ast.parse(
+            source_file.read_text(encoding="utf-8"), filename=str(source_file)
+        )
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
+        tool_functions = [
+            fn
+            for fn in functions
+            if any(
+                isinstance(dec, ast.Name) and dec.id == "rpc_method"
+                for dec in fn.decorator_list
+            )
+        ]
+        if not tool_functions:
+            missing_callables.append(source_file.name)
+    assert not missing_callables, (
+        f"RPC modules without @rpc_method callables: {missing_callables}"
+    )
+
+
+def test_every_tool_module_has_matching_rpc_module_or_intentional_calc_namespace() -> (
+    None
+):
+    tool_files = sorted((MODULE_SOURCE / "Bridge" / "tools").glob("*.py"))
+    rpc_names = {
+        path.name.removeprefix("rpc_")
+        for path in (MODULE_SOURCE / "Bridge" / "rpc_methods").glob("rpc_*.py")
+    }
+    missing = []
+    for tool_file in tool_files:
+        if tool_file.name.startswith("calc_") or tool_file.name in {
+            "capture_view_baseline.py",
+            "clear_view_baselines.py",
+            "compare_views.py",
+            "get_ortho.py",
+            "get_techdraw_page.py",
+            "get_view.py",
+            "get_view_with_overlays.py",
+            "list_view_baselines.py",
+            "read_spreadsheet.py",
+        }:
+            continue
+        if tool_file.name not in rpc_names:
+            missing.append(tool_file.name)
+    assert not missing, (
+        f"Non-calculator tools require matching rpc_methods/rpc_* modules: {missing}"
+    )
