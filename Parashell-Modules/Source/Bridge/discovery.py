@@ -8,7 +8,7 @@ import sys
 import tempfile
 import threading
 import time
-import xmlrpc.client
+import xmlrpc.client  # nosec B411 - XML-RPC is used only for the local authenticated bridge transport.
 from pathlib import Path
 from typing import Any
 

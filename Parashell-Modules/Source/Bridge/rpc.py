@@ -24,7 +24,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
-from xmlrpc.server import SimpleXMLRPCRequestHandler, SimpleXMLRPCServer
+from xmlrpc.server import SimpleXMLRPCRequestHandler, SimpleXMLRPCServer  # nosec B411 - local authenticated bridge server.
 
 import discovery
 
@@ -2671,12 +2671,12 @@ _VALID_DISPLAY_MODES = (
 
 def _make_object_uid(doc_name: str, obj_name: str) -> str:
     raw = f"obj|{doc_name}|{obj_name}".encode("utf-8")
-    return "obj_" + hashlib.sha1(raw).hexdigest()[:12]
+    return "obj_" + hashlib.sha1(raw, usedforsecurity=False).hexdigest()[:12]
 
 
 def _make_sub_uid(doc_name: str, obj_name: str, sub_kind: str, sub_index: int) -> str:
     raw = f"sub|{doc_name}|{obj_name}|{sub_kind}|{sub_index}".encode("utf-8")
-    return "sub_" + hashlib.sha1(raw).hexdigest()[:12]
+    return "sub_" + hashlib.sha1(raw, usedforsecurity=False).hexdigest()[:12]
 
 
 def _resolve_target(doc, identifier: str):
@@ -4252,7 +4252,7 @@ def _object_fingerprint(obj) -> str:
         except Exception:
             parts.append(f"{prop}=<unreadable>")
     raw = "|".join(parts).encode("utf-8", "replace")
-    return hashlib.sha1(raw).hexdigest()
+    return hashlib.sha1(raw, usedforsecurity=False).hexdigest()
 
 
 def _snapshot_doc(doc) -> dict[str, dict[str, str]]:

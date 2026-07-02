@@ -9,7 +9,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
-import xmlrpc.client
+import xmlrpc.client  # nosec B411 - XML-RPC is used only for the local authenticated bridge transport.
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Dict, Literal, Union
