@@ -8,7 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 MODULE_SOURCE = REPO_ROOT / "modules" / "src"
 BRIDGE_DIR = MODULE_SOURCE / "bridge"
 AUTH_DIR = MODULE_SOURCE / "auth"
-AGENT_DIR = MODULE_SOURCE / "agent "
+AGENT_DIR = MODULE_SOURCE / "agent"
 
 
 def load_module_from_path(name: str, path: Path):
