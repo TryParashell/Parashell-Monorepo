@@ -15,6 +15,7 @@ from core import (
     strip_comments,
     verdict_response,
 )
+from typing import Optional
 
 
 def _require_env(name: str) -> str:

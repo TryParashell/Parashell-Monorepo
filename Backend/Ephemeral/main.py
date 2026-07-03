@@ -1,6 +1,7 @@
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 import boto3
 import jwt
@@ -57,8 +58,8 @@ class Settings:
         )
 
         self.service_jwt_secret = _require_env("EPHEMERAL_JWT_SECRET")
-        self.service_jwt_issuer = os.environ.get("EPHEMERAL_JWT_ISSUER").strip()
-        self.service_jwt_audience = os.environ.get("EPHEMERAL_JWT_AUDIENCE").strip()
+        self.service_jwt_issuer = os.environ.get("EPHEMERAL_JWT_ISSUER", "").strip()
+        self.service_jwt_audience = os.environ.get("EPHEMERAL_JWT_AUDIENCE", "").strip()
 
         self.workos_client_id = _require_env("WORKOS_CLIENT_ID")
         self.workos_jwks_url = (
@@ -72,6 +73,7 @@ class Settings:
         self.workos_audience = (os.environ.get("WORKOS_JWT_AUDIENCE", "") or "").strip()
 
         self.allowed_users = _split_csv(os.environ.get("EPHEMERAL_ALLOWED_USERS"))
+        self.url_ttl_seconds = int(os.environ.get("URL_TTL_SECONDS", "0"))
 
         if self.url_ttl_seconds <= 0 or self.url_ttl_seconds > 7 * 24 * 3600:
             raise RuntimeError("URL_TTL_SECONDS must be between 1 and 604800")
