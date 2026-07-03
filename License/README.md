@@ -1,1 +1,0 @@
-# This is the repo for the Parashell license, a proprietary license applied to all internal repos.
