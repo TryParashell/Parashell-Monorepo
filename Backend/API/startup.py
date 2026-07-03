@@ -141,7 +141,7 @@ config = {
         ]
     },
     "router_settings": {
-        "routing_strategy": "simple-shuffle"
+        "routing_strategy": "round-robin"
     }
 }
 
