@@ -14,6 +14,7 @@ from core import (
     strip_comments,
     verdict_response,
 )
+from typing import Optional
 
 
 def _require_env(name: str) -> str:
@@ -118,7 +119,7 @@ async def healthz():
     return {"ok": True}
 
 
-def _extract_usage(data: dict) -> dict | None:
+def _extract_usage(data: dict) -> Optional[dict]:
     usage = data.get("usage") if isinstance(data, dict) else None
     if not isinstance(usage, dict):
         return None
