@@ -7,10 +7,10 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-MODULE_SOURCE = REPO_ROOT / "Parashell-Modules" / "Source"
-BRIDGE_DIR = MODULE_SOURCE / "Bridge"
-AUTH_DIR = MODULE_SOURCE / "Auth"
-AGENT_DIR = MODULE_SOURCE / "Agent"
+MODULE_SOURCE = REPO_ROOT / "modules" / "src"
+BRIDGE_DIR = MODULE_SOURCE / "bridge"
+AUTH_DIR = MODULE_SOURCE / "auth"
+AGENT_DIR = MODULE_SOURCE / "agent"
 
 
 def load_module_from_path(name: str, path: Path):

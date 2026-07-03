@@ -14,7 +14,7 @@ import pytest
 from parashell_test_support import BRIDGE_DIR, MODULE_SOURCE, load_module_from_path
 
 SOURCE_FILES = sorted(MODULE_SOURCE.rglob("*.py"))
-MODULE_DIRS = {"Agent", "Auth", "Bridge"}
+MODULE_DIRS = {"agent", "auth", "bridge"}
 PNG_1X1 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/"
     "p9sAAAAASUVORK5CYII="
@@ -22,7 +22,7 @@ PNG_1X1 = (
 
 
 def test_all_parashell_source_files_are_discovered() -> None:
-    assert SOURCE_FILES, "Parashell-Modules/Source must contain Python modules"
+    assert SOURCE_FILES, "modules/src must contain Python modules"
     discovered_roots = {
         path.relative_to(MODULE_SOURCE).parts[0] for path in SOURCE_FILES
     }
@@ -103,7 +103,7 @@ def test_bridge_autosave_summary_covers_success_failure_and_empty_states() -> No
 
 def test_auth_core_pkce_state_and_jwt_helpers() -> None:
     auth_core = load_module_from_path(
-        "auth_core_under_test", MODULE_SOURCE / "Auth" / "auth_core.py"
+        "auth_core_under_test", MODULE_SOURCE / "auth" / "auth_core.py"
     )
 
     verifier, challenge = auth_core.generate_pkce()
@@ -125,7 +125,7 @@ def test_auth_core_pkce_state_and_jwt_helpers() -> None:
 
 
 def test_rpc_method_modules_register_at_least_one_rpc_method() -> None:
-    rpc_files = sorted((MODULE_SOURCE / "Bridge" / "rpc_methods").glob("rpc_*.py"))
+    rpc_files = sorted((MODULE_SOURCE / "bridge" / "rpc_methods").glob("rpc_*.py"))
     assert rpc_files, "RPC method modules are required"
     missing_callables: list[str] = []
     for source_file in rpc_files:
@@ -151,10 +151,10 @@ def test_rpc_method_modules_register_at_least_one_rpc_method() -> None:
 def test_every_tool_module_has_matching_rpc_module_or_intentional_calc_namespace() -> (
     None
 ):
-    tool_files = sorted((MODULE_SOURCE / "Bridge" / "tools").glob("*.py"))
+    tool_files = sorted((MODULE_SOURCE / "bridge" / "tools").glob("*.py"))
     rpc_names = {
         path.name.removeprefix("rpc_")
-        for path in (MODULE_SOURCE / "Bridge" / "rpc_methods").glob("rpc_*.py")
+        for path in (MODULE_SOURCE / "bridge" / "rpc_methods").glob("rpc_*.py")
     }
     missing = []
     for tool_file in tool_files:
