@@ -1,0 +1,16 @@
+.git
+.gitignore
+.kiro
+__pycache__
+*.pyc
+*.pyo
+.venv
+venv
+.env
+*.tfstate
+*.tfstate.*
+.terraform
+.terraform.lock.hcl
+terraform/
+tests/
+README.md

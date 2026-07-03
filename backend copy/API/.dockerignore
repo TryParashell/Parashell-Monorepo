@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+.kiro
+test/
+context.txt
+README.md
+*.md
