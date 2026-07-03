@@ -126,7 +126,8 @@ except (KeyError, ValueError, RuntimeError) as exc:
 config = {
     "model_list": model_list,
     "general_settings": {
-        "master_key": "os.environ/LITELLM_MASTER_KEY"
+        "master_key": "os.environ/LITELLM_MASTER_KEY",
+        "custom_auth": "custom_auth.user_api_key_auth"
     },
     "litellm_settings": {
         "request_timeout": 600,

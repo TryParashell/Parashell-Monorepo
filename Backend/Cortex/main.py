@@ -2,6 +2,7 @@ import os
 from contextlib import asynccontextmanager
 
 import httpx
+import jwt
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from langfuse import get_client
@@ -41,6 +42,18 @@ class Settings:
         self.request_timeout_seconds = float(
             os.environ.get("OPENROUTER_TIMEOUT_SECONDS", "60")
         )
+        self.workos_client_id = _require_env("WORKOS_CLIENT_ID")
+        self.workos_jwks_url = (
+            os.environ.get("WORKOS_JWKS_URL", "").strip()
+            or f"https://api.workos.com/sso/jwks/{self.workos_client_id}"
+        )
+        self.workos_issuer = (
+            os.environ.get("WORKOS_JWT_ISSUER", "https://api.workos.com")
+            or "https://api.workos.com"
+        ).strip()
+        self.workos_audience = (
+            os.environ.get("WORKOS_JWT_AUDIENCE", "") or ""
+        ).strip()
 
 
 class ScanRequest(BaseModel):
@@ -103,6 +116,7 @@ async def lifespan(app: FastAPI):
     settings = Settings()
     app.state.settings = settings
     app.state.http_client = httpx.AsyncClient(timeout=settings.request_timeout_seconds)
+    app.state.jwks_client = jwt.PyJWKClient(settings.workos_jwks_url)
     app.state.langfuse = get_client()
     try:
         yield
@@ -119,7 +133,51 @@ async def healthz():
     return {"ok": True}
 
 
-def _extract_usage(data: dict) -> Optional[dict]:
+def _auth_error(detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=401,
+        detail=detail,
+        headers={"WWW-Authenticate": 'Bearer realm="parashell"'},
+    )
+
+
+def _bearer_token(request: Request) -> str:
+    header = request.headers.get("authorization", "")
+    prefix = "Bearer "
+    if not header.startswith(prefix):
+        raise _auth_error("missing bearer token")
+    token = header[len(prefix) :].strip()
+    if not token:
+        raise _auth_error("missing bearer token")
+    return token
+
+
+def _verify_workos_token(request: Request, settings: Settings) -> dict:
+    token = _bearer_token(request)
+    try:
+        signing_key = request.app.state.jwks_client.get_signing_key_from_jwt(token)
+        audience = settings.workos_audience
+        claims = jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=["RS256"],
+            audience=audience or None,
+            issuer=settings.workos_issuer,
+            leeway=10,
+            options={"require": ["exp", "sub"], "verify_aud": bool(audience)},
+        )
+    except (jwt.InvalidTokenError, jwt.PyJWKClientError) as exc:
+        raise _auth_error("invalid bearer token") from exc
+    if claims.get("client_id") != settings.workos_client_id:
+        raise _auth_error("bearer token was issued for a different client")
+
+    sub = claims.get("sub")
+    if not isinstance(sub, str) or not sub:
+        raise _auth_error("bearer token is missing a subject")
+    return claims
+
+
+def _extract_usage(data: dict) -> dict | None:
     usage = data.get("usage") if isinstance(data, dict) else None
     if not isinstance(usage, dict):
         return None
@@ -134,6 +192,9 @@ def _extract_usage(data: dict) -> Optional[dict]:
 async def scan(payload: ScanRequest, request: Request):
     settings: Settings = request.app.state.settings
     langfuse = request.app.state.langfuse
+    claims = _verify_workos_token(request, settings)
+    user_id = claims["sub"]
+
     try:
         code = strip_comments(decode_code(payload.c))
     except CodePayloadError as exc:
@@ -143,7 +204,8 @@ async def scan(payload: ScanRequest, request: Request):
     with langfuse.start_as_current_span(name="cortex-scan") as span:
         span.update_trace(
             input={"agent_token": agent_token, "code": code},
-            metadata={"agent_token": agent_token},
+            user_id=user_id,
+            metadata={"agent_token": agent_token, "workos_user_id": user_id},
             tags=["cortex"],
         )
         prompt, messages = await run_in_threadpool(

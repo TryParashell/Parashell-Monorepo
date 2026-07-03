@@ -72,15 +72,6 @@ export async function GET(req: Request) {
     return auth.response;
   }
 
-  const apiKey = process.env.OPENAI_API_KEY;
-
-  if (!apiKey) {
-    return Response.json(
-      { error: "OPENAI_API_KEY is not set." },
-      { status: 500 },
-    );
-  }
-
   let baseURL: string;
   try {
     baseURL = await resolveOpenAiBaseUrl();
@@ -103,7 +94,7 @@ export async function GET(req: Request) {
   try {
     modelsUpstream = await fetch(modelsEndpoint, {
       headers: {
-        authorization: `Bearer ${apiKey}`,
+        authorization: `Bearer ${auth.token}`,
         "content-type": "application/json",
       },
       cache: "no-store",
@@ -135,7 +126,7 @@ export async function GET(req: Request) {
   try {
     const infoUpstream = await fetch(modelInfoEndpoint, {
       headers: {
-        authorization: `Bearer ${apiKey}`,
+        authorization: `Bearer ${auth.token}`,
         "content-type": "application/json",
       },
       cache: "no-store",

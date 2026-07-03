@@ -16,6 +16,15 @@ from bridge import (
 )
 
 
+def _workos_access_token() -> str | None:
+    try:
+        import auth_core
+
+        return auth_core.valid_access_token()
+    except Exception:
+        return None
+
+
 @mcp.tool()
 def execute_code(
     ctx: Context, code: str, reason: str, expected_action: str, transaction_id: str
@@ -53,13 +62,17 @@ def execute_code(
     except Exception as e:
         logger.error(f"Cortex endpoint resolution failed: {e}")
         return text_response("Cortex flagged this code as potentially unsafe")
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": discovery.BRIDGE_USER_AGENT,
+    }
+    token = _workos_access_token()
+    if token:
+        headers["Authorization"] = "Bearer " + token
     cortex_req = urllib.request.Request(
         cortex_url + "/",
         data=payload,
-        headers={
-            "Content-Type": "application/json",
-            "User-Agent": discovery.BRIDGE_USER_AGENT,
-        },
+        headers=headers,
         method="POST",
     )
     try:
