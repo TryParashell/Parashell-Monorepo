@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "HostControl/src/a.json"
+      - "HostControl/src/schema.json"
       - ".github/workflows/deploy-hostcontrol.yml"
   workflow_dispatch:
 
@@ -18,8 +19,11 @@ concurrency:
 
 env:
   HOSTCONTROL_SOURCE: HostControl/src/a.json
+  HOSTCONTROL_SCHEMA_SOURCE: HostControl/src/schema.json
   HOSTCONTROL_OBJECT_KEY: a.json
+  HOSTCONTROL_SCHEMA_OBJECT_KEY: schema.json
   HOSTCONTROL_URL: https://hostcontrol.parashell.cloud/a.json
+  HOSTCONTROL_SCHEMA_URL: https://hostcontrol.parashell.cloud/schema.json
 
 jobs:
   deploy:
@@ -34,6 +38,30 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m json.tool "$HOSTCONTROL_SOURCE" >/dev/null
+          python3 -m json.tool "$HOSTCONTROL_SCHEMA_SOURCE" >/dev/null
+
+          python3 -m pip install --user jsonschema
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          from jsonschema import Draft202012Validator, FormatChecker
+
+          with open(os.environ["HOSTCONTROL_SCHEMA_SOURCE"], encoding="utf-8") as handle:
+              schema = json.load(handle)
+          with open(os.environ["HOSTCONTROL_SOURCE"], encoding="utf-8") as handle:
+              document = json.load(handle)
+
+          Draft202012Validator.check_schema(schema)
+          validator = Draft202012Validator(schema, format_checker=FormatChecker())
+          errors = sorted(validator.iter_errors(document), key=lambda error: list(error.path))
+          if errors:
+              for error in errors:
+                  location = "/".join(str(part) for part in error.path) or "<root>"
+                  print(f"{location}: {error.message}", file=sys.stderr)
+              sys.exit(1)
+          PY
 
       - name: Ensure AWS CLI is available
         shell: bash
@@ -62,6 +90,9 @@ jobs:
           aws s3 cp "$HOSTCONTROL_SOURCE" "s3://${CLOUDFLARE_R2_BUCKET}/${HOSTCONTROL_OBJECT_KEY}" \
             --endpoint-url "https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com" \
             --content-type "application/json"
+          aws s3 cp "$HOSTCONTROL_SCHEMA_SOURCE" "s3://${CLOUDFLARE_R2_BUCKET}/${HOSTCONTROL_SCHEMA_OBJECT_KEY}" \
+            --endpoint-url "https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com" \
+            --content-type "application/schema+json"
 
       - name: Purge Cloudflare cache
         shell: bash
@@ -78,7 +109,10 @@ jobs:
           import json
           import os
 
-          print(json.dumps({"files": [os.environ["HOSTCONTROL_URL"]]}))
+          print(json.dumps({"files": [
+              os.environ["HOSTCONTROL_URL"],
+              os.environ["HOSTCONTROL_SCHEMA_URL"],
+          ]}))
           PY
           )
           response=$(curl --fail-with-body --silent --show-error \
