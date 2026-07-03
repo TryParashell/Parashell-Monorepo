@@ -9,6 +9,21 @@ https://hostcontrol.parashell.cloud/a.json
 ```
 This URL does NOT change, ever.
 
+Other variations, for specialised purposes may include:
+```bash
+https://hostcontrol.parashell.cloud/a.json
+https://hostcontrol.parashell.cloud/b.json
+Through to z...
+https://hostcontrol.parashell.cloud/aa.json
+https://hostcontrol.parashell.cloud/ab.json
+Through to zz...
+https://hostcontrol.parashell.cloud/aaa.json
+https://hostcontrol.parashell.cloud/aab.json
+Through to zzz...
+
+And so on...
+```
+
 ## Schema validation
 
 `src/a.json` declares `"$schema": "./schema.json"` so JSON Schema-aware editors and CI validators can enforce the HostControl contract.
