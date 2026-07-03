@@ -65,7 +65,10 @@ class Settings:
             os.environ.get("WORKOS_JWKS_URL", "").strip()
             or f"https://api.workos.com/sso/jwks/{self.workos_client_id}"
         )
-        self.workos_issuer = (os.environ.get("WORKOS_JWT_ISSUER", "") or "").strip()
+        self.workos_issuer = (
+            os.environ.get("WORKOS_JWT_ISSUER", "https://api.workos.com")
+            or "https://api.workos.com"
+        ).strip()
         self.workos_audience = (os.environ.get("WORKOS_JWT_AUDIENCE", "") or "").strip()
 
         self.allowed_users = _split_csv(os.environ.get("EPHEMERAL_ALLOWED_USERS"))
@@ -126,12 +129,15 @@ class Authenticator:
                 signing_key.key,
                 algorithms=["RS256"],
                 audience=self._settings.workos_audience or None,
-                issuer=self._settings.workos_issuer or None,
+                issuer=self._settings.workos_issuer,
                 leeway=_CLOCK_LEEWAY_SECONDS,
                 options={"require": ["exp", "sub"], "verify_aud": verify_audience},
             )
         except jwt.InvalidTokenError as exc:
             raise AuthError(401, "invalid user token") from exc
+
+        if claims.get("client_id") != self._settings.workos_client_id:
+            raise AuthError(401, "user token was issued for a different client")
 
         sub = claims.get("sub")
         if not isinstance(sub, str) or not sub:

@@ -45,16 +45,6 @@ function composeSystem(system?: string): string {
 }
 
 export async function POST(req: Request) {
-  if (!process.env.OPENAI_API_KEY) {
-    return new Response(
-      JSON.stringify({
-        error:
-          "OPENAI_API_KEY is not set. Add it to your environment to enable chat responses.",
-      }),
-      { status: 500, headers: { "content-type": "application/json" } },
-    );
-  }
-
   const auth = await authenticateRequest(req);
   if (!auth.ok) {
     return auth.response;
@@ -100,9 +90,12 @@ export async function POST(req: Request) {
   }
 
   const openai = createOpenAI({
-    apiKey: process.env.OPENAI_API_KEY,
+    apiKey: auth.token,
     baseURL: openAiBaseUrl,
-    headers: { "X-Parashell-User-Id": userId },
+    headers: {
+      "X-Parashell-User-Id": userId,
+      "X-Parashell-Auth-Provider": "workos",
+    },
     fetch: createReasoningFetch(reasoningEnabled, effort),
   });
 
@@ -130,6 +123,11 @@ export async function POST(req: Request) {
     model: languageModel,
     system: composeSystem(system),
     messages: modelMessages,
+    providerOptions: {
+      openai: {
+        user: userId,
+      },
+    },
     tools: {
       ...frontendTools(tools ?? {}),
     },
