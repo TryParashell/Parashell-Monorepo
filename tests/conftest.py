@@ -1,5 +1,3 @@
-"""Shared pytest fixtures for Parashell module tests."""
-
 from __future__ import annotations
 
 import sys
@@ -55,7 +53,6 @@ class _DummyContext:
 
 @pytest.fixture(autouse=True)
 def parashell_test_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Install lightweight stand-ins for FreeCAD/Qt/MCP-only runtime modules."""
     for path in (str(BRIDGE_DIR), str(AUTH_DIR), str(AGENT_DIR)):
         if path not in sys.path:
             sys.path.insert(0, path)
