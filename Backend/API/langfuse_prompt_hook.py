@@ -74,7 +74,7 @@ class LangfusePromptHook(CustomLogger):
 
         except Exception as e:
             from litellm._logging import verbose_logger
-            verbose_logger.error(f"LangfusePromptHook: failed to fetch prompt '{prompt_id}': {e}")
+            verbose_logger.error(f"LFPH: failed to fetch prompt '{prompt_id}'")
 
         return data
 
