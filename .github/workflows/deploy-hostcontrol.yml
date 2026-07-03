@@ -1,0 +1,99 @@
+name: Deploy HostControl JSON
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "HostControl/src/a.json"
+      - ".github/workflows/deploy-hostcontrol.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-hostcontrol-json
+  cancel-in-progress: false
+
+env:
+  HOSTCONTROL_SOURCE: HostControl/src/a.json
+  HOSTCONTROL_OBJECT_KEY: a.json
+  HOSTCONTROL_URL: https://hostcontrol.parashell.cloud/a.json
+
+jobs:
+  deploy:
+    name: Deploy HostControl JSON
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate HostControl JSON
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m json.tool "$HOSTCONTROL_SOURCE" >/dev/null
+
+      - name: Ensure AWS CLI is available
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v aws >/dev/null 2>&1; then
+            python3 -m pip install --user awscli
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Upload to Cloudflare R2
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.HOSTCONTROL_CD_CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.HOSTCONTROL_CD_CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.HOSTCONTROL_CD_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_R2_BUCKET: ${{ secrets.HOSTCONTROL_CD_CLOUDFLARE_R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          : "${AWS_ACCESS_KEY_ID:?Missing HOSTCONTROL_CD_CLOUDFLARE_R2_ACCESS_KEY_ID secret}"
+          : "${AWS_SECRET_ACCESS_KEY:?Missing HOSTCONTROL_CD_CLOUDFLARE_R2_SECRET_ACCESS_KEY secret}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing HOSTCONTROL_CD_CLOUDFLARE_ACCOUNT_ID secret}"
+          : "${CLOUDFLARE_R2_BUCKET:?Missing HOSTCONTROL_CD_CLOUDFLARE_R2_BUCKET secret}"
+
+          aws s3 cp "$HOSTCONTROL_SOURCE" "s3://${CLOUDFLARE_R2_BUCKET}/${HOSTCONTROL_OBJECT_KEY}" \
+            --endpoint-url "https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com" \
+            --content-type "application/json"
+
+      - name: Purge Cloudflare cache
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.HOSTCONTROL_CD_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.HOSTCONTROL_CD_CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?Missing HOSTCONTROL_CD_CLOUDFLARE_API_TOKEN secret}"
+          : "${CLOUDFLARE_ZONE_ID:?Missing HOSTCONTROL_CD_CLOUDFLARE_ZONE_ID secret}"
+
+          payload=$(
+            python3 - <<'PY'
+          import json
+          import os
+
+          print(json.dumps({"files": [os.environ["HOSTCONTROL_URL"]]}))
+          PY
+          )
+          response=$(curl --fail-with-body --silent --show-error \
+            --request POST "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/purge_cache" \
+            --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data "$payload")
+
+          RESPONSE="$response" python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          payload = json.loads(os.environ["RESPONSE"])
+          if payload.get("success") is not True:
+              print(json.dumps(payload, indent=2), file=sys.stderr)
+              sys.exit(1)
+          PY
