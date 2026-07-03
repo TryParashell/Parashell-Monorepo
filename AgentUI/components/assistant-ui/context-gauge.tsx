@@ -11,7 +11,7 @@ import {
 import { useModelStore } from "@/lib/model-store";
 import { cn } from "@/lib/utils";
 
-const SIZE = 18;
+const SIZE = 16;
 const STROKE = 2.5;
 const RADIUS = (SIZE - STROKE) / 2;
 const CENTER = SIZE / 2;
