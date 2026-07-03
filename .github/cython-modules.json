@@ -1,11 +1,11 @@
 {
-  "Bridge": {
+  "bridge": {
     "skip_compile": ["acs.py"]
   },
-  "Agent": {
+  "agent": {
     "skip_compile": ["ags.py"]
   },
-  "Auth": {
+  "auth": {
     "skip_compile": ["aqs.py"]
   }
 }

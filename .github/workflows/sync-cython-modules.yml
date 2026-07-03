@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SOURCE_DIR: Parashell-Modules/Cython
+  SOURCE_DIR: modules/cyt
   TARGET_REPO: TryParashell/Parashell
   TARGET_PATH: src/Mod
 
@@ -52,7 +52,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          source_root="source/${SOURCE_DIR}"
+          source_root="src${SOURCE_DIR}"
           target_root="target/${TARGET_PATH}"
           if [ ! -d "$source_root" ]; then
             echo "Source directory '$source_root' not found" >&2

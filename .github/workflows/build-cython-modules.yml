@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths:
-      - "Parashell-Modules/Source/**"
+      - "modules/src/**"
       - ".github/workflows/build-cython-modules.yml"
       - ".github/scripts/cython_compile.py"
       - ".github/scripts/cython_assemble.py"
@@ -80,15 +80,15 @@ jobs:
         run: |
           python .github/scripts/cython_compile.py \
             --module "$MODULE" \
-            --source-dir "Parashell-Modules/Source/$MODULE" \
-            --output-dir "build/cython/$MODULE/$OS_NAME" \
+            --source-dir "modules/src/$MODULE" \
+            --output-dir "build/cyt/$MODULE/$OS_NAME" \
             --skip-compile-json "$SKIP_COMPILE_JSON"
 
       - name: Upload compiled artifact
         uses: actions/upload-artifact@v4
         with:
           name: cython-${{ matrix.module }}-${{ matrix.os }}
-          path: build/cython/${{ matrix.module }}/${{ matrix.os }}
+          path: build/cyt/${{ matrix.module }}/${{ matrix.os }}
           if-no-files-found: error
           retention-days: 7
 
@@ -119,8 +119,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -d Parashell-Modules/Cython ]; then
-            find Parashell-Modules/Cython -mindepth 1 -delete
+          if [ -d modules/cyt ]; then
+            find modules/cyt -mindepth 1 -delete
           fi
 
       - name: Assemble FreeCAD-compatible addon folders
@@ -136,19 +136,19 @@ jobs:
             skip_json=$(jq -c --arg m "$module" '.[$m].skip_compile // []' .github/cython-modules.json)
             python .github/scripts/cython_assemble.py \
               --module "$module" \
-              --source-dir "Parashell-Modules/Source/${module}" \
+              --source-dir "modules/src/${module}" \
               --binaries-dirs "${bin_dirs[@]}" \
-              --output-dir "Parashell-Modules/Cython/${module}" \
+              --output-dir "modules/cyt/${module}" \
               --skip-compile-json "$skip_json"
           done
 
       - name: Strip debug symbols from compiled binaries
         shell: bash
         run: |
-          find Parashell-Modules/Cython -name '*.so' | while read -r f; do
+          find modules/cyt -name '*.so' | while read -r f; do
             strip --strip-all "$f" 2>/dev/null || true
           done
-          find Parashell-Modules/Cython -name '*.pyd' | while read -r f; do
+          find modules/cyt -name '*.pyd' | while read -r f; do
             strip "$f" 2>/dev/null || true
           done
 
@@ -158,7 +158,7 @@ jobs:
           set -euo pipefail
           modules=$(jq -r 'keys[]' .github/cython-modules.json)
           for module in $modules; do
-            module_dir="Parashell-Modules/Cython/${module}"
+            module_dir="modules/cyt/${module}"
             if [ ! -d "$module_dir" ]; then
               continue
             fi
@@ -182,7 +182,7 @@ jobs:
               echo "No disallowed files found in ${module}."
             fi
           done
-          find Parashell-Modules/Cython -mindepth 2 -type d -empty -delete
+          find modules/cyt -mindepth 2 -type d -empty -delete
 
       - name: Commit and push compiled output
         shell: bash
@@ -191,7 +191,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add --force Parashell-Modules/Cython
+          git add --force modules/cyt
           if git diff --staged --quiet; then
             echo "No changes to commit."
             exit 0

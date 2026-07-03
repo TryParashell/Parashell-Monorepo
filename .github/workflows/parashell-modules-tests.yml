@@ -5,16 +5,16 @@ on:
     branches:
       - main
     paths:
-      - "Parashell-Modules/Source/**"
+      - "modules/src**"
       - "tests/**"
-      - ".github/workflows/parashell-modules-tests.yml"
+      - ".github/workflows/modules-tests.yml"
   push:
     branches:
       - main
     paths:
-      - "Parashell-Modules/Source/**"
+      - "modules/src**"
       - "tests/**"
-      - ".github/workflows/parashell-modules-tests.yml"
+      - ".github/workflows/modules-tests.yml"
 
 permissions:
   contents: read
@@ -43,13 +43,13 @@ jobs:
           python -m pip install pytest ruff bandit
 
       - name: Compile every Parashell source module
-        run: python -m compileall -q Parashell-Modules/Source tests
+        run: python -m compileall -q modules/Source tests
 
       - name: Run pytest
         run: python -m pytest tests -q --strict-markers --strict-config
 
       - name: Run Ruff syntax checks
-        run: ruff check --select E9,F63,F7 Parashell-Modules/Source tests
+        run: ruff check --select E9,F63,F7 modules/Source tests
 
       - name: Run Bandit high-confidence security scan
-        run: bandit -q -r Parashell-Modules/Source -lll -iii -x '*/node_modules/*'
+        run: bandit -q -r modules/Source -lll -iii -x '*/node_modules/*'

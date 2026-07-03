@@ -220,7 +220,7 @@ def main() -> None:
     parser.add_argument(
         "--module",
         required=True,
-        help="Module folder name under Parashell-Modules/Source/",
+        help="Module folder name under modules/src",
     )
     parser.add_argument(
         "--source-dir", required=True, help="Path to the module source directory"

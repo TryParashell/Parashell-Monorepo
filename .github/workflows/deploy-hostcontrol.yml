@@ -1,39 +1,39 @@
-name: Deploy HostControl JSON
+name: Deploy hostControl JSON
 
 on:
   push:
     branches:
       - main
     paths:
-      - "HostControl/src/a.json"
-      - "HostControl/src/schema.json"
-      - ".github/workflows/deploy-hostcontrol.yml"
+      - "hostControl/src/a.json"
+      - "hostControl/src/schema.json"
+      - ".github/workflows/deploy-hostControl.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-hostcontrol-json
+  group: deploy-hostControl-json
   cancel-in-progress: false
 
 env:
-  HOSTCONTROL_SOURCE: HostControl/src/a.json
-  HOSTCONTROL_SCHEMA_SOURCE: HostControl/src/schema.json
+  HOSTCONTROL_SOURCE: hostControl/src/a.json
+  HOSTCONTROL_SCHEMA_SOURCE: hostControl/src/schema.json
   HOSTCONTROL_OBJECT_KEY: a.json
   HOSTCONTROL_SCHEMA_OBJECT_KEY: schema.json
-  HOSTCONTROL_URL: https://hostcontrol.parashell.cloud/a.json
-  HOSTCONTROL_SCHEMA_URL: https://hostcontrol.parashell.cloud/schema.json
+  HOSTCONTROL_URL: https://hostControl.parashell.cloud/a.json
+  HOSTCONTROL_SCHEMA_URL: https://hostControl.parashell.cloud/schema.json
 
 jobs:
   deploy:
-    name: Deploy HostControl JSON
+    name: Deploy hostControl JSON
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Validate HostControl JSON
+      - name: Validate hostControl JSON
         shell: bash
         run: |
           set -euo pipefail
