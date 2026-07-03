@@ -1,7 +1,3 @@
----
-inclusion: always
----
-
 # ABSOLUTE ZERO TOLERANCE: NO STUBS, NO PLACEHOLDERS, NO INCOMPLETE CODE
 
 This is the single most important rule in this workspace. Every other instruction is secondary to this one.

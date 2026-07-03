@@ -1,7 +1,3 @@
----
-inclusion: always
----
-
 # Chat Policy
 
 Keep all chat responses highly concise.
