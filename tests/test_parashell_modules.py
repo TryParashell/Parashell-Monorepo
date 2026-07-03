@@ -1,5 +1,3 @@
-"""Strict regression tests for all custom Parashell module source files."""
-
 from __future__ import annotations
 
 import ast
