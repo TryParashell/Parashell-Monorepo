@@ -7,7 +7,7 @@ The **EXACT** URL is as follows:
 ```bash
 https://hostcontrol.parashell.cloud/a.json
 ```
-This URL does NOT change, ever.s
+This URL does NOT change, ever.
 
 ## Schema validation
 
