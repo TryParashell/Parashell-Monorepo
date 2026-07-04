@@ -2,7 +2,7 @@ FROM ghcr.io/astral-sh/uv:0.11.7 AS uvbin
 FROM litellm/litellm:main-latest
 
 ENV USE_AIOHTTP_TRANSPORT="True" \
-    PORT=8080
+    PORT=80
 
 COPY requirements.txt /app/requirements.txt
 COPY --from=uvbin /uv /usr/local/bin/uv
@@ -15,7 +15,7 @@ COPY custom_auth.py /app/custom_auth.py
 COPY favicon_routes.py /app/favicon_routes.py
 COPY favicon.ico favicon.png favicon.svg /app/
 
-EXPOSE 8080
+EXPOSE 80
 
 ENTRYPOINT ["sh", "-c"]
-CMD ["/app/.venv/bin/python /app/startup.py && /app/.venv/bin/litellm --config /app/generated_config.yaml --port ${PORT:-8080} --num_workers 4 --run_gunicorn --max_requests_before_restart 2000000"]
+CMD ["/app/.venv/bin/python /app/startup.py && exec /app/.venv/bin/litellm --config /app/generated_config.yaml --host 0.0.0.0 --port ${PORT:-80}"]

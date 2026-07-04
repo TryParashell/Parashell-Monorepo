@@ -4,9 +4,10 @@ Each backend service is configured for Vercel Function Container Images with a
 `Dockerfile.vercel` at the service root. Keep the existing `Dockerfile` files for
 local Docker runs; Vercel uses `Dockerfile.vercel` during CD.
 
-The Vercel container projects must set `PORT=8080` in their Production
-environment variables. This keeps the containers listening on an unprivileged
-port while still letting Vercel route traffic to them. Each service also has a
+Vercel container images listen on `PORT=80` by default unless the project
+overrides `PORT` in its environment variables. `backend/API` uses the default
+port. `backend/Cortex` and `backend/Ephemeral` run as non-root users, so their
+Vercel projects must set `PORT=8080` in Production. Each service also has a
 `.vercelignore` to keep local Vercel metadata and env files out of source
 uploads.
 
@@ -37,10 +38,6 @@ for all three services if they live under the same Vercel team.
 These are application runtime variables and should be configured on the matching
 Vercel project, not as GitHub Actions CD secrets.
 
-All services:
-
-- `PORT=8080`
-
 `backend/API`:
 
 - `OPENROUTER_API_KEY`
@@ -53,6 +50,7 @@ All services:
 
 `backend/Cortex`:
 
+- `PORT=8080`
 - `OPENROUTER_API_KEY`
 - `CORTEX_PRESET`
 - `LANGFUSE_PUBLIC_KEY`
@@ -65,6 +63,7 @@ All services:
 
 `backend/Ephemeral`:
 
+- `PORT=8080`
 - `EPHEMERAL_BUCKET`
 - `R2_ACCOUNT_ID`
 - `R2_ACCESS_KEY_ID`
