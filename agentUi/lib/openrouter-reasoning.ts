@@ -4,6 +4,7 @@ export type ReasoningEffort =
   | "medium"
   | "high"
   | "xhigh"
+  | "max"
 
 type StreamChoiceDelta = {
   content?: string | null
