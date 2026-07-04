@@ -38,6 +38,8 @@ import ags
 import hostcontrol
 
 _singleton = None
+_auth_core_cache = None
+_auth_warning_printed = False
 
 
 def _module_dir():
@@ -99,37 +101,36 @@ def _resolve_bridge_dir():
 
 
 def _resolve_auth_core():
+    global _auth_core_cache
+    if _auth_core_cache is not None:
+        return _auth_core_cache
+
+    sibling = _sibling_dir("Auth", "auth")
+    if sibling and os.path.isdir(sibling) and sibling not in sys.path:
+        sys.path.insert(0, sibling)
+
     try:
         import auth_core
 
+        _auth_core_cache = auth_core
         return auth_core
     except Exception:
-        pass
-
-    sibling = _sibling_dir("Auth", "auth")
-    if os.path.isdir(sibling):
-        if sibling not in sys.path:
-            sys.path.insert(0, sibling)
-        try:
-            import auth_core
-
-            return auth_core
-        except Exception:
-            return None
-    return None
+        return None
 
 
 def _build_auth_provider():
-    auth_core = _resolve_auth_core()
-    if auth_core is None:
-        FreeCAD.Console.PrintWarning(
-            "Parashell Agent: Auth module not found; the Agent will load without "
-            "a signed-in session.\n"
-        )
-        return None
-
     def provider():
+        global _auth_warning_printed
         try:
+            auth_core = _resolve_auth_core()
+            if auth_core is None:
+                if not _auth_warning_printed:
+                    FreeCAD.Console.PrintWarning(
+                        "Parashell Agent: Auth module not found yet; waiting "
+                        "for a signed-in session.\n"
+                    )
+                    _auth_warning_printed = True
+                return None
             if not auth_core.is_signed_in():
                 return None
             token = auth_core.valid_access_token()

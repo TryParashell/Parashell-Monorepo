@@ -1,33 +1,74 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 
+import { resolveService, WOS_SERVICE_ID } from "@/lib/hostcontrol";
+
 type JwkSet = ReturnType<typeof createRemoteJWKSet>;
 
-let cachedJwks: JwkSet | null = null;
+type WorkosAuthConfig = {
+  clientId: string;
+  jwksUrl: string;
+  issuer?: string;
+  audience?: string;
+};
 
-function getJwks(): JwkSet {
-  if (cachedJwks) {
-    return cachedJwks;
+let cachedConfig: Promise<WorkosAuthConfig> | null = null;
+let cachedJwks: { url: string; jwks: JwkSet } | null = null;
+
+function asString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function envValue(name: string): string {
+  return process.env[name]?.trim() ?? "";
+}
+
+function jwksUrlForClient(clientId: string): string {
+  return `https://api.workos.com/sso/jwks/${clientId}`;
+}
+
+function getJwks(jwksUrl: string): JwkSet {
+  if (cachedJwks?.url === jwksUrl) {
+    return cachedJwks.jwks;
   }
 
-  const clientId = process.env.WORKOS_CLIENT_ID;
+  const jwks = createRemoteJWKSet(new URL(jwksUrl));
+  cachedJwks = { url: jwksUrl, jwks };
+  return jwks;
+}
+
+async function resolveWorkosAuthConfig(): Promise<WorkosAuthConfig> {
+  const envClientId = envValue("WORKOS_CLIENT_ID");
+  if (envClientId) {
+    return {
+      clientId: envClientId,
+      jwksUrl: envValue("WORKOS_JWKS_URL") || jwksUrlForClient(envClientId),
+      issuer: envValue("WORKOS_JWT_ISSUER") || undefined,
+      audience: envValue("WORKOS_JWT_AUDIENCE") || undefined,
+    };
+  }
+
+  const service = await resolveService(WOS_SERVICE_ID);
+  const clientId = asString(service.extra.client_id);
   if (!clientId) {
-    throw new Error("WORKOS_CLIENT_ID is not set in the environment");
+    throw new Error("HostControl WOS service is missing client_id");
   }
 
-  cachedJwks = createRemoteJWKSet(
-    new URL(`https://api.workos.com/sso/jwks/${clientId}`),
-  );
-  return cachedJwks;
+  return {
+    clientId,
+    jwksUrl: envValue("WORKOS_JWKS_URL") || jwksUrlForClient(clientId),
+    issuer: envValue("WORKOS_JWT_ISSUER") || undefined,
+    audience: envValue("WORKOS_JWT_AUDIENCE") || undefined,
+  };
 }
 
-function expectedIssuer(): string | undefined {
-  const explicit = process.env.WORKOS_JWT_ISSUER?.trim();
-  return explicit && explicit.length > 0 ? explicit : undefined;
-}
-
-function expectedAudience(): string | undefined {
-  const audience = process.env.WORKOS_JWT_AUDIENCE?.trim();
-  return audience && audience.length > 0 ? audience : undefined;
+function getWorkosAuthConfig(): Promise<WorkosAuthConfig> {
+  if (!cachedConfig) {
+    cachedConfig = resolveWorkosAuthConfig().catch((err) => {
+      cachedConfig = null;
+      throw err;
+    });
+  }
+  return cachedConfig;
 }
 
 export function extractBearerToken(header: string | null): string | null {
@@ -42,12 +83,14 @@ export async function verifyWorkosAccessToken(
   token: string,
 ): Promise<JWTPayload | null> {
   try {
-    const issuer = expectedIssuer();
-    const audience = expectedAudience();
-    const { payload } = await jwtVerify(token, getJwks(), {
-      ...(issuer ? { issuer } : {}),
-      ...(audience ? { audience } : {}),
+    const config = await getWorkosAuthConfig();
+    const { payload } = await jwtVerify(token, getJwks(config.jwksUrl), {
+      ...(config.issuer ? { issuer: config.issuer } : {}),
+      ...(config.audience ? { audience: config.audience } : {}),
     });
+    if (payload.client_id !== config.clientId) {
+      return null;
+    }
     return payload;
   } catch {
     return null;

@@ -7,6 +7,7 @@ const DEVICE_ID_HEADER = "X-Parashell-D-ID";
 
 export const EPHEMERAL_SERVICE_ID = "eph";
 export const API_SERVICE_ID = "api";
+export const WOS_SERVICE_ID = "wos";
 
 const LOOPBACK_HOSTNAMES = new Set(["localhost"]);
 
