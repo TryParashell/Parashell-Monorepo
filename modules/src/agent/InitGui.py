@@ -50,21 +50,21 @@ def _module_root():
     return os.path.dirname(_module_dir())
 
 
-def _sibling_dir(*names, path_module=os.path, listdir=os.listdir, file_path=__file__):
-    root = path_module.dirname(path_module.dirname(path_module.abspath(file_path)))
+def _sibling_dir(*names):
+    root = _module_root()
     for name in names:
-        path = path_module.join(root, name)
-        if path_module.isdir(path):
+        path = os.path.join(root, name)
+        if os.path.isdir(path):
             return path
     try:
-        entries = listdir(root)
+        entries = os.listdir(root)
     except OSError:
         return None
     wanted = {name.lower() for name in names}
     for entry in entries:
         if entry.lower() in wanted:
-            path = path_module.join(root, entry)
-            if path_module.isdir(path):
+            path = os.path.join(root, entry)
+            if os.path.isdir(path):
                 return path
     return None
 
@@ -83,13 +83,9 @@ def _has_module(directory, module_name):
     return False
 
 
-def _resolve_bridge_dir(
-    sibling_dir=_sibling_dir,
-    has_module=_has_module,
-    join=os.path.join,
-):
-    sibling = sibling_dir("Bridge", "bridge")
-    if has_module(sibling, "bridge"):
+def _resolve_bridge_dir():
+    sibling = _sibling_dir("Bridge", "bridge")
+    if _has_module(sibling, "bridge"):
         return sibling
 
     for getter in ("getUserAppDataDir", "getResourceDir", "getHomePath"):
@@ -98,24 +94,20 @@ def _resolve_bridge_dir(
         except Exception:
             continue
         for name in ("Bridge", "bridge"):
-            candidate = join(base, "Mod", name)
-            if has_module(candidate, "bridge"):
+            candidate = os.path.join(base, "Mod", name)
+            if _has_module(candidate, "bridge"):
                 return candidate
     return None
 
 
-def _resolve_auth_core(
-    sibling_dir=_sibling_dir,
-    isdir=os.path.isdir,
-    import_paths=sys.path,
-):
+def _resolve_auth_core():
     global _auth_core_cache
     if _auth_core_cache is not None:
         return _auth_core_cache
 
-    sibling = sibling_dir("Auth", "auth")
-    if sibling and isdir(sibling) and sibling not in import_paths:
-        import_paths.insert(0, sibling)
+    sibling = _sibling_dir("Auth", "auth")
+    if sibling and os.path.isdir(sibling) and sibling not in sys.path:
+        sys.path.insert(0, sibling)
 
     try:
         import auth_core
@@ -126,11 +118,11 @@ def _resolve_auth_core(
         return None
 
 
-def _build_auth_provider(resolve_auth_core=_resolve_auth_core):
+def _build_auth_provider():
     def provider():
         global _auth_warning_printed
         try:
-            auth_core = resolve_auth_core()
+            auth_core = _resolve_auth_core()
             if auth_core is None:
                 if not _auth_warning_printed:
                     FreeCAD.Console.PrintWarning(
@@ -178,11 +170,11 @@ class AgentSidebar:
         self._retry_forwarder = None
         self._quit_forwarder = None
 
-    def start(self, build_auth_provider=_build_auth_provider):
+    def start(self):
         if hostcontrol.is_killed():
             return
         hostcontrol.register_kill(self._kill)
-        self._auth_provider = build_auth_provider()
+        self._auth_provider = _build_auth_provider()
         self._build_ui()
         self._launch()
         self._register_shutdown_hooks()
@@ -284,7 +276,7 @@ class AgentSidebar:
         if self._stack is not None and self._status_label is not None:
             self._stack.setCurrentWidget(self._status_label)
 
-    def _launch(self, resolve_bridge_dir=_resolve_bridge_dir):
+    def _launch(self):
         if self._shutting_down or self._host_widget is None:
             return
 
@@ -304,7 +296,7 @@ class AgentSidebar:
 
         local = agent_config.is_loopback_url(url)
 
-        bridge_dir = resolve_bridge_dir()
+        bridge_dir = _resolve_bridge_dir()
         if bridge_dir is None and not local:
             self._set_status(
                 "The Parashell Agent could not locate the Bridge module. "
