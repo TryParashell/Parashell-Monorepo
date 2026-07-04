@@ -29,7 +29,6 @@ Configure these on the AgentUI Vercel project Production environment:
 Optional:
 
 - `HOSTCONTROL_URL`
-- `OPENAI_CHAT_MODEL`
 - `WORKOS_JWT_ISSUER`
 - `WORKOS_JWT_AUDIENCE`
 - `EPHEMERAL_JWT_ISSUER`
