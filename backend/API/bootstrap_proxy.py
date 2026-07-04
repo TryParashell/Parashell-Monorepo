@@ -1,5 +1,7 @@
 import os
 import subprocess
+import asyncio
+import time
 from typing import Iterable
 
 import httpx
@@ -11,6 +13,7 @@ from starlette.background import BackgroundTask
 
 INTERNAL_PORT = int(os.environ.get("LITELLM_INTERNAL_PORT", "4000"))
 UPSTREAM_BASE = f"http://127.0.0.1:{INTERNAL_PORT}"
+UPSTREAM_START_TIMEOUT = float(os.environ.get("LITELLM_START_TIMEOUT", "120"))
 HOP_BY_HOP_HEADERS = {
     "connection",
     "keep-alive",
@@ -24,6 +27,7 @@ HOP_BY_HOP_HEADERS = {
 
 app = FastAPI()
 _litellm_process: subprocess.Popen | None = None
+_litellm_start_error: str | None = None
 
 
 def _filtered_headers(items: Iterable[tuple[str, str]]) -> dict[str, str]:
@@ -35,26 +39,38 @@ def _filtered_headers(items: Iterable[tuple[str, str]]) -> dict[str, str]:
 
 
 def _start_litellm() -> None:
-    global _litellm_process
+    global _litellm_process, _litellm_start_error
     if _litellm_process and _litellm_process.poll() is None:
         return
 
-    _litellm_process = subprocess.Popen(
-        [
-            "/app/.venv/bin/litellm",
-            "--config",
-            "/app/generated_config.yaml",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(INTERNAL_PORT),
-            "--num_workers",
-            "1",
-            "--run_gunicorn",
-            "--max_requests_before_restart",
-            "2000000",
-        ]
-    )
+    _litellm_start_error = None
+    try:
+        _litellm_process = subprocess.Popen(
+            [
+                "/app/.venv/bin/litellm",
+                "--config",
+                "/app/generated_config.yaml",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(INTERNAL_PORT),
+                "--num_workers",
+                "1",
+                "--run_gunicorn",
+                "--max_requests_before_restart",
+                "2000000",
+            ],
+            cwd="/app",
+            env={**os.environ, "PORT": str(INTERNAL_PORT)},
+        )
+        print(
+            f"Started LiteLLM proxy pid={_litellm_process.pid} "
+            f"on 127.0.0.1:{INTERNAL_PORT}",
+            flush=True,
+        )
+    except OSError as exc:
+        _litellm_start_error = str(exc)
+        print(f"Failed to start LiteLLM proxy: {_litellm_start_error}", flush=True)
 
 
 async def _upstream_ready() -> bool:
@@ -64,6 +80,20 @@ async def _upstream_ready() -> bool:
         return response.status_code < 500
     except httpx.HTTPError:
         return False
+
+
+async def _wait_for_upstream(timeout: float = UPSTREAM_START_TIMEOUT) -> bool:
+    _start_litellm()
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if _litellm_start_error:
+            return False
+        if _litellm_process and _litellm_process.poll() is not None:
+            return False
+        if await _upstream_ready():
+            return True
+        await asyncio.sleep(0.5)
+    return False
 
 
 @app.on_event("startup")
@@ -88,8 +118,18 @@ async def liveliness() -> dict[str, str]:
 
 @app.get("/health/readiness")
 async def readiness() -> Response:
-    if await _upstream_ready():
+    if await _wait_for_upstream():
         return JSONResponse({"status": "ready"})
+    if _litellm_start_error:
+        return JSONResponse(
+            {"status": "error", "error": _litellm_start_error},
+            status_code=502,
+        )
+    if _litellm_process and _litellm_process.poll() is not None:
+        return JSONResponse(
+            {"status": "error", "exit_code": _litellm_process.returncode},
+            status_code=502,
+        )
     return JSONResponse(
         {"status": "starting"},
         status_code=503,
@@ -102,12 +142,24 @@ async def readiness() -> Response:
     methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
 )
 async def proxy(path: str, request: Request) -> Response:
-    _start_litellm()
-
-    if _litellm_process and _litellm_process.poll() is not None:
+    if not await _wait_for_upstream():
+        if _litellm_start_error:
+            return JSONResponse(
+                {"error": f"LiteLLM failed to start: {_litellm_start_error}"},
+                status_code=502,
+            )
+        if _litellm_process and _litellm_process.poll() is not None:
+            return JSONResponse(
+                {
+                    "error": "LiteLLM process exited before serving requests",
+                    "exit_code": _litellm_process.returncode,
+                },
+                status_code=502,
+            )
         return JSONResponse(
-            {"error": "LiteLLM process exited before serving requests"},
-            status_code=502,
+            {"error": "LiteLLM did not become ready before the startup timeout"},
+            status_code=503,
+            headers={"Retry-After": "2"},
         )
 
     upstream_url = httpx.URL(
