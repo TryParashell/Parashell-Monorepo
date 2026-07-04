@@ -22,8 +22,6 @@ import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
 export const runtime = "edge";
 export const maxDuration = 30;
 
-const MODEL = process.env.OPENAI_CHAT_MODEL ?? "NA";
-
 const VALID_EFFORTS: ReasoningEffort[] = [
   "minimal",
   "low",
@@ -73,6 +71,15 @@ export async function POST(req: Request) {
       ? reasoningEffort
       : "medium";
 
+  const selectedModel =
+    typeof model === "string" && model.trim().length > 0 ? model.trim() : null;
+  if (!selectedModel) {
+    return new Response(JSON.stringify({ error: "A model is required." }), {
+      status: 400,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
   const reasoningEnabled = reasoning === true;
 
   let openAiBaseUrl: string;
@@ -99,7 +106,7 @@ export async function POST(req: Request) {
     fetch: createReasoningFetch(reasoningEnabled, effort),
   });
 
-  const baseModel = openai.chat(model ?? MODEL);
+  const baseModel = openai.chat(selectedModel);
 
   const languageModel = reasoningEnabled
     ? wrapLanguageModel({
@@ -110,7 +117,7 @@ export async function POST(req: Request) {
 
   const modelMessages = await offloadImagesInMessages(
     applyImageContextWindow(await convertToModelMessages(messages), {
-      openAiDetail: isOpenAiModel(model ?? MODEL),
+      openAiDetail: isOpenAiModel(selectedModel),
     }),
     { sub: userId, accessToken: auth.token },
   );

@@ -185,7 +185,5 @@ export async function GET(req: Request) {
     .filter((m) => typeof m.id === "string" && m.id.length > 0)
     .sort((a, b) => a.friendlyName.localeCompare(b.friendlyName));
 
-  const defaultModel = process.env.OPENAI_CHAT_MODEL ?? models[0]?.id ?? null;
-
-  return Response.json({ models, defaultModel });
+  return Response.json({ models, defaultModel: models[0]?.id ?? null });
 }
