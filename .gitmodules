@@ -1,3 +1,6 @@
 [submodule "docs"]
 	path = docs
 	url = https://github.com/TryParashell/docs.git
+[submodule "Parashell"]
+	path = Parashell
+	url = https://github.com/TryParashell/Parashell.git

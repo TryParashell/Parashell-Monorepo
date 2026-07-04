@@ -32,7 +32,7 @@ jobs:
       has_changes: ${{ steps.matrix.outputs.has_changes }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -110,12 +110,12 @@ jobs:
       EPHEMERAL_CD_VERCEL_PROJECT_ID: ${{ secrets.EPHEMERAL_CD_VERCEL_PROJECT_ID }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Install Vercel CLI
         run: npm install --global vercel@latest
