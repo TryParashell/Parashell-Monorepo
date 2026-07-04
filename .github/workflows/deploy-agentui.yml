@@ -36,8 +36,6 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: "24"
-          cache: pnpm
-          cache-dependency-path: agentUi/pnpm-lock.yaml
 
       - name: Set up pnpm
         shell: bash
@@ -45,6 +43,19 @@ jobs:
           set -euo pipefail
           corepack enable
           corepack prepare pnpm@11.7.0 --activate
+
+      - name: Locate pnpm store
+        id: pnpm-store
+        shell: bash
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore pnpm store cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-agentui-${{ hashFiles('agentUi/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-agentui-
 
       - name: Install dependencies
         working-directory: agentUi
