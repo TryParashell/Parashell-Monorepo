@@ -18,6 +18,7 @@ from core import (
     parse_payload,
     user_object_prefix,
 )
+from favicon import register_favicon_routes
 
 _DEFAULT_PREFIX_ROOT = "prd"
 _SERVICE_TOKEN_MAX_LIFETIME = 30
@@ -249,6 +250,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+register_favicon_routes(app)
 
 
 @app.get("/healthz")
