@@ -2,6 +2,7 @@
 
 ### Eclipse ###
 .env.local
+.vercel/
 .metadata
 bin/
 tmp/

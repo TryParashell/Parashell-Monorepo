@@ -15,6 +15,7 @@ from core import (
     strip_comments,
     verdict_response,
 )
+from favicon import register_favicon_routes
 from typing import Optional
 
 
@@ -126,6 +127,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+register_favicon_routes(app)
 
 
 @app.get("/healthz")

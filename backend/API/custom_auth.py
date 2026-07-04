@@ -6,8 +6,12 @@ import jwt
 from fastapi import Request
 from litellm.proxy._types import ProxyException, UserAPIKeyAuth
 
+from favicon_routes import register_favicon_routes
+
 _CLOCK_LEEWAY_SECONDS = 10
 _DEFAULT_WORKOS_ISSUER = "https://api.workos.com"
+
+register_favicon_routes()
 
 
 def _env(name: str, default: str = "") -> str:

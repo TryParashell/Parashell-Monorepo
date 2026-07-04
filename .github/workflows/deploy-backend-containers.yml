@@ -1,0 +1,162 @@
+name: Deploy Backend Containers
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - ".github/workflows/deploy-backend-containers.yml"
+  workflow_dispatch:
+    inputs:
+      service:
+        description: "Backend service to deploy"
+        type: choice
+        required: false
+        default: all
+        options:
+          - all
+          - API
+          - Cortex
+          - Ephemeral
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    name: Detect backend services
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      has_changes: ${{ steps.matrix.outputs.has_changes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Build deployment matrix
+        id: matrix
+        shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          SELECTED_SERVICE: ${{ github.event_name == 'workflow_dispatch' && inputs.service || 'all' }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+
+          services = [
+              {"service": "API", "directory": "backend/API", "secret_prefix": "API_CD"},
+              {"service": "Cortex", "directory": "backend/Cortex", "secret_prefix": "CORTEX_CD"},
+              {"service": "Ephemeral", "directory": "backend/Ephemeral", "secret_prefix": "EPHEMERAL_CD"},
+          ]
+
+          selected = os.environ.get("SELECTED_SERVICE") or "all"
+          event_name = os.environ.get("GITHUB_EVENT_NAME")
+
+          if event_name == "workflow_dispatch":
+              included = services if selected == "all" else [
+                  service for service in services if service["service"] == selected
+              ]
+          else:
+              before = os.environ.get("BEFORE_SHA", "")
+              head = os.environ["GITHUB_SHA"]
+              if before and set(before) != {"0"}:
+                  changed = subprocess.check_output(
+                      ["git", "diff", "--name-only", before, head],
+                      text=True,
+                  ).splitlines()
+              else:
+                  changed = subprocess.check_output(
+                      ["git", "diff", "--name-only", "HEAD^", "HEAD"],
+                      text=True,
+                  ).splitlines()
+
+              included = [
+                  service for service in services
+                  if any(path.startswith(service["directory"] + "/") for path in changed)
+              ]
+
+          matrix = {"include": included}
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("matrix=" + json.dumps(matrix, separators=(",", ":")) + "\n")
+              output.write(f"has_changes={str(bool(included)).lower()}\n")
+          PY
+
+  deploy:
+    name: Deploy ${{ matrix.service }}
+    needs: detect
+    if: ${{ needs.detect.outputs.has_changes == 'true' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: backend-${{ matrix.service }}-cd
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.detect.outputs.matrix) }}
+    env:
+      API_CD_VERCEL_TOKEN: ${{ secrets.API_CD_VERCEL_TOKEN }}
+      API_CD_VERCEL_ORG_ID: ${{ secrets.API_CD_VERCEL_ORG_ID }}
+      API_CD_VERCEL_PROJECT_ID: ${{ secrets.API_CD_VERCEL_PROJECT_ID }}
+      CORTEX_CD_VERCEL_TOKEN: ${{ secrets.CORTEX_CD_VERCEL_TOKEN }}
+      CORTEX_CD_VERCEL_ORG_ID: ${{ secrets.CORTEX_CD_VERCEL_ORG_ID }}
+      CORTEX_CD_VERCEL_PROJECT_ID: ${{ secrets.CORTEX_CD_VERCEL_PROJECT_ID }}
+      EPHEMERAL_CD_VERCEL_TOKEN: ${{ secrets.EPHEMERAL_CD_VERCEL_TOKEN }}
+      EPHEMERAL_CD_VERCEL_ORG_ID: ${{ secrets.EPHEMERAL_CD_VERCEL_ORG_ID }}
+      EPHEMERAL_CD_VERCEL_PROJECT_ID: ${{ secrets.EPHEMERAL_CD_VERCEL_PROJECT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Build and deploy ${{ matrix.service }} to Vercel
+        working-directory: ${{ matrix.directory }}
+        shell: bash
+        env:
+          SERVICE: ${{ matrix.service }}
+          SECRET_PREFIX: ${{ matrix.secret_prefix }}
+        run: |
+          set -euo pipefail
+
+          case "$SECRET_PREFIX" in
+            API_CD)
+              VERCEL_TOKEN="${API_CD_VERCEL_TOKEN:-}"
+              VERCEL_ORG_ID="${API_CD_VERCEL_ORG_ID:-}"
+              VERCEL_PROJECT_ID="${API_CD_VERCEL_PROJECT_ID:-}"
+              ;;
+            CORTEX_CD)
+              VERCEL_TOKEN="${CORTEX_CD_VERCEL_TOKEN:-}"
+              VERCEL_ORG_ID="${CORTEX_CD_VERCEL_ORG_ID:-}"
+              VERCEL_PROJECT_ID="${CORTEX_CD_VERCEL_PROJECT_ID:-}"
+              ;;
+            EPHEMERAL_CD)
+              VERCEL_TOKEN="${EPHEMERAL_CD_VERCEL_TOKEN:-}"
+              VERCEL_ORG_ID="${EPHEMERAL_CD_VERCEL_ORG_ID:-}"
+              VERCEL_PROJECT_ID="${EPHEMERAL_CD_VERCEL_PROJECT_ID:-}"
+              ;;
+            *)
+              echo "Unknown backend service '$SERVICE'" >&2
+              exit 1
+              ;;
+          esac
+
+          : "${VERCEL_TOKEN:?Missing ${SECRET_PREFIX}_VERCEL_TOKEN secret}"
+          : "${VERCEL_ORG_ID:?Missing ${SECRET_PREFIX}_VERCEL_ORG_ID secret}"
+          : "${VERCEL_PROJECT_ID:?Missing ${SECRET_PREFIX}_VERCEL_PROJECT_ID secret}"
+
+          export VERCEL_ORG_ID VERCEL_PROJECT_ID
+
+          vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
+          vercel build --prod --token "$VERCEL_TOKEN"
+          vercel deploy --prebuilt --prod --logs --token "$VERCEL_TOKEN"

@@ -5,19 +5,19 @@
     "ctx": {
       "name": "cortex",
       "desc": "Server side code screening for AI generated code",
-      "host": "localhost:8000",
+      "host": "api1.parashell.cloud",
       "ver": 0
     },
     "eph": {
       "name": "ephemeral",
       "desc": "Chat completion image uploads",
-      "host": "localhost:8090",
+      "host": "api2.parashell.cloud",
       "ver": 0
     },
     "api": {
       "name": "completions api",
       "desc": "Chat completions server",
-      "host": "localhost:4000",
+      "host": "api3.parashell.cloud",
       "ver": 0,
       "extra_data": {
         "schema": "v1",
@@ -27,7 +27,7 @@
     "elo": {
       "name": "embed",
       "desc": "AgentUI widget",
-      "host": "localhost:3000",
+      "host": "api4.parashell.cloud",
       "ver": 0
     },
     "wos": {
@@ -44,10 +44,16 @@
         "callback_path": "/callback"
       }
     },
+    "img": {
+      "name": "temp-assets",
+      "desc": "Temporary image hosting for UGC images",
+      "host": "3c5180c9d06be2a2a3c035251c3acd1e.r2.cloudflarestorage.com",
+      "ver": 0
+    },
     "app": {
       "name": "webapp",
       "desc": "Parashell web platform",
-      "host": "localhost:3001",
+      "host": "dash.parashell.cloud",
       "ver": 0,
       "extra_data": {
         "mecontrol_path": "/api/mecontrol",
