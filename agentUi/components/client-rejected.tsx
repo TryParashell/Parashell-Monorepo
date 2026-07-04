@@ -24,7 +24,7 @@ export function ClientRejected() {
           Client not accepted
         </h1>
         <p className="text-sm text-muted-foreground">
-          This interface can only be accessed through the Parashell embedded
+          This interface should only be accessed through the Parashell embedded
           loader.
         </p>
       </div>
