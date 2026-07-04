@@ -1,36 +1,77 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Account Dashboard
 
-## Getting Started
+## Local Testing
 
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
+```powershell
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+For local runs that need secrets, start the app through Doppler:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```powershell
+doppler run -- pnpm dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Vercel Deployment
 
-## Learn More
+Account Dashboard deploys as its own Vercel project through
+`.github/workflows/deploy-accountdashboard.yml`. The workflow runs on pushes to
+`main` that touch `accountDashboard/**`, and can also be started manually with
+`workflow_dispatch`.
 
-To learn more about Next.js, take a look at the following resources:
+## GitHub Actions Secrets
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Doppler should sync these values to GitHub Actions repository secrets:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `DASH_CD_VERCEL_TOKEN`
+- `DASH_CD_VERCEL_ORG_ID`
+- `DASH_CD_VERCEL_PROJECT_ID`
 
-## Deploy on Vercel
+These are CD-only secrets for the GitHub Actions workflow. Application runtime
+variables belong on the Account Dashboard Vercel project instead.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Vercel Runtime Variables
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Configure these on the Account Dashboard Vercel project Production environment:
+
+- `APP_URL`
+- `DATABASE_URL`
+- `WORKOS_CLIENT_ID`
+- `WORKOS_API_KEY`
+- `WORKOS_COOKIE_PASSWORD`
+- `STRIPE_SECRET_KEY`
+- `STRIPE_WEBHOOK_SECRET`
+- `STRIPE_FREE_PRICE_ID`
+- `STRIPE_PRO_PRICE_ID`
+- `STRIPE_POWER_PRICE_ID`
+- `STRIPE_ULTRA_PRICE_ID`
+- `HCAPTCHA_SECRET`
+
+Optional:
+
+- `NEXT_PUBLIC_WORKOS_REDIRECT_URI`
+- `WORKOS_DESKTOP_API_KEY`
+- `STRIPE_OVERAGE_PRICE_ID`
+
+If `NEXT_PUBLIC_WORKOS_REDIRECT_URI` is not set, the app derives it from
+`APP_URL` as `<APP_URL>/callback`.
+
+## First Production Setup
+
+1. Create the Vercel project with `accountDashboard` as the root directory. If
+   the project is connected to GitHub, disable Vercel's automatic Git
+   deployments so GitHub Actions remains the deploy path.
+2. Add the runtime variables above to the Vercel Production environment.
+3. Add the `DASH_CD_*` secrets to GitHub Actions repository secrets.
+4. From `accountDashboard`, run the database migration against the production
+   database:
+
+   ```powershell
+   doppler run -- pnpm db:migrate
+   ```
+
+5. In WorkOS, add `<APP_URL>/callback` to the dashboard application's allowed
+   redirect URIs.
+6. In Stripe, add a production webhook endpoint at
+   `<APP_URL>/api/stripe/webhook` and use its signing secret as
+   `STRIPE_WEBHOOK_SECRET`.

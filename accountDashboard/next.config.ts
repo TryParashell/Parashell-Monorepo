@@ -45,20 +45,5 @@ export default async function getNextConfig(): Promise<NextConfig> {
       },
     ],
     poweredByHeader: false,
-    env: {
-      WORKOS_CLIENT_ID: process.env.WORKOS_CLIENT_ID ?? "",
-      WORKOS_API_KEY: process.env.WORKOS_API_KEY ?? "",
-      WORKOS_COOKIE_PASSWORD: process.env.WORKOS_COOKIE_PASSWORD ?? "",
-      NEXT_PUBLIC_WORKOS_REDIRECT_URI: process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI ?? "",
-      STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY ?? "",
-      STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET ?? "",
-      STRIPE_FREE_PRICE_ID: process.env.STRIPE_FREE_PRICE_ID ?? "",
-      STRIPE_PRO_PRICE_ID: process.env.STRIPE_PRO_PRICE_ID ?? "",
-      STRIPE_POWER_PRICE_ID: process.env.STRIPE_POWER_PRICE_ID ?? "",
-      STRIPE_ULTRA_PRICE_ID: process.env.STRIPE_ULTRA_PRICE_ID ?? "",
-      STRIPE_OVERAGE_PRICE_ID: process.env.STRIPE_OVERAGE_PRICE_ID ?? "",
-      DATABASE_URL: process.env.DATABASE_URL ?? "",
-      APP_URL: process.env.APP_URL ?? "",
-    },
   };
 }

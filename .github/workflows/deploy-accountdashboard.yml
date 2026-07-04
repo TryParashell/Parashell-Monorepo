@@ -1,0 +1,81 @@
+name: Deploy Account Dashboard
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "accountDashboard/**"
+      - ".github/workflows/deploy-accountdashboard.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-accountdashboard-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "true"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  deploy:
+    name: Deploy Account Dashboard
+    runs-on: ubuntu-latest
+    env:
+      DASH_CD_VERCEL_TOKEN: ${{ secrets.DASH_CD_VERCEL_TOKEN }}
+      DASH_CD_VERCEL_ORG_ID: ${{ secrets.DASH_CD_VERCEL_ORG_ID }}
+      DASH_CD_VERCEL_PROJECT_ID: ${{ secrets.DASH_CD_VERCEL_PROJECT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Set up pnpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.7.0 --activate
+
+      - name: Locate pnpm store
+        id: pnpm-store
+        shell: bash
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore pnpm store cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-accountdashboard-${{ hashFiles('accountDashboard/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-accountdashboard-
+
+      - name: Install dependencies
+        working-directory: accountDashboard
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Build and deploy to Vercel
+        working-directory: accountDashboard
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${DASH_CD_VERCEL_TOKEN:?Missing DASH_CD_VERCEL_TOKEN secret}"
+          : "${DASH_CD_VERCEL_ORG_ID:?Missing DASH_CD_VERCEL_ORG_ID secret}"
+          : "${DASH_CD_VERCEL_PROJECT_ID:?Missing DASH_CD_VERCEL_PROJECT_ID secret}"
+
+          export VERCEL_ORG_ID="$DASH_CD_VERCEL_ORG_ID"
+          export VERCEL_PROJECT_ID="$DASH_CD_VERCEL_PROJECT_ID"
+
+          vercel pull --yes --environment=production --token "$DASH_CD_VERCEL_TOKEN"
+          vercel build --prod --token "$DASH_CD_VERCEL_TOKEN"
+          vercel deploy --prebuilt --prod --archive=tgz --logs --token "$DASH_CD_VERCEL_TOKEN"
