@@ -1,5 +1,5 @@
 FROM ghcr.io/astral-sh/uv:0.11.7 AS uvbin
-FROM docker.litellm.ai/berriai/litellm:main-v1.90.2
+FROM litellm/litellm:main-latest
 
 ENV USE_AIOHTTP_TRANSPORT="True"
 
