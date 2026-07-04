@@ -31,6 +31,8 @@ _USER_TOKEN_HEADER = "X-Parashell-User-Token"
 _DEFAULT_HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 _HOSTCONTROL_SCHEMA = 1
 _HOSTCONTROL_USER_AGENT = "PS-Ephemeral/0.1.0"
+_HOSTCONTROL_DEVICE_ID_HEADER = "X-Parashell-D-ID"
+_HOSTCONTROL_DEVICE_ID = "backend-ephemeral"
 _WOS_SERVICE_ID = "wos"
 
 
@@ -53,6 +55,7 @@ def _hostcontrol_document() -> dict:
         headers={
             "Accept": "application/json",
             "User-Agent": _HOSTCONTROL_USER_AGENT,
+            _HOSTCONTROL_DEVICE_ID_HEADER: _HOSTCONTROL_DEVICE_ID,
         },
         method="GET",
     )

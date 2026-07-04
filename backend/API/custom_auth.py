@@ -14,6 +14,8 @@ _DEFAULT_WORKOS_ISSUER = "https://api.workos.com"
 _DEFAULT_HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 _HOSTCONTROL_SCHEMA = 1
 _HOSTCONTROL_USER_AGENT = "PS-API/0.1.0"
+_HOSTCONTROL_DEVICE_ID_HEADER = "X-Parashell-D-ID"
+_HOSTCONTROL_DEVICE_ID = "backend-api"
 _WOS_SERVICE_ID = "wos"
 
 
@@ -29,6 +31,7 @@ def _hostcontrol_document() -> dict:
         headers={
             "Accept": "application/json",
             "User-Agent": _HOSTCONTROL_USER_AGENT,
+            _HOSTCONTROL_DEVICE_ID_HEADER: _HOSTCONTROL_DEVICE_ID,
         },
         method="GET",
     )
