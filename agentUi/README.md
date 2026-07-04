@@ -23,7 +23,6 @@ Doppler should sync these values to GitHub Actions repository secrets:
 
 Configure these on the AgentUI Vercel project Production environment:
 
-- `WORKOS_CLIENT_ID`
 - `EPHEMERAL_JWT_SECRET`
 
 Optional:
@@ -38,3 +37,6 @@ Optional:
 
 If `EPHEMERAL_JWT_ISSUER` or `EPHEMERAL_JWT_AUDIENCE` are set here, they must
 match the corresponding values on the Ephemeral backend service.
+
+The WorkOS client id is resolved from HostControl service `wos` extra data
+(`client_id`) and must not be configured separately in the AgentUI environment.
