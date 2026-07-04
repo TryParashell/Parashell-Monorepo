@@ -54,7 +54,7 @@ config = {
         ]
     },
     "router_settings": {
-        "routing_strategy": "round-robin"
+        "routing_strategy": "simple-shuffle"
     }
 }
 
