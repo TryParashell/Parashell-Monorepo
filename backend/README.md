@@ -1,0 +1,77 @@
+# Backend Deployments
+
+Each backend service is configured for Vercel Function Container Images with a
+`Dockerfile.vercel` at the service root. Keep the existing `Dockerfile` files for
+local Docker runs; Vercel uses `Dockerfile.vercel` during CD.
+
+The Vercel container projects must set `PORT=8080` in their Production
+environment variables. This keeps the containers listening on an unprivileged
+port while still letting Vercel route traffic to them. Each service also has a
+`.vercelignore` to keep local Vercel metadata and env files out of source
+uploads.
+
+Production CD runs from `.github/workflows/deploy-backend-containers.yml` on
+pushes to `main` that touch service files under `backend/**`. The workflow only
+deploys services whose directories changed, and `workflow_dispatch` can deploy
+one service or all services manually.
+
+## GitHub Actions Secrets
+
+Doppler should sync these values to GitHub Actions repository secrets:
+
+- `API_CD_VERCEL_TOKEN`
+- `API_CD_VERCEL_ORG_ID`
+- `API_CD_VERCEL_PROJECT_ID`
+- `CORTEX_CD_VERCEL_TOKEN`
+- `CORTEX_CD_VERCEL_ORG_ID`
+- `CORTEX_CD_VERCEL_PROJECT_ID`
+- `EPHEMERAL_CD_VERCEL_TOKEN`
+- `EPHEMERAL_CD_VERCEL_ORG_ID`
+- `EPHEMERAL_CD_VERCEL_PROJECT_ID`
+
+Use project-scoped Vercel tokens when possible. The org ID is usually the same
+for all three services if they live under the same Vercel team.
+
+## Vercel Runtime Variables
+
+These are application runtime variables and should be configured on the matching
+Vercel project, not as GitHub Actions CD secrets.
+
+All services:
+
+- `PORT=8080`
+
+`backend/API`:
+
+- `OPENROUTER_API_KEY`
+- `LITELLM_MASTER_KEY`
+- `WORKOS_CLIENT_ID`
+- `LANGFUSE_PUBLIC_KEY`
+- `LANGFUSE_SECRET_KEY`
+- `LANGFUSE_HOST`
+- Optional: `WORKOS_JWKS_URL`, `WORKOS_JWT_ISSUER`, `WORKOS_JWT_AUDIENCE`
+
+`backend/Cortex`:
+
+- `OPENROUTER_API_KEY`
+- `CORTEX_PRESET`
+- `LANGFUSE_PUBLIC_KEY`
+- `LANGFUSE_SECRET_KEY`
+- `LANGFUSE_HOST`
+- `WORKOS_CLIENT_ID`
+- Optional: `WORKOS_JWKS_URL`, `WORKOS_JWT_ISSUER`, `WORKOS_JWT_AUDIENCE`,
+  `CORTEX_PROMPT_NAME`, `CORTEX_PROMPT_LABEL`, `OPENROUTER_BASE_URL`,
+  `OR_SITE_URL`, `OR_APP_NAME`, `OPENROUTER_TIMEOUT_SECONDS`
+
+`backend/Ephemeral`:
+
+- `EPHEMERAL_BUCKET`
+- `R2_ACCOUNT_ID`
+- `R2_ACCESS_KEY_ID`
+- `R2_SECRET_ACCESS_KEY`
+- `URL_TTL_SECONDS`
+- `EPHEMERAL_JWT_SECRET`
+- `WORKOS_CLIENT_ID`
+- Optional: `R2_ENDPOINT`, `MAX_PAYLOAD_BYTES`, `OBJECT_PREFIX_ROOT`,
+  `EPHEMERAL_JWT_ISSUER`, `EPHEMERAL_JWT_AUDIENCE`, `WORKOS_JWKS_URL`,
+  `WORKOS_JWT_ISSUER`, `WORKOS_JWT_AUDIENCE`, `EPHEMERAL_ALLOWED_USERS`

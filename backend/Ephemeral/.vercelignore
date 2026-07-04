@@ -1,0 +1,11 @@
+.vercel
+.env
+.env.*
+!.env.example
+README.md
+*.md
+__pycache__
+*.pyc
+*.pyo
+.venv
+venv
