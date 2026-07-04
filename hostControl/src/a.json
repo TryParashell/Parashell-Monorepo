@@ -36,7 +36,7 @@
       "host": "restful-friend-60.authkit.app",
       "ver": 0,
       "extra_data": {
-        "client_id": "client_01KW7T6JQ6EG5MVGVPCY3FY9Q0",
+        "client_id": "client_01KP3Z6CCKE94QYYEJ7Y0J1DEY",
         "api_base": "https://api.workos.com",
         "authorize_path": "/user_management/authorize",
         "authenticate_path": "/user_management/authenticate",
