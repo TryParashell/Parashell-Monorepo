@@ -18,7 +18,7 @@
     "services": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["ctx", "eph", "api", "elo", "wos", "app"],
+      "required": ["ctx", "eph", "api", "elo", "wos", "app", "img"],
       "properties": {
         "ctx": {
           "$ref": "#/$defs/plainService"
@@ -37,6 +37,9 @@
         },
         "app": {
           "$ref": "#/$defs/appService"
+        },
+        "img": {
+          "$ref": "#/$defs/plainService"
         }
       }
     }
