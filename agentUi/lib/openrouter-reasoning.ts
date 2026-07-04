@@ -1,186 +1,184 @@
 export type ReasoningEffort =
-  | "minimal"
-  | "low"
-  | "medium"
-  | "high"
-  | "xhigh"
-  | "max"
+  "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 type StreamChoiceDelta = {
-  content?: string | null
-  reasoning?: string | null
-  reasoning_content?: string | null
-  tool_calls?: unknown[] | null
-  [key: string]: unknown
-}
+  content?: string | null;
+  reasoning?: string | null;
+  reasoning_content?: string | null;
+  tool_calls?: unknown[] | null;
+  [key: string]: unknown;
+};
 
 type StreamChoice = {
-  index?: number
-  delta?: StreamChoiceDelta | null
-  finish_reason?: string | null
-  [key: string]: unknown
-}
+  index?: number;
+  delta?: StreamChoiceDelta | null;
+  finish_reason?: string | null;
+  [key: string]: unknown;
+};
 
 type StreamChunk = {
-  choices?: StreamChoice[]
-  [key: string]: unknown
-}
+  choices?: StreamChoice[];
+  [key: string]: unknown;
+};
 
 function injectReasoningParam(
   bodyText: string,
-  effort: ReasoningEffort
+  effort: ReasoningEffort,
 ): string {
   try {
-    const parsed = JSON.parse(bodyText) as Record<string, unknown>
-    parsed.reasoning = { effort }
-    delete parsed.reasoning_effort
-    delete parsed.prompt_id
-    parsed.prompt_id = "agent-prompt"
-    return JSON.stringify(parsed)
+    const parsed = JSON.parse(bodyText) as Record<string, unknown>;
+    parsed.reasoning = { effort };
+    delete parsed.reasoning_effort;
+    delete parsed.prompt_id;
+    parsed.prompt_id = "agent-prompt";
+    return JSON.stringify(parsed);
   } catch {
-    return bodyText
+    return bodyText;
   }
 }
 
 function injectPromptId(bodyText: string): string {
   try {
-    const parsed = JSON.parse(bodyText) as Record<string, unknown>
-    delete parsed.prompt_id
-    parsed.prompt_id = "agent-prompt"
-    return JSON.stringify(parsed)
+    const parsed = JSON.parse(bodyText) as Record<string, unknown>;
+    delete parsed.prompt_id;
+    parsed.prompt_id = "agent-prompt";
+    return JSON.stringify(parsed);
   } catch {
-    return bodyText
+    return bodyText;
   }
 }
 
 function rewriteChunk(
   chunk: StreamChunk,
-  reasoningOpen: Map<number, boolean>
+  reasoningOpen: Map<number, boolean>,
 ): StreamChunk {
-  const choices = chunk.choices
-  if (!Array.isArray(choices)) return chunk
+  const choices = chunk.choices;
+  if (!Array.isArray(choices)) return chunk;
 
   for (const choice of choices) {
-    const index = typeof choice.index === "number" ? choice.index : 0
-    const delta = choice.delta
+    const index = typeof choice.index === "number" ? choice.index : 0;
+    const delta = choice.delta;
 
     if (!delta || typeof delta !== "object") {
       if (reasoningOpen.get(index)) {
-        choice.delta = { content: "</think>" }
-        reasoningOpen.set(index, false)
+        choice.delta = { content: "</think>" };
+        reasoningOpen.set(index, false);
       }
-      continue
+      continue;
     }
 
     const reasoningText =
       (typeof delta.reasoning === "string" && delta.reasoning) ||
       (typeof delta.reasoning_content === "string" &&
         delta.reasoning_content) ||
-      ""
-    const contentText = typeof delta.content === "string" ? delta.content : ""
+      "";
+    const contentText = typeof delta.content === "string" ? delta.content : "";
     const hasToolCalls =
-      Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0
+      Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0;
     const hasFinish =
-      typeof choice.finish_reason === "string" && choice.finish_reason !== null
+      typeof choice.finish_reason === "string" && choice.finish_reason !== null;
 
-    delete delta.reasoning
-    delete delta.reasoning_content
+    delete delta.reasoning;
+    delete delta.reasoning_content;
 
-    let rewritten = ""
+    let rewritten = "";
 
     if (reasoningText) {
       if (!reasoningOpen.get(index)) {
-        rewritten += "<think>"
-        reasoningOpen.set(index, true)
+        rewritten += "<think>";
+        reasoningOpen.set(index, true);
       }
-      rewritten += reasoningText
+      rewritten += reasoningText;
     }
 
     if (contentText || hasToolCalls || hasFinish) {
       if (reasoningOpen.get(index)) {
-        rewritten += "</think>"
-        reasoningOpen.set(index, false)
+        rewritten += "</think>";
+        reasoningOpen.set(index, false);
       }
-      rewritten += contentText
+      rewritten += contentText;
     }
 
     if (reasoningText || contentText || reasoningOpen.get(index) === false) {
-      delta.content = rewritten
+      delta.content = rewritten;
     }
   }
 
-  return chunk
+  return chunk;
 }
 
-function createSseReasoningTransform(): TransformStream<Uint8Array, Uint8Array> {
-  const decoder = new TextDecoder()
-  const encoder = new TextEncoder()
-  const reasoningOpen = new Map<number, boolean>()
-  let buffer = ""
+function createSseReasoningTransform(): TransformStream<
+  Uint8Array,
+  Uint8Array
+> {
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  const reasoningOpen = new Map<number, boolean>();
+  let buffer = "";
 
   const transformLine = (line: string): string => {
-    if (!line.startsWith("data:")) return line
+    if (!line.startsWith("data:")) return line;
 
-    const payload = line.slice(5).trim()
-    if (payload === "" || payload === "[DONE]") return line
+    const payload = line.slice(5).trim();
+    if (payload === "" || payload === "[DONE]") return line;
 
-    let parsed: StreamChunk
+    let parsed: StreamChunk;
     try {
-      parsed = JSON.parse(payload) as StreamChunk
+      parsed = JSON.parse(payload) as StreamChunk;
     } catch {
-      return line
+      return line;
     }
 
-    const rewritten = rewriteChunk(parsed, reasoningOpen)
-    return `data: ${JSON.stringify(rewritten)}`
-  }
+    const rewritten = rewriteChunk(parsed, reasoningOpen);
+    return `data: ${JSON.stringify(rewritten)}`;
+  };
 
   return new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
-      buffer += decoder.decode(chunk, { stream: true })
-      const lines = buffer.split("\n")
-      buffer = lines.pop() ?? ""
+      buffer += decoder.decode(chunk, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
 
-      const out = lines.map(transformLine).join("\n") + "\n"
-      controller.enqueue(encoder.encode(out))
+      const out = lines.map(transformLine).join("\n") + "\n";
+      controller.enqueue(encoder.encode(out));
     },
     flush(controller) {
       if (buffer.length > 0) {
-        controller.enqueue(encoder.encode(transformLine(buffer)))
+        controller.enqueue(encoder.encode(transformLine(buffer)));
       }
     },
-  })
+  });
 }
 
 export function createReasoningFetch(
   reasoning: boolean,
-  effort: ReasoningEffort
+  effort: ReasoningEffort,
 ): typeof fetch {
   return async (input, init) => {
-    let nextInit = init
+    let nextInit = init;
 
     if (init && typeof init.body === "string") {
       if (reasoning) {
-        nextInit = { ...init, body: injectReasoningParam(init.body, effort) }
+        nextInit = { ...init, body: injectReasoningParam(init.body, effort) };
       } else {
-        nextInit = { ...init, body: injectPromptId(init.body) }
+        nextInit = { ...init, body: injectPromptId(init.body) };
       }
     }
 
-    const response = await fetch(input as RequestInfo, nextInit)
+    const response = await fetch(input as RequestInfo, nextInit);
 
     if (!reasoning || !response.body) {
-      return response
+      return response;
     }
 
     const transformed = response.body.pipeThrough(
-      createSseReasoningTransform()
-    )
+      createSseReasoningTransform(),
+    );
 
     return new Response(transformed, {
       status: response.status,
       statusText: response.statusText,
       headers: response.headers,
-    })
-  }
+    });
+  };
 }
