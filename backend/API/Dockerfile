@@ -17,4 +17,4 @@ COPY favicon.ico favicon.png favicon.svg /app/
 EXPOSE 4000
 
 ENTRYPOINT ["sh", "-c"]
-CMD ["/app/.venv/bin/python /app/startup.py && litellm --config /app/generated_config.yaml --port 4000 --num_workers 4 --run_gunicorn --max_requests_before_restart 2000000"]
+CMD ["/app/.venv/bin/python /app/startup.py && /app/.venv/bin/litellm --config /app/generated_config.yaml --port 4000 --num_workers 4 --run_gunicorn --max_requests_before_restart 2000000"]
