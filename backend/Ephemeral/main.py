@@ -1,7 +1,11 @@
 import os
+import json
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from typing import Optional
+from urllib.error import HTTPError, URLError
+from urllib.request import Request as UrlRequest, urlopen
 
 import boto3
 import jwt
@@ -24,6 +28,10 @@ _DEFAULT_PREFIX_ROOT = "prd"
 _SERVICE_TOKEN_MAX_LIFETIME = 30
 _CLOCK_LEEWAY_SECONDS = 10
 _USER_TOKEN_HEADER = "X-Parashell-User-Token"
+_DEFAULT_HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
+_HOSTCONTROL_SCHEMA = 1
+_HOSTCONTROL_USER_AGENT = "PS-Ephemeral/0.1.0"
+_WOS_SERVICE_ID = "wos"
 
 
 def _require_env(name: str) -> str:
@@ -31,6 +39,53 @@ def _require_env(name: str) -> str:
     if not value:
         raise RuntimeError("missing required environment variable: " + name)
     return value
+
+
+def _env(name: str, default: str = "") -> str:
+    return (os.environ.get(name, default) or "").strip()
+
+
+@lru_cache(maxsize=1)
+def _hostcontrol_document() -> dict:
+    document_url = _env("HOSTCONTROL_URL") or _DEFAULT_HOSTCONTROL_URL
+    request = UrlRequest(
+        document_url,
+        headers={
+            "Accept": "application/json",
+            "User-Agent": _HOSTCONTROL_USER_AGENT,
+        },
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=10) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, OSError, ValueError) as exc:
+        raise RuntimeError("HostControl is unavailable") from exc
+
+    if not isinstance(payload, dict) or payload.get("schema") != _HOSTCONTROL_SCHEMA:
+        raise RuntimeError("HostControl returned an unexpected schema")
+    return payload
+
+
+def _hostcontrol_extra(service_id: str, key: str) -> str:
+    services = _hostcontrol_document().get("services")
+    if not isinstance(services, dict):
+        raise RuntimeError("HostControl document is missing services")
+    service = services.get(service_id)
+    if not isinstance(service, dict):
+        raise RuntimeError("HostControl has no service " + service_id)
+    extra = service.get("extra_data")
+    if not isinstance(extra, dict):
+        raise RuntimeError("HostControl service has no extra_data")
+    value = extra.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise RuntimeError("HostControl service extra_data has no " + key)
+    return value.strip()
+
+
+@lru_cache(maxsize=1)
+def _workos_client_id() -> str:
+    return _hostcontrol_extra(_WOS_SERVICE_ID, "client_id")
 
 
 def _split_csv(value: str | None) -> frozenset[str]:
@@ -62,7 +117,7 @@ class Settings:
         self.service_jwt_issuer = os.environ.get("EPHEMERAL_JWT_ISSUER", "").strip()
         self.service_jwt_audience = os.environ.get("EPHEMERAL_JWT_AUDIENCE", "").strip()
 
-        self.workos_client_id = _require_env("WORKOS_CLIENT_ID")
+        self.workos_client_id = _workos_client_id()
         self.workos_jwks_url = (
             os.environ.get("WORKOS_JWKS_URL", "").strip()
             or f"https://api.workos.com/sso/jwks/{self.workos_client_id}"

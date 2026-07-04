@@ -1,6 +1,9 @@
 import hashlib
+import json
 import os
 from functools import lru_cache
+from urllib.error import HTTPError, URLError
+from urllib.request import Request as UrlRequest, urlopen
 
 import jwt
 from fastapi import Request
@@ -8,6 +11,10 @@ from litellm.proxy._types import ProxyException, UserAPIKeyAuth
 
 _CLOCK_LEEWAY_SECONDS = 10
 _DEFAULT_WORKOS_ISSUER = "https://api.workos.com"
+_DEFAULT_HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
+_HOSTCONTROL_SCHEMA = 1
+_HOSTCONTROL_USER_AGENT = "PS-API/0.1.0"
+_WOS_SERVICE_ID = "wos"
 
 
 def _env(name: str, default: str = "") -> str:
@@ -15,10 +22,51 @@ def _env(name: str, default: str = "") -> str:
 
 
 @lru_cache(maxsize=1)
+def _hostcontrol_document() -> dict:
+    document_url = _env("HOSTCONTROL_URL") or _DEFAULT_HOSTCONTROL_URL
+    request = UrlRequest(
+        document_url,
+        headers={
+            "Accept": "application/json",
+            "User-Agent": _HOSTCONTROL_USER_AGENT,
+        },
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=10) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, OSError, ValueError) as exc:
+        raise RuntimeError("HostControl is unavailable") from exc
+
+    if not isinstance(payload, dict) or payload.get("schema") != _HOSTCONTROL_SCHEMA:
+        raise RuntimeError("HostControl returned an unexpected schema")
+    return payload
+
+
+def _hostcontrol_extra(service_id: str, key: str) -> str:
+    services = _hostcontrol_document().get("services")
+    if not isinstance(services, dict):
+        raise RuntimeError("HostControl document is missing services")
+    service = services.get(service_id)
+    if not isinstance(service, dict):
+        raise RuntimeError("HostControl has no service " + service_id)
+    extra = service.get("extra_data")
+    if not isinstance(extra, dict):
+        raise RuntimeError("HostControl service has no extra_data")
+    value = extra.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise RuntimeError("HostControl service extra_data has no " + key)
+    return value.strip()
+
+
+@lru_cache(maxsize=1)
+def _workos_client_id() -> str:
+    return _hostcontrol_extra(_WOS_SERVICE_ID, "client_id")
+
+
+@lru_cache(maxsize=1)
 def _jwks_client() -> jwt.PyJWKClient:
-    client_id = _env("WORKOS_CLIENT_ID")
-    if not client_id:
-        raise RuntimeError("WORKOS_CLIENT_ID is not set")
+    client_id = _workos_client_id()
     jwks_url = _env("WORKOS_JWKS_URL") or (
         f"https://api.workos.com/sso/jwks/{client_id}"
     )
@@ -26,7 +74,7 @@ def _jwks_client() -> jwt.PyJWKClient:
 
 
 def _decode_workos_access_token(token: str) -> dict:
-    client_id = _env("WORKOS_CLIENT_ID")
+    client_id = _workos_client_id()
     try:
         signing_key = _jwks_client().get_signing_key_from_jwt(token)
         audience = _env("WORKOS_JWT_AUDIENCE")

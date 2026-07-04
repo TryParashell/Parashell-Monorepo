@@ -37,16 +37,6 @@ function getJwks(jwksUrl: string): JwkSet {
 }
 
 async function resolveWorkosAuthConfig(): Promise<WorkosAuthConfig> {
-  const envClientId = envValue("WORKOS_CLIENT_ID");
-  if (envClientId) {
-    return {
-      clientId: envClientId,
-      jwksUrl: envValue("WORKOS_JWKS_URL") || jwksUrlForClient(envClientId),
-      issuer: envValue("WORKOS_JWT_ISSUER") || undefined,
-      audience: envValue("WORKOS_JWT_AUDIENCE") || undefined,
-    };
-  }
-
   const service = await resolveService(WOS_SERVICE_ID);
   const clientId = asString(service.extra.client_id);
   if (!clientId) {

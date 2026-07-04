@@ -42,7 +42,6 @@ Vercel project, not as GitHub Actions CD secrets.
 
 - `OPENROUTER_API_KEY`
 - `LITELLM_MASTER_KEY`
-- `WORKOS_CLIENT_ID`
 - `LANGFUSE_PUBLIC_KEY`
 - `LANGFUSE_SECRET_KEY`
 - `LANGFUSE_HOST`
@@ -56,7 +55,6 @@ Vercel project, not as GitHub Actions CD secrets.
 - `LANGFUSE_PUBLIC_KEY`
 - `LANGFUSE_SECRET_KEY`
 - `LANGFUSE_HOST`
-- `WORKOS_CLIENT_ID`
 - Optional: `WORKOS_JWKS_URL`, `WORKOS_JWT_ISSUER`, `WORKOS_JWT_AUDIENCE`,
   `CORTEX_PROMPT_NAME`, `CORTEX_PROMPT_LABEL`, `OPENROUTER_BASE_URL`,
   `OR_SITE_URL`, `OR_APP_NAME`, `OPENROUTER_TIMEOUT_SECONDS`
@@ -70,7 +68,10 @@ Vercel project, not as GitHub Actions CD secrets.
 - `R2_SECRET_ACCESS_KEY`
 - `URL_TTL_SECONDS`
 - `EPHEMERAL_JWT_SECRET`
-- `WORKOS_CLIENT_ID`
 - Optional: `R2_ENDPOINT`, `MAX_PAYLOAD_BYTES`, `OBJECT_PREFIX_ROOT`,
   `EPHEMERAL_JWT_ISSUER`, `EPHEMERAL_JWT_AUDIENCE`, `WORKOS_JWKS_URL`,
   `WORKOS_JWT_ISSUER`, `WORKOS_JWT_AUDIENCE`, `EPHEMERAL_ALLOWED_USERS`
+
+The WorkOS client id is resolved from HostControl service `wos` extra data
+(`client_id`) for all backend services and must not be configured separately in
+service environments.
