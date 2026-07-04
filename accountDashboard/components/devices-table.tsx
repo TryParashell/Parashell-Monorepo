@@ -33,10 +33,8 @@ export function DevicesTable({
     if (!normalized) {
       return sessions;
     }
-    return sessions.filter(
-      (session) =>
-        session.application.toLowerCase().includes(normalized) ||
-        (session.ipAddress ?? "").toLowerCase().includes(normalized),
+    return sessions.filter((session) =>
+      (session.ipAddress ?? "").toLowerCase().includes(normalized),
     );
   }, [sessions, query]);
 
@@ -49,7 +47,7 @@ export function DevicesTable({
     <div className="flex flex-col gap-4">
       <Input
         type="search"
-        placeholder="Search by device or IP address"
+        placeholder="Search by IP address"
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);
@@ -61,7 +59,7 @@ export function DevicesTable({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Application</TableHead>
+              <TableHead>IP address</TableHead>
               <TableHead>Last active</TableHead>
               <TableHead>First active</TableHead>
               <TableHead className="text-right">Actions</TableHead>
@@ -74,25 +72,18 @@ export function DevicesTable({
                   colSpan={4}
                   className="h-24 text-center text-sm text-muted-foreground"
                 >
-                  No devices found.
+                  No sessions found.
                 </TableCell>
               </TableRow>
             ) : (
               visible.map((session) => {
                 const isCurrent = session.id === currentSessionId;
-                const deviceLabel = session.ipAddress
-                  ? `${session.application} (${session.ipAddress})`
-                  : session.application;
+                const ipLabel = session.ipAddress ?? "Unknown IP";
                 return (
                   <TableRow key={session.id}>
                     <TableCell>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-foreground">
-                          {session.application}
-                        </span>
-                        <span className="text-muted-foreground">
-                          {session.ipAddress ?? "Unknown IP"}
-                        </span>
+                        <span className="text-foreground">{ipLabel}</span>
                         {isCurrent && (
                           <Badge variant="secondary">This device</Badge>
                         )}
@@ -114,7 +105,7 @@ export function DevicesTable({
                       ) : (
                         <RevokeSessionButton
                           sessionId={session.id}
-                          deviceLabel={deviceLabel}
+                          deviceLabel={ipLabel}
                         />
                       )}
                     </TableCell>

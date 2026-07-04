@@ -50,7 +50,6 @@ Configure these on the Account Dashboard Vercel project Production environment:
 Optional:
 
 - `NEXT_PUBLIC_WORKOS_REDIRECT_URI`
-- `WORKOS_DESKTOP_API_KEY`
 - `STRIPE_OVERAGE_PRICE_ID`
 
 If `NEXT_PUBLIC_WORKOS_REDIRECT_URI` is not set, the app derives it from

@@ -1,10 +1,7 @@
 import { verifyWorkosAccessToken } from "@/lib/access-token";
 
-export type ApplicationType = "Desktop" | "Web";
-
 export type DeviceSession = {
   id: string;
-  application: ApplicationType;
   ipAddress: string | null;
   lastActiveAt: string;
   firstActiveAt: string;
@@ -23,24 +20,10 @@ type SessionListResponse = {
   list_metadata?: { after?: string | null };
 };
 
-type ApplicationCredential = {
-  application: ApplicationType;
-  apiKey: string;
-};
-
 const SESSIONS_PAGE_SIZE = 100;
 
-function applicationCredentials(): ApplicationCredential[] {
-  const credentials: ApplicationCredential[] = [];
-  const webKey = process.env.WORKOS_API_KEY?.trim();
-  if (webKey) {
-    credentials.push({ application: "Web", apiKey: webKey });
-  }
-  const desktopKey = process.env.WORKOS_DESKTOP_API_KEY?.trim();
-  if (desktopKey) {
-    credentials.push({ application: "Desktop", apiKey: desktopKey });
-  }
-  return credentials;
+function workosApiKey(): string | null {
+  return process.env.WORKOS_API_KEY?.trim() || null;
 }
 
 async function fetchAllSessions(
@@ -99,6 +82,12 @@ export async function listDeviceSessions(
     return [];
   }
 
+  const apiKey = workosApiKey();
+  if (!apiKey) {
+    console.error("[sessions] WORKOS_API_KEY is not set in the environment");
+    return [];
+  }
+
   const userId = await resolveUserId(accessToken);
   if (!userId) {
     return [];
@@ -107,30 +96,27 @@ export async function listDeviceSessions(
   const now = new Date().toISOString();
   const byId = new Map<string, DeviceSession>();
 
-  for (const { application, apiKey } of applicationCredentials()) {
-    let sessions: WorkOsSession[];
-    try {
-      sessions = await fetchAllSessions(userId, apiKey);
-    } catch (err) {
-      console.error(
-        `[sessions] Failed to list ${application} sessions:`,
-        err instanceof Error ? err.message : err,
-      );
+  let sessions: WorkOsSession[];
+  try {
+    sessions = await fetchAllSessions(userId, apiKey);
+  } catch (err) {
+    console.error(
+      "[sessions] Failed to list sessions:",
+      err instanceof Error ? err.message : err,
+    );
+    return [];
+  }
+
+  for (const session of sessions) {
+    if (session.status !== "active" || byId.has(session.id)) {
       continue;
     }
-
-    for (const session of sessions) {
-      if (session.status !== "active" || byId.has(session.id)) {
-        continue;
-      }
-      byId.set(session.id, {
-        id: session.id,
-        application,
-        ipAddress: session.ip_address ?? null,
-        lastActiveAt: session.updated_at ?? session.created_at ?? now,
-        firstActiveAt: session.created_at ?? session.updated_at ?? now,
-      });
-    }
+    byId.set(session.id, {
+      id: session.id,
+      ipAddress: session.ip_address ?? null,
+      lastActiveAt: session.updated_at ?? session.created_at ?? now,
+      firstActiveAt: session.created_at ?? session.updated_at ?? now,
+    });
   }
 
   return Array.from(byId.values()).sort(
@@ -167,37 +153,39 @@ export async function revokeDeviceSession(
     return false;
   }
 
+  const apiKey = workosApiKey();
+  if (!apiKey) {
+    console.error("[sessions] WORKOS_API_KEY is not set in the environment");
+    return false;
+  }
+
   const userId = await resolveUserId(accessToken);
   if (!userId) {
     return false;
   }
 
-  for (const { application, apiKey } of applicationCredentials()) {
-    let sessions: WorkOsSession[];
-    try {
-      sessions = await fetchAllSessions(userId, apiKey);
-    } catch (err) {
-      console.error(
-        `[sessions] Failed to verify ${application} session ownership:`,
-        err instanceof Error ? err.message : err,
-      );
-      continue;
-    }
-
-    if (!sessions.some((session) => session.id === sessionId)) {
-      continue;
-    }
-
-    try {
-      return await revokeWithKey(sessionId, apiKey);
-    } catch (err) {
-      console.error(
-        "[sessions] Failed to revoke session:",
-        err instanceof Error ? err.message : err,
-      );
-      return false;
-    }
+  let sessions: WorkOsSession[];
+  try {
+    sessions = await fetchAllSessions(userId, apiKey);
+  } catch (err) {
+    console.error(
+      "[sessions] Failed to verify session ownership:",
+      err instanceof Error ? err.message : err,
+    );
+    return false;
   }
 
-  return false;
+  if (!sessions.some((session) => session.id === sessionId)) {
+    return false;
+  }
+
+  try {
+    return await revokeWithKey(sessionId, apiKey);
+  } catch (err) {
+    console.error(
+      "[sessions] Failed to revoke session:",
+      err instanceof Error ? err.message : err,
+    );
+    return false;
+  }
 }
