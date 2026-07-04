@@ -20,37 +20,46 @@
 # *                                                                         	    *
 # ********************************************************************************
 
-"""
-Initialise the Agent module's gui counterpart
-"""
+"""Initialise the Agent module's GUI counterpart."""
+
+from __future__ import annotations
 
 import atexit
 import os
 import sys
+from typing import TYPE_CHECKING
 
 import FreeCAD
 import FreeCADGui
-
 from PySide6 import QtCore, QtWidgets
 
 import agent_config
 import ags
 import hostcontrol
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import ModuleType
+
+_STARTUP_DELAY_MS = 1000
+_WINDOW_POLL_INTERVAL_MS = 500
+_RETRY_INTERVAL_MS = 5000
+_STATUS_MARGIN_PX = 16
+
 _singleton = None
 _auth_core_cache = None
 _auth_warning_printed = False
 
 
-def _module_dir():
+def _module_dir() -> str:
     return os.path.dirname(os.path.abspath(__file__))
 
 
-def _module_root():
+def _module_root() -> str:
     return os.path.dirname(_module_dir())
 
 
-def _sibling_dir(*names):
+def _sibling_dir(*names: str) -> str | None:
     root = _module_root()
     for name in names:
         path = os.path.join(root, name)
@@ -69,7 +78,7 @@ def _sibling_dir(*names):
     return None
 
 
-def _has_module(directory, module_name):
+def _has_module(directory: str | None, module_name: str) -> bool:
     if not directory or not os.path.isdir(directory):
         return False
     try:
@@ -83,7 +92,7 @@ def _has_module(directory, module_name):
     return False
 
 
-def _resolve_bridge_dir():
+def _resolve_bridge_dir() -> str | None:
     sibling = _sibling_dir("Bridge", "bridge")
     if _has_module(sibling, "bridge"):
         return sibling
@@ -100,7 +109,7 @@ def _resolve_bridge_dir():
     return None
 
 
-def _resolve_auth_core():
+def _resolve_auth_core() -> ModuleType | None:
     global _auth_core_cache
     if _auth_core_cache is not None:
         return _auth_core_cache
@@ -118,8 +127,8 @@ def _resolve_auth_core():
         return None
 
 
-def _build_auth_provider():
-    def provider():
+def _build_auth_provider() -> Callable[[], dict[str, object] | None]:
+    def provider() -> dict[str, object] | None:
         global _auth_warning_printed
         try:
             auth_core = _resolve_auth_core()
@@ -154,7 +163,7 @@ def _build_auth_provider():
 
 
 class AgentSidebar:
-    def __init__(self):
+    def __init__(self) -> None:
         self._dock = None
         self._stack = None
         self._status_label = None
@@ -170,7 +179,7 @@ class AgentSidebar:
         self._retry_forwarder = None
         self._quit_forwarder = None
 
-    def start(self):
+    def start(self) -> None:
         if hostcontrol.is_killed():
             return
         hostcontrol.register_kill(self._kill)
@@ -179,10 +188,10 @@ class AgentSidebar:
         self._launch()
         self._register_shutdown_hooks()
 
-    def _main_window(self):
+    def _main_window(self) -> QtWidgets.QMainWindow | None:
         return FreeCADGui.getMainWindow()
 
-    def _build_ui(self):
+    def _build_ui(self) -> None:
         main_window = self._main_window()
         if main_window is None:
             return
@@ -215,7 +224,12 @@ class AgentSidebar:
         status = QtWidgets.QLabel("Connecting to the Parashell Agent...")
         status.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         status.setWordWrap(True)
-        status.setContentsMargins(16, 16, 16, 16)
+        status.setContentsMargins(
+            _STATUS_MARGIN_PX,
+            _STATUS_MARGIN_PX,
+            _STATUS_MARGIN_PX,
+            _STATUS_MARGIN_PX,
+        )
         stack.addWidget(status)
 
         host = QtWidgets.QWidget(content)
@@ -246,7 +260,7 @@ class AgentSidebar:
 
         self._build_toolbar()
 
-    def _build_toolbar(self):
+    def _build_toolbar(self) -> None:
         main_window = self._main_window()
         if main_window is None or self._dock is None:
             return
@@ -270,13 +284,13 @@ class AgentSidebar:
         toolbar.addAction(action)
         self._toolbar = toolbar
 
-    def _set_status(self, message):
+    def _set_status(self, message: str) -> None:
         if self._status_label is not None:
             self._status_label.setText(message)
         if self._stack is not None and self._status_label is not None:
             self._stack.setCurrentWidget(self._status_label)
 
-    def _launch(self):
+    def _launch(self) -> None:
         if self._shutting_down or self._host_widget is None:
             return
 
@@ -348,7 +362,7 @@ class AgentSidebar:
         QtCore.QTimer.singleShot(0, widget.load)
         FreeCAD.Console.PrintMessage("Parashell Agent: sidebar active.\n")
 
-    def _kill(self):
+    def _kill(self) -> None:
         self._shutting_down = True
         if self._retry_timer is not None:
             self._retry_timer.stop()
@@ -380,7 +394,7 @@ class AgentSidebar:
         self._host_widget = None
         self._host_layout = None
 
-    def _on_bridge_log(self, line):
+    def _on_bridge_log(self, line: str) -> None:
         if self._logging:
             return
         self._logging = True
@@ -389,22 +403,22 @@ class AgentSidebar:
         finally:
             self._logging = False
 
-    def _schedule_retry(self):
+    def _schedule_retry(self) -> None:
         if self._shutting_down:
             return
         if self._retry_timer is None:
             self._retry_timer = QtCore.QTimer()
             self._retry_timer.setSingleShot(True)
             self._retry_forwarder = ags.connect(self._retry_timer.timeout, self._launch)
-        self._retry_timer.start(5000)
+        self._retry_timer.start(_RETRY_INTERVAL_MS)
 
-    def _register_shutdown_hooks(self):
+    def _register_shutdown_hooks(self) -> None:
         atexit.register(self.shutdown)
         app = QtWidgets.QApplication.instance()
         if app is not None:
             self._quit_forwarder = ags.connect(app.aboutToQuit, self.shutdown)
 
-    def shutdown(self):
+    def shutdown(self) -> None:
         if self._shutting_down:
             return
         self._shutting_down = True
@@ -414,15 +428,15 @@ class AgentSidebar:
             self._widget.shutdown()
 
 
-def _start():
+def _start() -> None:
     global _singleton
     if _singleton is not None:
         return
     if FreeCADGui.getMainWindow() is None:
-        QtCore.QTimer.singleShot(500, _start)
+        QtCore.QTimer.singleShot(_WINDOW_POLL_INTERVAL_MS, _start)
         return
     _singleton = AgentSidebar()
     _singleton.start()
 
 
-QtCore.QTimer.singleShot(1000, _start)
+QtCore.QTimer.singleShot(_STARTUP_DELAY_MS, _start)
