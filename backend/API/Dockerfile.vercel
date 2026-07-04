@@ -18,4 +18,4 @@ COPY favicon.ico favicon.png favicon.svg /app/
 EXPOSE 80
 
 ENTRYPOINT ["sh", "-c"]
-CMD ["/app/.venv/bin/python /app/startup.py && exec /app/.venv/bin/litellm --config /app/generated_config.yaml --host 0.0.0.0 --port ${PORT:-80} --num_workers 1"]
+CMD ["/app/.venv/bin/python /app/startup.py && exec /app/.venv/bin/litellm --config /app/generated_config.yaml --host 0.0.0.0 --port ${PORT:-80} --num_workers 1 --run_gunicorn --max_requests_before_restart 2000000"]
