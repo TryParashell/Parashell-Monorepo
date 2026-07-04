@@ -10,7 +10,7 @@ from fastapi import Request
 from litellm.proxy._types import ProxyException, UserAPIKeyAuth
 
 _CLOCK_LEEWAY_SECONDS = 10
-_DEFAULT_WORKOS_ISSUER = "https://api.workos.com"
+_WORKOS_API_BASE = "https://api.workos.com"
 _DEFAULT_HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 _HOSTCONTROL_SCHEMA = 1
 _HOSTCONTROL_USER_AGENT = "PS-API/0.1.0"
@@ -67,6 +67,10 @@ def _workos_client_id() -> str:
     return _hostcontrol_extra(_WOS_SERVICE_ID, "client_id")
 
 
+def _default_workos_issuer(client_id: str) -> str:
+    return f"{_WORKOS_API_BASE}/user_management/{client_id}"
+
+
 @lru_cache(maxsize=1)
 def _jwks_client() -> jwt.PyJWKClient:
     client_id = _workos_client_id()
@@ -85,7 +89,7 @@ def _decode_workos_access_token(token: str) -> dict:
             token,
             signing_key.key,
             algorithms=["RS256"],
-            issuer=_env("WORKOS_JWT_ISSUER") or _DEFAULT_WORKOS_ISSUER,
+            issuer=_env("WORKOS_JWT_ISSUER") or _default_workos_issuer(client_id),
             audience=audience or None,
             leeway=_CLOCK_LEEWAY_SECONDS,
             options={"require": ["exp", "sub"], "verify_aud": bool(audience)},
