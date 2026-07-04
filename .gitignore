@@ -14,6 +14,9 @@ local.properties
 .settings/
 .loadpath
 .recommenders
+.pnpm-store/
+.kiro_dbg/
+.vscode/
 
 .DS_Store/
 
