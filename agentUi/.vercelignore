@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.next
+node_modules
+*.tsbuildinfo
+.github
+.kiro
+.vscode
+DESIGN.md
+README.md
