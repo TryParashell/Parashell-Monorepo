@@ -44,7 +44,30 @@ def _module_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
-def _has_bridge_module(directory):
+def _module_root():
+    return os.path.dirname(_module_dir())
+
+
+def _sibling_dir(*names):
+    root = _module_root()
+    for name in names:
+        path = os.path.join(root, name)
+        if os.path.isdir(path):
+            return path
+    try:
+        entries = os.listdir(root)
+    except OSError:
+        return None
+    wanted = {name.lower() for name in names}
+    for entry in entries:
+        if entry.lower() in wanted:
+            path = os.path.join(root, entry)
+            if os.path.isdir(path):
+                return path
+    return None
+
+
+def _has_module(directory, module_name):
     if not directory or not os.path.isdir(directory):
         return False
     try:
@@ -53,14 +76,14 @@ def _has_bridge_module(directory):
         return False
     for entry in entries:
         root, ext = os.path.splitext(entry)
-        if ext in (".py", ".pyd", ".so") and root.split(".")[0] == "bridge":
+        if ext in (".py", ".pyd", ".so") and root.split(".")[0] == module_name:
             return True
     return False
 
 
 def _resolve_bridge_dir():
-    sibling = os.path.join(os.path.dirname(_module_dir()), "Bridge")
-    if _has_bridge_module(sibling):
+    sibling = _sibling_dir("Bridge", "bridge")
+    if _has_module(sibling, "bridge"):
         return sibling
 
     for getter in ("getUserAppDataDir", "getResourceDir", "getHomePath"):
@@ -68,9 +91,10 @@ def _resolve_bridge_dir():
             base = getattr(FreeCAD, getter)()
         except Exception:
             continue
-        candidate = os.path.join(base, "Mod", "Bridge")
-        if _has_bridge_module(candidate):
-            return candidate
+        for name in ("Bridge", "bridge"):
+            candidate = os.path.join(base, "Mod", name)
+            if _has_module(candidate, "bridge"):
+                return candidate
     return None
 
 
@@ -82,7 +106,7 @@ def _resolve_auth_core():
     except Exception:
         pass
 
-    sibling = os.path.join(os.path.dirname(_module_dir()), "Auth")
+    sibling = _sibling_dir("Auth", "auth")
     if os.path.isdir(sibling):
         if sibling not in sys.path:
             sys.path.insert(0, sibling)
