@@ -10,6 +10,7 @@ RUN uv pip install --python /app/.venv/bin/python --no-cache -r /app/requirement
     && rm /usr/local/bin/uv
 
 COPY startup.py /app/startup.py
+COPY bootstrap_proxy.py /app/bootstrap_proxy.py
 COPY langfuse_prompt_hook.py /app/langfuse_prompt_hook.py
 COPY custom_auth.py /app/custom_auth.py
 COPY favicon_routes.py /app/favicon_routes.py
@@ -18,4 +19,4 @@ COPY favicon.ico favicon.png favicon.svg /app/
 EXPOSE 80
 
 ENTRYPOINT ["sh", "-c"]
-CMD ["/app/.venv/bin/python /app/startup.py && exec /app/.venv/bin/litellm --config /app/generated_config.yaml --host 0.0.0.0 --port ${PORT:-80} --num_workers 1 --run_gunicorn --max_requests_before_restart 2000000"]
+CMD ["exec /app/.venv/bin/uvicorn bootstrap_proxy:app --host 0.0.0.0 --port ${PORT:-80}"]
