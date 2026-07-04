@@ -45,6 +45,7 @@ const EFFORT_TIER_ORDER = [
   "medium",
   "high",
   "xhigh",
+  "max",
 ] as const;
 
 function normalizeEffortLevels(levels: string[] | undefined): string[] {
