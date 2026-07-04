@@ -1,7 +1,7 @@
 import { authenticateRequest } from "@/lib/auth/access-token";
 import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
 
-export const runtime = "edge";
+export const runtime = "nodejs";
 export const maxDuration = 120;
 
 type OpenAIModel = {
