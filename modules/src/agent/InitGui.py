@@ -58,8 +58,27 @@ def _has_bridge_module(directory):
     return False
 
 
+def _sibling_module_dir(*names):
+    base = os.path.dirname(_module_dir())
+    for name in names:
+        candidate = os.path.join(base, name)
+        if os.path.isdir(candidate):
+            return candidate
+    try:
+        entries = os.listdir(base)
+    except OSError:
+        return None
+    wanted = {name.lower() for name in names}
+    for entry in entries:
+        if entry.lower() in wanted:
+            candidate = os.path.join(base, entry)
+            if os.path.isdir(candidate):
+                return candidate
+    return None
+
+
 def _resolve_bridge_dir():
-    sibling = os.path.join(os.path.dirname(_module_dir()), "Bridge")
+    sibling = _sibling_module_dir("Bridge", "bridge")
     if _has_bridge_module(sibling):
         return sibling
 
@@ -68,9 +87,10 @@ def _resolve_bridge_dir():
             base = getattr(FreeCAD, getter)()
         except Exception:
             continue
-        candidate = os.path.join(base, "Mod", "Bridge")
-        if _has_bridge_module(candidate):
-            return candidate
+        for name in ("Bridge", "bridge"):
+            candidate = os.path.join(base, "Mod", name)
+            if _has_bridge_module(candidate):
+                return candidate
     return None
 
 
@@ -82,7 +102,7 @@ def _resolve_auth_core():
     except Exception:
         pass
 
-    sibling = os.path.join(os.path.dirname(_module_dir()), "Auth")
+    sibling = _sibling_module_dir("Auth", "auth")
     if os.path.isdir(sibling):
         if sibling not in sys.path:
             sys.path.insert(0, sibling)
