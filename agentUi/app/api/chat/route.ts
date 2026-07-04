@@ -20,7 +20,7 @@ import { authenticateRequest } from "@/lib/auth/access-token";
 import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
 
 export const runtime = "edge";
-export const maxDuration = 30;
+export const maxDuration = 120;
 
 const VALID_EFFORTS: ReasoningEffort[] = [
   "minimal",
