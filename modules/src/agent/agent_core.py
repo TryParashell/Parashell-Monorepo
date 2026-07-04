@@ -4,6 +4,27 @@ import os
 import sys
 import threading
 
+
+def _configure_chromium_flags() -> None:
+    flags = [
+        flag
+        for flag in os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").split()
+        if flag not in ("--disable-gpu", "--disable-gpu-compositing")
+    ]
+    for flag in (
+        "--disable-background-timer-throttling",
+        "--disable-renderer-backgrounding",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-gpu-process-crash-limit",
+        "--log-level=3",
+    ):
+        if flag not in flags:
+            flags.append(flag)
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(flags).strip()
+
+
+_configure_chromium_flags()
+
 from PySide6 import QtCore, QtWidgets
 from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtWebChannel import QWebChannel
@@ -19,12 +40,6 @@ import mcp.types as mcp_types
 from mcp.shared.message import SessionMessage
 
 import agent_config
-
-_existing_chromium_flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
-if "--log-level" not in _existing_chromium_flags:
-    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (
-        _existing_chromium_flags + " --log-level=3 --disable-gpu-process-crash-limit"
-    ).strip()
 
 
 class _QuietWebEnginePage(QWebEnginePage):

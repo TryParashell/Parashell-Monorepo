@@ -33,11 +33,16 @@ import parashell_telemetry
 parashell_telemetry.install("Agent")
 
 _chromium_flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").split()
+_chromium_flags = [
+    _flag
+    for _flag in _chromium_flags
+    if _flag not in ("--disable-gpu", "--disable-gpu-compositing")
+]
 for _flag in (
-    "--disable-gpu-compositing",
     "--disable-background-timer-throttling",
     "--disable-renderer-backgrounding",
     "--disable-backgrounding-occluded-windows",
+    "--disable-gpu-process-crash-limit",
 ):
     if _flag not in _chromium_flags:
         _chromium_flags.append(_flag)
