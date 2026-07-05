@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SOURCE_DIR: modules/src
+  SOURCE_DIR: modules/cyt
   TARGET_REPO: TryParashell/Parashell
   TARGET_PATH: src/Mod
 
