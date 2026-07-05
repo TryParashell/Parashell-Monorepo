@@ -52,7 +52,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          source_root="src/${SOURCE_DIR}"
+          source_root="source/${SOURCE_DIR}"
           target_root="target/${TARGET_PATH}"
           if [ ! -d "$source_root" ]; then
             echo "Source directory '$source_root' not found" >&2
