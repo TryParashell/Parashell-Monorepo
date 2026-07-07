@@ -57,7 +57,7 @@ function ToolCallsGroupImpl({ indices, children }: ToolCallsGroupProps) {
       data-slot="tool-calls-group-root"
       open={open}
       onOpenChange={handleOpenChange}
-      className="aui-tool-calls-group-root mb-3 w-full"
+      className="aui-tool-calls-group-root my-2 w-full"
       style={
         {
           "--animation-duration": `${ANIMATION_DURATION}ms`,
