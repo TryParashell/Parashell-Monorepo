@@ -24,7 +24,10 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
-from xmlrpc.server import SimpleXMLRPCRequestHandler, SimpleXMLRPCServer  # nosec B411 - local authenticated bridge server.
+from xmlrpc.server import (
+    SimpleXMLRPCRequestHandler,
+    SimpleXMLRPCServer,
+)  # nosec B411 - local authenticated bridge server.
 
 import discovery
 
@@ -1402,6 +1405,22 @@ def _merge_bbox(
     merged["y_length"] = merged["y_max"] - merged["y_min"]
     merged["z_length"] = merged["z_max"] - merged["z_min"]
     return merged
+
+
+def _object_issues_light(obj) -> list[str]:
+    issues: list[str] = []
+    state = list(getattr(obj, "State", []) or [])
+    for token in state:
+        if token in _FAILURE_STATE_TOKENS and token not in ("Touched",):
+            issues.append(f"state:{token}")
+    try:
+        if hasattr(obj, "mustExecute") and bool(obj.mustExecute()):
+            issues.append("must_execute")
+        elif hasattr(obj, "MustExecute") and bool(getattr(obj, "MustExecute")):
+            issues.append("must_execute")
+    except Exception:
+        pass
+    return issues
 
 
 def _object_health(obj) -> dict[str, Any]:
@@ -3187,7 +3206,7 @@ def _collect_feature_links(obj) -> list[dict[str, Any]]:
     return links
 
 
-def _serialize_feature_node(obj) -> dict[str, Any]:
+def _serialize_feature_node(obj, light: bool = False) -> dict[str, Any]:
     type_id = str(getattr(obj, "TypeId", ""))
     node: dict[str, Any] = {
         "name": obj.Name,
@@ -3205,7 +3224,7 @@ def _serialize_feature_node(obj) -> dict[str, Any]:
     except Exception:
         node["must_execute"] = False
 
-    shape = getattr(obj, "Shape", None)
+    shape = None if light else getattr(obj, "Shape", None)
     if shape is not None:
         try:
             is_null = bool(shape.isNull())
@@ -3265,7 +3284,9 @@ def _feature_category(type_id: str) -> str:
     return "Other"
 
 
-def _serialize_partdesign_body(body, tracked: set[str]) -> dict[str, Any]:
+def _serialize_partdesign_body(
+    body, tracked: set[str], light: bool = False
+) -> dict[str, Any]:
     tracked.add(body.Name)
 
     group = list(getattr(body, "Group", []) or [])
@@ -3279,7 +3300,7 @@ def _serialize_partdesign_body(body, tracked: set[str]) -> dict[str, Any]:
 
     for child in group:
         tracked.add(child.Name)
-        node = _serialize_feature_node(child)
+        node = _serialize_feature_node(child, light)
         node["is_tip"] = child.Name == tip_name
         type_id = str(getattr(child, "TypeId", ""))
 

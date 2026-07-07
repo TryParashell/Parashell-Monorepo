@@ -10,7 +10,10 @@ def get_world_state(
     include_feature_tree: bool = True,
     include_geometry: bool = True,
     max_objects: int = 400,
+    no_vp: bool = False,
 ) -> dict[str, Any]:
+    use_geometry = include_geometry and not no_vp
+
     def task():
         try:
             if doc_name:
@@ -41,8 +44,12 @@ def get_world_state(
                     type_id = str(getattr(obj, "TypeId", ""))
                     category = _feature_category(type_id)
                     category_counts[category] = category_counts.get(category, 0) + 1
-                    health = _object_health(obj)
-                    issues = health.get("issues", []) or []
+                    if no_vp:
+                        health = None
+                        issues = _object_issues_light(obj)
+                    else:
+                        health = _object_health(obj)
+                        issues = health.get("issues", []) or []
                     if issues:
                         unhealthy += 1
 
@@ -75,7 +82,7 @@ def get_world_state(
                             / math.pi,
                         }
 
-                    if include_geometry:
+                    if use_geometry and health is not None:
                         shape_info = health.get("shape")
                         if isinstance(shape_info, dict):
                             bbox = shape_info.get("bbox")
@@ -115,7 +122,7 @@ def get_world_state(
                         if str(getattr(o, "TypeId", "")).startswith("PartDesign::Body")
                     ]
                     doc_report["bodies"] = [
-                        _serialize_partdesign_body(b, tracked) for b in bodies
+                        _serialize_partdesign_body(b, tracked, no_vp) for b in bodies
                     ]
 
                 documents.append(doc_report)

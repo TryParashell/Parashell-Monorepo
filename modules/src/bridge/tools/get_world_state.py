@@ -11,6 +11,7 @@ def get_world_state(
     include_feature_tree: bool = True,
     include_geometry: bool = True,
     max_objects: int = 400,
+    no_vp: bool = False,
 ) -> list[TextContent]:
     """Capture a complete structured digest of the current Parashell scene as text.
 
@@ -46,10 +47,15 @@ def get_world_state(
         include_geometry: Include per-object volume/area/counts/bbox and the model bbox. Default True.
         max_objects: Cap the number of objects detailed per document (newest beyond the
                      cap are summarized in counts only). Default 400.
+        no_vp: When True, skip all viewport/shape introspection (per-object shape health,
+               geometry, and feature-node shape summaries) so the digest never touches
+               the 3D view or blocks it. Returns lightweight object entries (name, label,
+               type_id, category, visibility, state-based issues) plus the feature tree
+               structure. Use for cheap, non-blocking scans. Default False.
     """
     try:
         res = get_parashell_connection().get_world_state(
-            doc_name, include_feature_tree, include_geometry, max_objects
+            doc_name, include_feature_tree, include_geometry, max_objects, no_vp
         )
         if not res.get("success"):
             return text_response(f"Failed to get world state: {res.get('error')}")

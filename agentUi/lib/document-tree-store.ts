@@ -316,6 +316,7 @@ async function fetchWorldState(): Promise<{
   const result = await mcpConnection.callTool("get_world_state", {
     include_geometry: false,
     include_feature_tree: true,
+    no_vp: true,
   });
   if (result.isError) {
     throw new Error(

@@ -980,9 +980,10 @@ class ParashellConnection:
         include_feature_tree: bool,
         include_geometry: bool,
         max_objects: int,
+        no_vp: bool = False,
     ) -> dict[str, Any]:
         return self.server.get_world_state(
-            doc_name, include_feature_tree, include_geometry, max_objects
+            doc_name, include_feature_tree, include_geometry, max_objects, no_vp
         )
 
     def get_feature_tree(
