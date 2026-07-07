@@ -18,13 +18,16 @@
     "services": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["ctx", "eph", "api", "elo", "wos", "app", "img"],
+      "required": ["ctx", "eph", "api", "elo", "wos", "app", "img", "rec"],
       "properties": {
         "ctx": {
           "$ref": "#/$defs/plainService"
         },
         "eph": {
           "$ref": "#/$defs/plainService"
+        },
+        "rec": {
+          "$ref": "#/$defs/receptionService"
         },
         "api": {
           "$ref": "#/$defs/apiService"
@@ -159,6 +162,36 @@
               "$ref": "#/$defs/host"
             },
             "callback_path": {
+              "$ref": "#/$defs/path"
+            }
+          }
+        }
+      }
+    },
+    "receptionService": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "desc", "host", "ver", "extra_data"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "desc": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "host": {
+          "$ref": "#/$defs/host"
+        },
+        "ver": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extra_data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["report_path"],
+          "properties": {
+            "report_path": {
               "$ref": "#/$defs/path"
             }
           }

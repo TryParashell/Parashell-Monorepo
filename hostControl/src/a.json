@@ -30,6 +30,15 @@
       "host": "api4.parashell.cloud",
       "ver": 0
     },
+    "rec": {
+      "name": "reception",
+      "desc": "Agent-reported software issue intake, filed as GitHub issues",
+      "host": "api5.parashell.cloud",
+      "ver": 0,
+      "extra_data": {
+        "report_path": "/report"
+      }
+    },
     "wos": {
       "name": "oauth",
       "desc": "WorkOS Auth",

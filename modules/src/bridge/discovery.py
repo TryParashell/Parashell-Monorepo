@@ -4,6 +4,7 @@ import ctypes
 import hmac
 import json
 import os
+import ssl
 import sys
 import tempfile
 import threading
@@ -26,6 +27,7 @@ BRIDGE_USER_AGENT = "PS-Bridge/" + BRIDGE_VERSION
 
 CORTEX_SERVICE_ID = "ctx"
 APP_SERVICE_ID = "app"
+RECEPTION_SERVICE_ID = "rec"
 
 
 class DiscoveryError(RuntimeError):
@@ -310,3 +312,27 @@ def discover_cortex_url() -> str:
 
 def discover_app_url() -> str:
     return _service_url(_fetch_hostcontrol_host(APP_SERVICE_ID))
+
+
+def discover_reception_url() -> str:
+    service = hostcontrol.fetch_service(RECEPTION_SERVICE_ID, BRIDGE_USER_AGENT)
+    host = service.get("host")
+    if not isinstance(host, str) or not host:
+        raise ValueError("HostControl service " + RECEPTION_SERVICE_ID + " has no host")
+    base = _service_url(host).rstrip("/")
+    report_path = "/report"
+    extra = service.get("extra_data")
+    if isinstance(extra, dict):
+        candidate = extra.get("report_path")
+        if isinstance(candidate, str) and candidate.startswith("/"):
+            report_path = candidate
+    return base + report_path
+
+
+def verifying_ssl_context() -> ssl.SSLContext:
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()

@@ -19,6 +19,7 @@ on:
           - API
           - Cortex
           - Ephemeral
+          - Reception
 
 permissions:
   contents: read
@@ -53,6 +54,7 @@ jobs:
               {"service": "API", "directory": "backend/API", "secret_prefix": "API_CD"},
               {"service": "Cortex", "directory": "backend/Cortex", "secret_prefix": "CORTEX_CD"},
               {"service": "Ephemeral", "directory": "backend/Ephemeral", "secret_prefix": "EPHEMERAL_CD"},
+              {"service": "Reception", "directory": "backend/Reception", "secret_prefix": "RECEPTION_CD"},
           ]
 
           selected = os.environ.get("SELECTED_SERVICE") or "all"
@@ -108,6 +110,9 @@ jobs:
       EPHEMERAL_CD_VERCEL_TOKEN: ${{ secrets.EPHEMERAL_CD_VERCEL_TOKEN }}
       EPHEMERAL_CD_VERCEL_ORG_ID: ${{ secrets.EPHEMERAL_CD_VERCEL_ORG_ID }}
       EPHEMERAL_CD_VERCEL_PROJECT_ID: ${{ secrets.EPHEMERAL_CD_VERCEL_PROJECT_ID }}
+      RECEPTION_CD_VERCEL_TOKEN: ${{ secrets.RECEPTION_CD_VERCEL_TOKEN }}
+      RECEPTION_CD_VERCEL_ORG_ID: ${{ secrets.RECEPTION_CD_VERCEL_ORG_ID }}
+      RECEPTION_CD_VERCEL_PROJECT_ID: ${{ secrets.RECEPTION_CD_VERCEL_PROJECT_ID }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -144,6 +149,11 @@ jobs:
               VERCEL_TOKEN="${EPHEMERAL_CD_VERCEL_TOKEN:-}"
               VERCEL_ORG_ID="${EPHEMERAL_CD_VERCEL_ORG_ID:-}"
               VERCEL_PROJECT_ID="${EPHEMERAL_CD_VERCEL_PROJECT_ID:-}"
+              ;;
+            RECEPTION_CD)
+              VERCEL_TOKEN="${RECEPTION_CD_VERCEL_TOKEN:-}"
+              VERCEL_ORG_ID="${RECEPTION_CD_VERCEL_ORG_ID:-}"
+              VERCEL_PROJECT_ID="${RECEPTION_CD_VERCEL_PROJECT_ID:-}"
               ;;
             *)
               echo "Unknown backend service '$SERVICE'" >&2
