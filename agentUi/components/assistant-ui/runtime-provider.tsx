@@ -4,6 +4,7 @@ import * as React from "react";
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import {
   AssistantChatTransport,
+  createResumableSessionStorage,
   useChatRuntime,
 } from "@assistant-ui/react-ai-sdk";
 import { lastAssistantMessageIsCompleteWithToolCalls } from "ai";
@@ -16,6 +17,8 @@ import { useSelectionContext } from "@/lib/use-selection-context";
 import { useChatTitleTool } from "@/lib/chat-title-tool";
 import { useFollowUpTool } from "@/lib/follow-up-tool";
 import { useChatSessionSaver } from "@/lib/chat-session-sync";
+
+const resumableStorage = createResumableSessionStorage();
 
 export function RuntimeProvider({ children }: { children: React.ReactNode }) {
   const selectedModelRef = React.useRef<string | null>(
@@ -48,6 +51,19 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
     () =>
       new AssistantChatTransport({
         api: "/api/chat",
+        resumable: {
+          storage: resumableStorage,
+          resumeApi: (streamId) =>
+            `/api/chat/resume/${encodeURIComponent(streamId)}`,
+        },
+        prepareReconnectToStreamRequest: () => {
+          const token = useAuthStore.getState().getAccessToken();
+          const headers: Record<string, string> = {};
+          if (token) {
+            headers.Authorization = `Bearer ${token}`;
+          }
+          return { headers };
+        },
         prepareSendMessagesRequest: ({
           id,
           messages,

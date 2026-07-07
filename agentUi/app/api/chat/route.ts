@@ -15,11 +15,17 @@ import {
 } from "@/lib/openrouter-reasoning";
 import { applyImageContextWindow, isOpenAiModel } from "@/lib/image-context";
 import { offloadImagesInMessages } from "@/lib/ephemeral-offload";
+import { RESUMABLE_STREAM_ID_HEADER } from "assistant-stream/resumable";
+
 import { extractReadableError } from "@/lib/error-message";
 import { authenticateRequest } from "@/lib/auth/access-token";
 import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
+import {
+  createOwnedStreamId,
+  getResumableStreamContext,
+} from "@/lib/resumable-stream";
 
-export const runtime = "edge";
+export const runtime = "nodejs";
 export const maxDuration = 120;
 
 const VALID_EFFORTS: ReasoningEffort[] = [
@@ -150,7 +156,7 @@ export async function POST(req: Request) {
     },
   });
 
-  return result.toUIMessageStreamResponse({
+  const uiResponse = result.toUIMessageStreamResponse({
     sendReasoning: true,
     onError: extractReadableError,
     messageMetadata: ({ part }) => {
@@ -170,5 +176,26 @@ export async function POST(req: Request) {
       }
       return undefined;
     },
+  });
+
+  const sourceBody = uiResponse.body;
+  if (!sourceBody) {
+    return uiResponse;
+  }
+
+  const streamId = createOwnedStreamId(userId);
+  const resumableContext = await getResumableStreamContext();
+  const resumableStream = await resumableContext.run(
+    streamId,
+    () => sourceBody,
+  );
+
+  const headers = new Headers(uiResponse.headers);
+  headers.set(RESUMABLE_STREAM_ID_HEADER, streamId);
+
+  return new Response(resumableStream, {
+    status: uiResponse.status,
+    statusText: uiResponse.statusText,
+    headers,
   });
 }
