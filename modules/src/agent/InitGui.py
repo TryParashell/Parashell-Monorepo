@@ -93,7 +93,7 @@ def _has_module(directory: str | None, module_name: str) -> bool:
 
 
 def _resolve_bridge_dir() -> str | None:
-    sibling = _sibling_dir("Bridge", "bridge")
+    sibling = _sibling_dir("bridge")
     if _has_module(sibling, "bridge"):
         return sibling
 
@@ -102,7 +102,7 @@ def _resolve_bridge_dir() -> str | None:
             base = getattr(FreeCAD, getter)()
         except Exception:
             continue
-        for name in ("Bridge", "bridge"):
+        for name in ("bridge",):
             candidate = os.path.join(base, "Mod", name)
             if _has_module(candidate, "bridge"):
                 return candidate
@@ -114,7 +114,7 @@ def _resolve_auth_core() -> ModuleType | None:
     if _auth_core_cache is not None:
         return _auth_core_cache
 
-    sibling = _sibling_dir("Auth", "auth")
+    sibling = _sibling_dir("auth")
     if sibling and os.path.isdir(sibling) and sibling not in sys.path:
         sys.path.insert(0, sibling)
 

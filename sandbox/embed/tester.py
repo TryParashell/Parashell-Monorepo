@@ -13,7 +13,7 @@ def main():
         mcp_command=r"C:\Program Files\Parashell 1.2\bin\python.exe",
         mcp_args=[
             "-c",
-            "import sys; sys.path.insert(0, r'C:\\Program Files\\Parashell 1.2\\Mod\\Bridge'); import bridge; bridge.main()"
+            "import sys; sys.path.insert(0, r'C:\\Program Files\\Parashell 1.2\\Mod\\bridge'); import bridge; bridge.main()",
         ],
     )
     window.resize(400, 800)
