@@ -40,6 +40,15 @@ def execute_code(
     transaction_create, pass its id here, then transaction_apply to persist the
     changes or transaction_cancel to roll them back.
 
+    Prefer this for targeted, filtered reads instead of dumping whole objects: when
+    you only need a few fields across many objects (e.g. the volume of every Pad, or
+    the names of objects with errors), run a read-only snippet that computes and
+    print()s just those values, then transaction_cancel. The captured stdout is
+    returned to you, so a filtered query costs far fewer tokens than get_objects or a
+    full get_world_state. Use get_world_state(delta=True) / get_sketch for their
+    dedicated purposes and reserve broad get_objects dumps for when you truly need
+    every property.
+
     Args:
         code: The Python code to execute inside Parashell's interpreter.
         reason: A non-technical, straight-to-the-point explanation of why you

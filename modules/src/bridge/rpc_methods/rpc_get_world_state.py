@@ -1,6 +1,48 @@
 from __future__ import annotations
 
+import hashlib
+import json as _json
+
 from rpc import *
+
+
+_WORLD_STATE_DELTA_CACHE: dict[str, dict[str, Any]] = {}
+
+
+def _entry_hash(entry: dict[str, Any]) -> str:
+    payload = _json.dumps(entry, sort_keys=True, default=str)
+    return hashlib.sha1(payload.encode("utf-8")).hexdigest()
+
+
+def _apply_delta(doc_report: dict[str, Any], signature: str) -> None:
+    name = doc_report["name"]
+    entries = doc_report.get("objects", []) or []
+    current = {e["name"]: _entry_hash(e) for e in entries}
+    entries_by_name = {e["name"]: e for e in entries}
+
+    cached = _WORLD_STATE_DELTA_CACHE.get(name)
+    _WORLD_STATE_DELTA_CACHE[name] = {"sig": signature, "objects": current}
+
+    if not cached or cached.get("sig") != signature:
+        doc_report["delta"] = True
+        doc_report["delta_seeded"] = True
+        return
+
+    prev = cached.get("objects", {})
+    added = [entries_by_name[n] for n in current if n not in prev]
+    modified = [
+        entries_by_name[n] for n in current if n in prev and current[n] != prev[n]
+    ]
+    removed = [n for n in prev if n not in current]
+    unchanged = sum(1 for n in current if n in prev and current[n] == prev[n])
+
+    doc_report["delta"] = True
+    doc_report["delta_seeded"] = False
+    doc_report["objects"] = added + modified
+    doc_report["added_object_names"] = [e["name"] for e in added]
+    doc_report["modified_object_names"] = [e["name"] for e in modified]
+    doc_report["removed_object_names"] = removed
+    doc_report["unchanged_count"] = unchanged
 
 
 @rpc_method
@@ -11,8 +53,10 @@ def get_world_state(
     include_geometry: bool = True,
     max_objects: int = 400,
     no_vp: bool = False,
+    delta: bool = False,
 ) -> dict[str, Any]:
     use_geometry = include_geometry and not no_vp
+    signature = f"geom={use_geometry};no_vp={bool(no_vp)}"
 
     def task():
         try:
@@ -124,6 +168,9 @@ def get_world_state(
                     doc_report["bodies"] = [
                         _serialize_partdesign_body(b, tracked, no_vp) for b in bodies
                     ]
+
+                if delta:
+                    _apply_delta(doc_report, signature)
 
                 documents.append(doc_report)
 

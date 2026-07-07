@@ -7,5 +7,7 @@ from rpc import *
 def get_objects(self, doc_name):
     doc = FreeCAD.getDocument(doc_name)
     if doc:
-        return [serialize_object(obj) for obj in doc.Objects]
+        return [
+            serialize_object(obj, include_sketch_detail=False) for obj in doc.Objects
+        ]
     return []

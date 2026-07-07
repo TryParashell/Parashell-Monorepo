@@ -107,7 +107,89 @@ def text_response(message: str) -> ToolResponse:
 
 
 def json_response(data: object) -> ToolResponse:
-    return text_response(json.dumps(data, ensure_ascii=False, indent=2, default=str))
+    return text_response(
+        json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str)
+    )
+
+
+_DEFAULT_TOOL_OUTPUT_BUDGET = 24000
+
+TOOL_OUTPUT_BUDGETS: dict[str, int] = {
+    "get_objects": 24000,
+    "get_object": 16000,
+    "get_sketch": 20000,
+    "get_world_state": 40000,
+}
+
+
+def _budget_notice(tool_name: str) -> str:
+    hints = {
+        "get_objects": (
+            "Output truncated to conserve context. Narrow the read: call "
+            "get_object for a specific object, get_sketch for sketch detail, or "
+            "get_world_state(no_vp=True) for a lightweight scan."
+        ),
+        "get_object": (
+            "Output truncated to conserve context. This object has very large "
+            "properties; use execute_code to read only the specific fields you need."
+        ),
+        "get_sketch": (
+            "Output truncated to conserve context. This sketch is very large; use "
+            "execute_code to read only the geometry or constraints you need."
+        ),
+        "get_world_state": (
+            "Output truncated to conserve context. Narrow the read: pass doc_name, "
+            "lower max_objects, set no_vp=True, or call get_world_state(delta=True) "
+            "to receive only what changed since the last snapshot."
+        ),
+    }
+    return "\n\n[" + hints.get(tool_name, "Output truncated to conserve context.") + "]"
+
+
+def apply_output_budget(response: ToolResponse, tool_name: str) -> ToolResponse:
+    budget = TOOL_OUTPUT_BUDGETS.get(tool_name, _DEFAULT_TOOL_OUTPUT_BUDGET)
+    if budget <= 0:
+        return response
+
+    text_indices = [
+        i
+        for i, part in enumerate(response)
+        if isinstance(part, TextContent) and isinstance(part.text, str)
+    ]
+    total = sum(len(response[i].text) for i in text_indices)
+    if total <= budget:
+        return response
+
+    notice = _budget_notice(tool_name)
+    remaining = max(0, budget - len(notice))
+    result: ToolResponse = list(response)
+    consumed = 0
+    truncated_applied = False
+    for i in text_indices:
+        text = result[i].text
+        if consumed >= remaining:
+            new_text = ""
+        elif consumed + len(text) <= remaining:
+            new_text = text
+            consumed += len(text)
+        else:
+            keep = remaining - consumed
+            new_text = text[:keep]
+            consumed = remaining
+            if not truncated_applied:
+                new_text += notice
+                truncated_applied = True
+        result[i] = TextContent(type="text", text=new_text)
+
+    if not truncated_applied and text_indices:
+        last = text_indices[-1]
+        result[last] = TextContent(type="text", text=result[last].text + notice)
+
+    return [
+        part
+        for part in result
+        if not (isinstance(part, TextContent) and part.text == "")
+    ]
 
 
 def cap_image_megapixels(image_b64: str, max_pixels: int = _MAX_IMAGE_PIXELS) -> str:

@@ -699,15 +699,17 @@ def _serialize_view_object(view):
     return out
 
 
-def serialize_object(obj):
+def serialize_object(obj, include_sketch_detail: bool = True):
     if isinstance(obj, list):
-        return [serialize_object(item) for item in obj]
+        return [serialize_object(item, include_sketch_detail) for item in obj]
     elif isinstance(obj, FreeCAD.Document):
         return {
             "Name": obj.Name,
             "Label": obj.Label,
             "FileName": obj.FileName,
-            "Objects": [serialize_object(child) for child in obj.Objects],
+            "Objects": [
+                serialize_object(child, include_sketch_detail) for child in obj.Objects
+            ],
         }
     else:
         result = {
@@ -728,26 +730,35 @@ def serialize_object(obj):
             result["ViewObject"] = _serialize_view_object(obj.ViewObject)
         if str(getattr(obj, "TypeId", "")).startswith("Sketcher::SketchObject"):
             try:
-                result["Sketch"] = {
+                geometry_count = len(list(getattr(obj, "Geometry", []) or []))
+                constraint_count = len(list(getattr(obj, "Constraints", []) or []))
+                sketch: dict[str, Any] = {
                     "Attachment": _serialize_sketch_attachment(obj),
-                    "GeometryCount": len(list(getattr(obj, "Geometry", []) or [])),
-                    "ConstraintCount": len(list(getattr(obj, "Constraints", []) or [])),
-                    "Geometry": [
+                    "GeometryCount": geometry_count,
+                    "ConstraintCount": constraint_count,
+                }
+                if include_sketch_detail:
+                    sketch["Geometry"] = [
                         _serialize_sketch_geometry(
                             g,
                             i,
                             bool(_safe_get_construction(obj, i)),
                         )
                         for i, g in enumerate(list(getattr(obj, "Geometry", []) or []))
-                    ],
-                    "Constraints": [
+                    ]
+                    sketch["Constraints"] = [
                         _serialize_sketch_constraint(c, i)
                         for i, c in enumerate(
                             list(getattr(obj, "Constraints", []) or [])
                         )
-                    ],
-                    "OpenVertices": _serialize_open_vertices(obj),
-                }
+                    ]
+                    sketch["OpenVertices"] = _serialize_open_vertices(obj)
+                else:
+                    sketch["detail_hint"] = (
+                        "Call get_sketch for full geometry, constraints, "
+                        "and open vertices."
+                    )
+                result["Sketch"] = sketch
             except Exception as e:
                 result["Sketch"] = {"error": f"<sketch serialize error: {e}>"}
         return result
