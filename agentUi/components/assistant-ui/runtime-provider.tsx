@@ -91,6 +91,7 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
     adapters: {
       attachments: new FileUploadAttachmentAdapter(),
     },
+    ...({ experimental_throttle: 50 } as { experimental_throttle: number }),
   });
 
   useMcp(runtime);
