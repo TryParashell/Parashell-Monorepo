@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
   useScrollLock,
@@ -170,24 +170,18 @@ const ReasoningGroupImpl: ReasoningGroupComponent = ({
   });
 
   const startedAtRef = useRef<number | null>(null);
+  const settledRef = useRef(false);
   const [durationSec, setDurationSec] = useState<number | undefined>(undefined);
 
-  if (isReasoningStreaming && startedAtRef.current === null) {
-    startedAtRef.current = Date.now();
-  }
-
-  const prevStreamingRef = useRef(isReasoningStreaming);
-  if (
-    prevStreamingRef.current &&
-    !isReasoningStreaming &&
-    startedAtRef.current !== null
-  ) {
-    const elapsed = Math.round((Date.now() - startedAtRef.current) / 1000);
-    if (durationSec === undefined) {
-      setDurationSec(elapsed);
+  useEffect(() => {
+    if (isReasoningStreaming) {
+      startedAtRef.current ??= Date.now();
+      return;
     }
-  }
-  prevStreamingRef.current = isReasoningStreaming;
+    if (startedAtRef.current === null || settledRef.current) return;
+    settledRef.current = true;
+    setDurationSec(Math.round((Date.now() - startedAtRef.current) / 1000));
+  }, [isReasoningStreaming]);
 
   return (
     <ReasoningRoot defaultOpen={false}>
