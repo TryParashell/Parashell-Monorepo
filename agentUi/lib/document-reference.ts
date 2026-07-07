@@ -58,11 +58,12 @@ export function buildDocumentMentionItems(
       id: `document::${doc.name}`,
       type: "document",
       label: doc.label,
-      description: `${doc.searchText} document`,
+      description: `${doc.searchText} document part${doc.isActive ? " active" : ""}`,
       metadata: {
         reference: doc.reference,
         kind: "document",
         doc: doc.name,
+        active: doc.isActive ? "true" : "",
       },
     });
     for (const object of doc.objects) {
@@ -74,9 +75,12 @@ export function buildDocumentMentionItems(
         metadata: {
           reference: object.reference,
           kind: object.kind,
+          category: object.category,
           doc: object.docName,
           name: object.name,
           typeId: object.typeId,
+          body: object.bodyLabel ?? "",
+          tip: object.isTip ? "true" : "",
         },
       });
     }

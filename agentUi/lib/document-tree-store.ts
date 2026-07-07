@@ -9,9 +9,15 @@ export type DocumentObjectRef = {
   name: string;
   label: string;
   typeId: string;
+  category: string;
   kind: string;
   reference: string;
   searchText: string;
+  visible: boolean;
+  issues: string[];
+  bodyName: string | null;
+  bodyLabel: string | null;
+  isTip: boolean;
 };
 
 export type DocumentNode = {
@@ -19,6 +25,8 @@ export type DocumentNode = {
   label: string;
   reference: string;
   searchText: string;
+  isActive: boolean;
+  objectCount: number;
   objects: DocumentObjectRef[];
 };
 
@@ -26,19 +34,58 @@ type DocumentTreeStatus = "idle" | "loading" | "ready" | "error";
 
 type DocumentTreeStore = {
   documents: DocumentNode[];
+  activeDocument: string | null;
   status: DocumentTreeStatus;
   error: string | null;
   lastLoadedAt: number | null;
   load: (options?: { force?: boolean }) => Promise<void>;
 };
 
-type SerializedObject = {
-  Name?: unknown;
-  Label?: unknown;
-  TypeId?: unknown;
+type WorldStateObject = {
+  name?: unknown;
+  label?: unknown;
+  type_id?: unknown;
+  category?: unknown;
+  visible?: unknown;
+  issues?: unknown;
+};
+
+type WorldStateFeatureNode = {
+  name?: unknown;
+};
+
+type WorldStateBody = {
+  name?: unknown;
+  label?: unknown;
+  tip?: unknown;
+  feature_chain?: unknown;
+  sketches_and_datums?: unknown;
+};
+
+type WorldStateDocument = {
+  name?: unknown;
+  label?: unknown;
+  is_active?: unknown;
+  object_count?: unknown;
+  objects?: unknown;
+  bodies?: unknown;
+};
+
+type WorldStatePayload = {
+  active_document?: unknown;
+  documents?: unknown;
 };
 
 const STALE_AFTER_MS = 4000;
+
+const CATEGORY_RANK: Record<string, number> = {
+  Body: 0,
+  PartFeature: 1,
+  PartDesignFeature: 2,
+  Sketch: 3,
+  Datum: 4,
+  Other: 5,
+};
 
 function firstJsonContent(result: McpCallToolResult): unknown {
   const content: McpContent[] = Array.isArray(result.content)
@@ -81,31 +128,85 @@ export function deriveKind(typeId: string): string {
   return normalized.length > 0 ? normalized.toLowerCase() : "object";
 }
 
+function categoryFromTypeId(typeId: string): string {
+  if (typeId.startsWith("PartDesign::Body")) return "Body";
+  if (typeId.startsWith("Sketcher::SketchObject")) return "Sketch";
+  if (typeId.startsWith("PartDesign::")) return "PartDesignFeature";
+  if (typeId.startsWith("Part::")) return "PartFeature";
+  if (
+    typeId.includes("Plane") ||
+    typeId.includes("Line") ||
+    typeId.includes("Datum") ||
+    typeId.includes("ShapeBinder")
+  ) {
+    return "Datum";
+  }
+  return "Other";
+}
+
+function kindFromCategory(category: string, typeId: string): string {
+  switch (category) {
+    case "Body":
+      return "body";
+    case "Sketch":
+      return "sketch";
+    case "PartDesignFeature":
+    case "PartFeature":
+      return "feature";
+    case "Datum":
+      return "datum";
+    default:
+      return deriveKind(typeId);
+  }
+}
+
 function sanitizeReferenceSegment(value: string): string {
   const trimmed = value.trim();
   if (trimmed.length === 0) return value.trim();
   return /\s/.test(trimmed) ? `"${trimmed}"` : trimmed;
 }
 
+function asString(value: unknown, fallback = ""): string {
+  return typeof value === "string" && value.length > 0 ? value : fallback;
+}
+
+function asIssueList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is string => typeof entry === "string");
+}
+
+function featureNodeNames(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const names: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const name = (entry as WorldStateFeatureNode).name;
+    if (typeof name === "string" && name.length > 0) names.push(name);
+  }
+  return names;
+}
+
 function buildObjectRef(
   docName: string,
-  raw: SerializedObject,
+  raw: WorldStateObject,
+  membership: Map<string, { bodyName: string; bodyLabel: string }>,
+  tipNames: Set<string>,
 ): DocumentObjectRef | null {
-  const name = typeof raw.Name === "string" ? raw.Name : "";
+  const name = asString(raw.name);
   if (name.length === 0) return null;
-  const label =
-    typeof raw.Label === "string" && raw.Label.length > 0 ? raw.Label : name;
-  const typeId = typeof raw.TypeId === "string" ? raw.TypeId : "";
-  const kind = deriveKind(typeId);
-  const referenceTarget = sanitizeReferenceSegment(label);
-  const reference = `${docName}::${referenceTarget}`;
+  const label = asString(raw.label, name);
+  const typeId = asString(raw.type_id);
+  const category = asString(raw.category) || categoryFromTypeId(typeId);
+  const kind = kindFromCategory(category, typeId);
+  const reference = `${docName}::${sanitizeReferenceSegment(label)}`;
+  const body = membership.get(name) ?? null;
   const searchText = [
     label,
     name,
     typeId,
+    category,
     kind,
-    `${kind}::${label}`,
-    `${kind}::${name}`,
+    body?.bodyLabel ?? "",
     `${docName}::${label}`,
     `${docName}::${name}`,
   ]
@@ -117,66 +218,133 @@ function buildObjectRef(
     name,
     label,
     typeId,
+    category,
     kind,
     reference,
     searchText,
+    visible: raw.visible === true,
+    issues: asIssueList(raw.issues),
+    bodyName: body?.bodyName ?? null,
+    bodyLabel: body?.bodyLabel ?? null,
+    isTip: tipNames.has(name),
   };
 }
 
-async function fetchDocumentNames(): Promise<string[]> {
-  const result = await mcpConnection.callTool("list_documents", {});
-  if (result.isError) {
-    throw new Error(errorTextFromResult(result) ?? "Failed to list documents");
+function buildDocumentNode(raw: WorldStateDocument): DocumentNode {
+  const docName = asString(raw.name);
+  const objectsRaw = Array.isArray(raw.objects) ? raw.objects : [];
+  const bodiesRaw = Array.isArray(raw.bodies) ? raw.bodies : [];
+
+  const objectByName = new Map<string, WorldStateObject>();
+  for (const entry of objectsRaw) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const candidate = entry as WorldStateObject;
+    const name = asString(candidate.name);
+    if (name.length > 0) objectByName.set(name, candidate);
   }
-  const parsed = firstJsonContent(result);
-  if (!Array.isArray(parsed)) return [];
-  return parsed.filter(
-    (entry): entry is string => typeof entry === "string" && entry.length > 0,
+
+  const membership = new Map<string, { bodyName: string; bodyLabel: string }>();
+  const tipNames = new Set<string>();
+  const bodyOrder: string[][] = [];
+
+  for (const bodyEntry of bodiesRaw) {
+    if (typeof bodyEntry !== "object" || bodyEntry === null) continue;
+    const body = bodyEntry as WorldStateBody;
+    const bodyName = asString(body.name);
+    if (bodyName.length === 0) continue;
+    const bodyLabel = asString(body.label, bodyName);
+    const tip = asString(body.tip);
+    if (tip.length > 0) tipNames.add(tip);
+
+    const childNames = [
+      ...featureNodeNames(body.feature_chain),
+      ...featureNodeNames(body.sketches_and_datums),
+    ];
+    for (const childName of childNames) {
+      membership.set(childName, { bodyName, bodyLabel });
+    }
+    bodyOrder.push([bodyName, ...childNames]);
+  }
+
+  const refByName = new Map<string, DocumentObjectRef>();
+  for (const [name, candidate] of objectByName) {
+    const ref = buildObjectRef(docName, candidate, membership, tipNames);
+    if (ref) refByName.set(name, ref);
+  }
+
+  const ordered: DocumentObjectRef[] = [];
+  const seen = new Set<string>();
+  for (const group of bodyOrder) {
+    for (const name of group) {
+      const ref = refByName.get(name);
+      if (ref && !seen.has(name)) {
+        seen.add(name);
+        ordered.push(ref);
+      }
+    }
+  }
+
+  const remaining = [...refByName.values()].filter(
+    (ref) => !seen.has(ref.name),
   );
+  remaining.sort((a, b) => {
+    const rankA = CATEGORY_RANK[a.category] ?? CATEGORY_RANK.Other;
+    const rankB = CATEGORY_RANK[b.category] ?? CATEGORY_RANK.Other;
+    if (rankA !== rankB) return rankA - rankB;
+    return a.label.localeCompare(b.label);
+  });
+  ordered.push(...remaining);
+
+  const objectCount =
+    typeof raw.object_count === "number" ? raw.object_count : ordered.length;
+
+  return {
+    name: docName,
+    label: asString(raw.label, docName),
+    reference: sanitizeReferenceSegment(docName),
+    searchText: docName.toLowerCase(),
+    isActive: raw.is_active === true,
+    objectCount,
+    objects: ordered,
+  };
 }
 
-async function fetchDocumentObjects(
-  docName: string,
-): Promise<DocumentObjectRef[]> {
-  const result = await mcpConnection.callTool("get_objects", {
-    doc_name: docName,
+async function fetchWorldState(): Promise<{
+  documents: DocumentNode[];
+  activeDocument: string | null;
+}> {
+  const result = await mcpConnection.callTool("get_world_state", {
+    include_geometry: false,
+    include_feature_tree: true,
   });
   if (result.isError) {
     throw new Error(
-      errorTextFromResult(result) ?? `Failed to read objects for ${docName}`,
+      errorTextFromResult(result) ?? "Failed to read Parashell world state",
     );
   }
   const parsed = firstJsonContent(result);
-  if (!Array.isArray(parsed)) return [];
-  const refs: DocumentObjectRef[] = [];
-  const seen = new Set<string>();
-  for (const entry of parsed) {
-    if (typeof entry !== "object" || entry === null) continue;
-    const ref = buildObjectRef(docName, entry as SerializedObject);
-    if (!ref || seen.has(ref.id)) continue;
-    seen.add(ref.id);
-    refs.push(ref);
+  if (typeof parsed !== "object" || parsed === null) {
+    return { documents: [], activeDocument: null };
   }
-  refs.sort((a, b) => a.label.localeCompare(b.label));
-  return refs;
-}
-
-function buildDocumentNode(
-  docName: string,
-  objects: DocumentObjectRef[],
-): DocumentNode {
-  const reference = sanitizeReferenceSegment(docName);
-  return {
-    name: docName,
-    label: docName,
-    reference,
-    searchText: docName.toLowerCase(),
-    objects,
-  };
+  const payload = parsed as WorldStatePayload;
+  const docsRaw = Array.isArray(payload.documents) ? payload.documents : [];
+  const documents: DocumentNode[] = [];
+  for (const entry of docsRaw) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const node = buildDocumentNode(entry as WorldStateDocument);
+    if (node.name.length > 0) documents.push(node);
+  }
+  const activeDocument = asString(payload.active_document) || null;
+  documents.sort((a, b) => {
+    if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+    return a.label.localeCompare(b.label);
+  });
+  return { documents, activeDocument };
 }
 
 export const useDocumentTreeStore = create<DocumentTreeStore>((set, get) => ({
   documents: [],
+  activeDocument: null,
   status: "idle",
   error: null,
   lastLoadedAt: null,
@@ -196,16 +364,10 @@ export const useDocumentTreeStore = create<DocumentTreeStore>((set, get) => ({
     set({ status: "loading", error: null });
 
     try {
-      const docNames = await fetchDocumentNames();
-      const objectsByDoc = await Promise.all(
-        docNames.map((docName) => fetchDocumentObjects(docName)),
-      );
-      const documents = docNames.map((docName, index) =>
-        buildDocumentNode(docName, objectsByDoc[index]),
-      );
-
+      const { documents, activeDocument } = await fetchWorldState();
       set({
         documents,
+        activeDocument,
         status: "ready",
         error: null,
         lastLoadedAt: Date.now(),

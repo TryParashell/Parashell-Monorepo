@@ -10,7 +10,9 @@ import {
 } from "@assistant-ui/react";
 import { Cube } from "@phosphor-icons/react/dist/csr/Cube";
 import { Compass } from "@phosphor-icons/react/dist/csr/Compass";
+import { Crosshair } from "@phosphor-icons/react/dist/csr/Crosshair";
 import { File } from "@phosphor-icons/react/dist/csr/File";
+import { Shapes } from "@phosphor-icons/react/dist/csr/Shapes";
 import { Stack } from "@phosphor-icons/react/dist/csr/Stack";
 import { Warning } from "@phosphor-icons/react/dist/csr/Warning";
 
@@ -24,24 +26,46 @@ import {
 } from "@/lib/document-reference";
 import { cn } from "@/lib/utils";
 
-const KIND_ICONS: Record<string, Unstable_IconComponent> = {
-  document: Stack,
-  sketch: Compass,
+const CATEGORY_ICONS: Record<string, Unstable_IconComponent> = {
+  Body: Cube,
+  Sketch: Compass,
+  PartDesignFeature: Shapes,
+  PartFeature: Shapes,
+  Datum: Crosshair,
 };
 
-function iconForKind(kind: string | null): Unstable_IconComponent {
-  if (kind && KIND_ICONS[kind]) return KIND_ICONS[kind];
+const CATEGORY_LABELS: Record<string, string> = {
+  Body: "body",
+  Sketch: "sketch",
+  PartDesignFeature: "feature",
+  PartFeature: "feature",
+  Datum: "datum",
+};
+
+function iconForCategory(
+  category: string | null,
+  kind: string | null,
+): Unstable_IconComponent {
+  if (category && CATEGORY_ICONS[category]) return CATEGORY_ICONS[category];
+  if (kind === "sketch") return Compass;
   return Cube;
 }
 
+function categoryLabel(category: string | null, kind: string | null): string {
+  if (category && CATEGORY_LABELS[category]) return CATEGORY_LABELS[category];
+  return kind ?? "object";
+}
+
 function MentionItemIcon({
+  category,
   kind,
   className,
 }: {
+  category: string | null;
   kind: string | null;
   className?: string;
 }) {
-  const Icon = iconForKind(kind);
+  const Icon = iconForCategory(category, kind);
   return <Icon className={className} />;
 }
 
@@ -53,6 +77,7 @@ function DocumentHeaderRow({
   index: number;
 }) {
   const scope = unstable_useTriggerPopoverScopeContextOptional();
+  const isActive = mentionMetaString(item, "active") === "true";
   return (
     <ComposerPrimitive.Unstable_TriggerPopoverItem
       item={item}
@@ -71,7 +96,7 @@ function DocumentHeaderRow({
         {item.label}
       </span>
       <span className="shrink-0 text-[10px] tracking-wide text-muted-foreground uppercase">
-        document
+        {isActive ? "active part" : "part"}
       </span>
     </ComposerPrimitive.Unstable_TriggerPopoverItem>
   );
@@ -86,8 +111,12 @@ function MentionObjectRow({
 }) {
   const scope = unstable_useTriggerPopoverScopeContextOptional();
   const kind = mentionMetaString(item, "kind");
+  const category = mentionMetaString(item, "category");
   const doc = mentionMetaString(item, "doc");
+  const body = mentionMetaString(item, "body");
+  const isTip = mentionMetaString(item, "tip") === "true";
   const reference = mentionMetaString(item, "reference") ?? item.label;
+  const context = body ? `in ${body}` : doc ? doc : "";
   return (
     <ComposerPrimitive.Unstable_TriggerPopoverItem
       item={item}
@@ -99,14 +128,16 @@ function MentionObjectRow({
       )}
     >
       <MentionItemIcon
+        category={category}
         kind={kind}
         className="size-4 shrink-0 text-muted-foreground"
       />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm text-foreground">{item.label}</span>
         <span className="truncate text-xs text-muted-foreground">
-          {kind ?? "object"}
-          {doc ? ` \u00b7 ${doc}` : ""}
+          {categoryLabel(category, kind)}
+          {context ? ` \u00b7 ${context}` : ""}
+          {isTip ? " \u00b7 tip" : ""}
         </span>
       </span>
       <span className="shrink-0 truncate font-mono text-[11px] text-muted-foreground/70">
@@ -208,8 +239,8 @@ function MentionPanelBody() {
     }
     return (
       <MentionMessageState
-        title="No documents open"
-        detail="Open a document in Parashell to reference its contents."
+        title="No active part"
+        detail="Open a part in Parashell to reference anything inside it."
       />
     );
   }
@@ -234,10 +265,10 @@ function MentionPanelContent() {
     <>
       <div className="flex items-center justify-between border-b border-border/60 px-3 py-2">
         <span className="text-xs font-medium text-muted-foreground">
-          Reference from Parashell
+          Reference anything in the active part
         </span>
         <span className="font-mono text-[10px] text-muted-foreground/70">
-          name::object
+          part::object
         </span>
       </div>
       <MentionPanelBody />
