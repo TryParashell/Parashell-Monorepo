@@ -16,6 +16,7 @@ import { useMcp } from "@/lib/mcp/use-mcp";
 import { useSelectionContext } from "@/lib/use-selection-context";
 import { useChatTitleTool } from "@/lib/chat-title-tool";
 import { useFollowUpTool } from "@/lib/follow-up-tool";
+import { useWaitTool } from "@/lib/wait-tool";
 import { useChatSessionSaver } from "@/lib/chat-session-sync";
 
 const resumableStorage = createResumableSessionStorage();
@@ -114,6 +115,7 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
   useSelectionContext(runtime);
   useChatTitleTool(runtime);
   useFollowUpTool(runtime);
+  useWaitTool(runtime);
   useChatSessionSaver(runtime);
 
   return (
