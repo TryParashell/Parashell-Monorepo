@@ -49,12 +49,10 @@ import { DocumentMentionPopover } from "@/components/assistant-ui/document-menti
 import { UserAvatar } from "@/components/auth/user-avatar";
 import { Backlight } from "@/components/magicui/backlight";
 import { ShineBorder } from "@/components/magicui/shine-border";
-import { SET_CHAT_NAME_TOOL } from "@/lib/chat-title-tool";
 import {
   SUGGEST_FOLLOW_UPS_TOOL,
   parseFollowUpSuggestions,
 } from "@/lib/follow-up-tool";
-import { useChatSessionStore } from "@/lib/chat-session-store";
 import { ArrowUpIcon, KeyReturnIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
@@ -63,10 +61,7 @@ const TOOL_CALLS_GROUP_KEY = "group-tool-calls";
 const TOOL_GROUP_PREFIX = "group-tool:";
 const REASONING_GROUP_KEY = "group-reasoning";
 
-const HIDDEN_TOOLS = new Set<string>([
-  SET_CHAT_NAME_TOOL,
-  SUGGEST_FOLLOW_UPS_TOOL,
-]);
+const HIDDEN_TOOLS = new Set<string>([SUGGEST_FOLLOW_UPS_TOOL]);
 
 function groupAssistantParts(
   part: PartState,
@@ -95,8 +90,6 @@ function ThreadTopBar() {
 }
 
 export function Thread() {
-  const hasTitle = useChatSessionStore((s) => s.activeId !== null);
-
   return (
     <ThreadPrimitive.Root
       className="relative flex h-full flex-col bg-background text-sm"
@@ -131,13 +124,7 @@ export function Thread() {
           </div>
         </ThreadPrimitive.Empty>
 
-        <div
-          className={cn(
-            "mx-auto flex w-full max-w-[var(--thread-max-width)] flex-1 flex-col transition-opacity duration-300",
-            hasTitle ? "opacity-100" : "pointer-events-none opacity-0",
-          )}
-          aria-hidden={!hasTitle}
-        >
+        <div className="mx-auto flex w-full max-w-[var(--thread-max-width)] flex-1 flex-col">
           <ThreadPrimitive.Messages
             components={{
               UserMessage,
@@ -146,15 +133,6 @@ export function Thread() {
             }}
           />
         </div>
-
-        {!hasTitle && (
-          <AuiIf condition={(s) => s.thread.isRunning}>
-            <div className="mx-auto flex w-full max-w-[var(--thread-max-width)] items-center gap-2 px-2 py-3 text-muted-foreground">
-              <LoaderIcon className="size-4 animate-spin" />
-              <span className="text-sm">Waiting for network...</span>
-            </div>
-          </AuiIf>
-        )}
 
         <ThreadPrimitive.ViewportFooter className="sticky bottom-0 mx-auto mt-auto flex w-full max-w-[var(--thread-max-width)] flex-col gap-3 overflow-visible rounded-t-3xl bg-background pb-4">
           <ThreadScrollToBottom />
