@@ -149,8 +149,9 @@ def get_world_state(
 
     For each open document (or only doc_name) the digest reports:
       - document metadata: name, label, file_name, is_active, modified, object_count
-      - category_counts: how many Bodies, Sketches, PartDesign features, Part
-        features, Datums, and Other objects exist
+      - category_counts: how many objects per category — Body, Sketch,
+        PartDesignFeature, PartFeature, Assembly, Arch (BIM), TechDraw,
+        Spreadsheet, Mesh, Draft, Datum, and Other
       - model_bbox: the axis-aligned bounding box enclosing every object's geometry,
         with min/max corners and x/y/z side lengths — the overall extent of the model
       - unhealthy_count plus, per object: name, label, type_id, category, visibility,

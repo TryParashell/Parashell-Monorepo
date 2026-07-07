@@ -3283,6 +3283,22 @@ def _feature_category(type_id: str) -> str:
         return "Sketch"
     if type_id.startswith("PartDesign::"):
         return "PartDesignFeature"
+    if type_id.startswith("TechDraw::"):
+        return "TechDraw"
+    if type_id.startswith("Arch::") or type_id.startswith("BIM::"):
+        return "Arch"
+    if (
+        type_id.startswith("Assembly::")
+        or type_id.startswith("App::Link")
+        or type_id == "App::LinkGroup"
+    ):
+        return "Assembly"
+    if type_id.startswith("Spreadsheet::"):
+        return "Spreadsheet"
+    if type_id.startswith("Mesh::"):
+        return "Mesh"
+    if type_id.startswith("Draft::") or type_id.startswith("Part::Part2D"):
+        return "Draft"
     if type_id.startswith("Part::"):
         return "PartFeature"
     if (

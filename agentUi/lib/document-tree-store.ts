@@ -80,11 +80,17 @@ const STALE_AFTER_MS = 4000;
 
 const CATEGORY_RANK: Record<string, number> = {
   Body: 0,
-  PartFeature: 1,
-  PartDesignFeature: 2,
-  Sketch: 3,
-  Datum: 4,
-  Other: 5,
+  Assembly: 1,
+  PartFeature: 2,
+  PartDesignFeature: 3,
+  Sketch: 4,
+  Draft: 5,
+  Arch: 6,
+  TechDraw: 7,
+  Spreadsheet: 8,
+  Mesh: 9,
+  Datum: 10,
+  Other: 11,
 };
 
 function firstJsonContent(result: McpCallToolResult): unknown {
@@ -132,6 +138,20 @@ function categoryFromTypeId(typeId: string): string {
   if (typeId.startsWith("PartDesign::Body")) return "Body";
   if (typeId.startsWith("Sketcher::SketchObject")) return "Sketch";
   if (typeId.startsWith("PartDesign::")) return "PartDesignFeature";
+  if (typeId.startsWith("TechDraw::")) return "TechDraw";
+  if (typeId.startsWith("Arch::") || typeId.startsWith("BIM::")) return "Arch";
+  if (
+    typeId.startsWith("Assembly::") ||
+    typeId.startsWith("App::Link") ||
+    typeId === "App::LinkGroup"
+  ) {
+    return "Assembly";
+  }
+  if (typeId.startsWith("Spreadsheet::")) return "Spreadsheet";
+  if (typeId.startsWith("Mesh::")) return "Mesh";
+  if (typeId.startsWith("Draft::") || typeId.startsWith("Part::Part2D")) {
+    return "Draft";
+  }
   if (typeId.startsWith("Part::")) return "PartFeature";
   if (
     typeId.includes("Plane") ||
@@ -155,6 +175,18 @@ function kindFromCategory(category: string, typeId: string): string {
       return "feature";
     case "Datum":
       return "datum";
+    case "Assembly":
+      return "assembly";
+    case "Arch":
+      return "arch";
+    case "TechDraw":
+      return "techdraw";
+    case "Spreadsheet":
+      return "spreadsheet";
+    case "Mesh":
+      return "mesh";
+    case "Draft":
+      return "draft";
     default:
       return deriveKind(typeId);
   }
