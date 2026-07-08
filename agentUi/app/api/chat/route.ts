@@ -26,7 +26,7 @@ import {
 } from "@/lib/resumable-stream";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 1000;
 
 const VALID_EFFORTS: ReasoningEffort[] = [
   "minimal",
