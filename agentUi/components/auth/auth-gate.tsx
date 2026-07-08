@@ -2,8 +2,9 @@
 
 import * as React from "react";
 
+import { LoaderIcon } from "lucide-react";
+
 import { useAuthStore } from "@/lib/auth/auth-store";
-import { Spinner } from "@/components/ui/spinner";
 import { SignedOutView } from "@/components/auth/signed-out-view";
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
@@ -12,7 +13,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   if (status === "pending") {
     return (
       <div className="flex h-svh items-center justify-center bg-background">
-        <Spinner className="size-6 text-muted-foreground" />
+        <LoaderIcon className="size-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
