@@ -4,12 +4,7 @@ import * as React from "react";
 import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
 import type { Props as RectangleProps } from "recharts/types/shape/Rectangle";
 
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   ChartContainer,
   ChartTooltip,
@@ -19,47 +14,53 @@ import {
 
 export type UsageDataPoint = {
   date: string;
-  agentTokens: number;
-  quickCompleteTokens: number;
-  agentCompletions: number;
-  quickCompleteCompletions: number;
+  inputTokens: number;
+  outputTokens: number;
+  traces: number;
+  observations: number;
   isToday?: boolean;
 };
 
 const chartConfig = {
-  agentTokens: {
-    label: "Agent",
+  inputTokens: {
+    label: "Input",
     color: "oklch(0.82 0.12 155)",
   },
-  quickCompleteTokens: {
-    label: "QC",
+  outputTokens: {
+    label: "Output",
     color: "oklch(0.82 0.1 250)",
   },
-  agentCompletions: {
-    label: "Agent",
+  traces: {
+    label: "Requests",
     color: "oklch(0.62 0.14 155)",
   },
-  quickCompleteCompletions: {
-    label: "QC",
+  observations: {
+    label: "Generations",
     color: "oklch(0.62 0.12 250)",
   },
 } satisfies ChartConfig;
 
+const viewKeys = {
+  tokens: ["inputTokens", "outputTokens"],
+  requests: ["traces", "observations"],
+} satisfies Record<string, (keyof typeof chartConfig)[]>;
+
 function HatchBar(props: RectangleProps & { payload?: { isToday?: boolean } }) {
   const { x, y, width, height, fill, payload } = props;
-  if (
-    x == null ||
-    y == null ||
-    width == null ||
-    height == null ||
-    !fill
-  ) {
+  if (x == null || y == null || width == null || height == null || !fill) {
     return null;
   }
   if (payload?.isToday) {
     return (
       <g>
-        <rect x={x} y={y} width={width} height={height} fill={fill} opacity={0.35} />
+        <rect
+          x={x}
+          y={y}
+          width={width}
+          height={height}
+          fill={fill}
+          opacity={0.35}
+        />
         <rect x={x} y={y} width={width} height={height} fill="url(#hatch)" />
       </g>
     );
@@ -68,25 +69,25 @@ function HatchBar(props: RectangleProps & { payload?: { isToday?: boolean } }) {
 }
 
 export function UsageChart({ data }: { data: UsageDataPoint[] }) {
-  const [activeView, setActiveView] =
-    React.useState<"tokens" | "completions">("tokens");
+  const [activeView, setActiveView] = React.useState<"tokens" | "requests">(
+    "tokens",
+  );
 
   const totals = React.useMemo(
     () => ({
       tokens: data.reduce(
-        (acc, curr) => acc + curr.agentTokens + curr.quickCompleteTokens,
-        0
+        (acc, curr) => acc + curr.inputTokens + curr.outputTokens,
+        0,
       ),
-      completions: data.reduce(
-        (acc, curr) => acc + curr.agentCompletions + curr.quickCompleteCompletions,
-        0
+      requests: data.reduce(
+        (acc, curr) => acc + curr.traces + curr.observations,
+        0,
       ),
     }),
-    [data]
+    [data],
   );
 
-  const bottomKey = activeView === "tokens" ? "agentTokens" : "agentCompletions";
-  const topKey = activeView === "tokens" ? "quickCompleteTokens" : "quickCompleteCompletions";
+  const [bottomKey, topKey] = viewKeys[activeView];
 
   return (
     <Card className="py-0 pb-4">
@@ -95,15 +96,16 @@ export function UsageChart({ data }: { data: UsageDataPoint[] }) {
           <CardTitle>Usage</CardTitle>
         </div>
         <div className="flex">
-          {(["tokens", "completions"] as const).map((key) => (
+          {(["tokens", "requests"] as const).map((key) => (
             <button
               key={key}
+              type="button"
               data-active={activeView === key}
               className="relative z-30 flex flex-1 flex-col justify-center gap-1 border-t px-6 py-4 text-left cursor-pointer even:border-l data-[active=true]:bg-muted/50 sm:border-t-0 sm:border-l sm:px-8 sm:py-6"
               onClick={() => setActiveView(key)}
             >
               <span className="text-xs text-muted-foreground">
-                {key === "tokens" ? "Tokens" : "Completions"}
+                {key === "tokens" ? "Tokens" : "Requests"}
               </span>
               <span className="text-lg leading-none font-bold sm:text-3xl">
                 {totals[key].toLocaleString()}
@@ -128,8 +130,22 @@ export function UsageChart({ data }: { data: UsageDataPoint[] }) {
               margin={{ left: 12, right: 12 }}
             >
               <defs>
-                <pattern id="hatch" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)">
-                  <line x1="0" y1="0" x2="0" y2="6" stroke="currentColor" strokeWidth="1.5" opacity="0.3" />
+                <pattern
+                  id="hatch"
+                  patternUnits="userSpaceOnUse"
+                  width="6"
+                  height="6"
+                  patternTransform="rotate(45)"
+                >
+                  <line
+                    x1="0"
+                    y1="0"
+                    x2="0"
+                    y2="6"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    opacity="0.3"
+                  />
                 </pattern>
               </defs>
               <CartesianGrid vertical={false} />

@@ -1,4 +1,6 @@
 import { authkitProxy } from "@workos-inc/authkit-nextjs";
+import type { NextFetchEvent, NextRequest } from "next/server";
+import { handleUsageQuery } from "@/lib/usage";
 
 const redirectUri =
   process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI ||
@@ -6,7 +8,7 @@ const redirectUri =
     ? `${process.env.APP_URL.replace(/\/+$/, "")}/callback`
     : "");
 
-export default authkitProxy({
+const authProxy = authkitProxy({
   redirectUri,
   middlewareAuth: {
     enabled: true,
@@ -14,9 +16,21 @@ export default authkitProxy({
       "/api/account",
       "/api/mecontrol",
       "/api/stripe/webhook",
+      "/api/usage",
     ],
   },
 });
+
+export default async function proxy(
+  request: NextRequest,
+  event: NextFetchEvent,
+) {
+  if (request.method === "QUERY" && request.nextUrl.pathname === "/api/usage") {
+    return handleUsageQuery(request);
+  }
+
+  return authProxy(request, event);
+}
 
 export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
