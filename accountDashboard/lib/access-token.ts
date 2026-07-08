@@ -1,22 +1,29 @@
-import { getWorkOS } from "@workos-inc/authkit-nextjs";
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 
 type JwkSet = ReturnType<typeof createRemoteJWKSet>;
 
 let cachedJwks: JwkSet | null = null;
 
+function resolveJwksUrl(): string {
+  const explicit = process.env.WORKOS_JWKS_URL?.trim();
+  if (explicit) {
+    return explicit;
+  }
+
+  const clientId = process.env.WORKOS_CLIENT_ID?.trim();
+  if (!clientId) {
+    throw new Error("WORKOS_CLIENT_ID is not set in the environment");
+  }
+
+  return `https://api.workos.com/sso/jwks/${clientId}`;
+}
+
 function getJwks(): JwkSet {
   if (cachedJwks) {
     return cachedJwks;
   }
 
-  const clientId = process.env.WORKOS_CLIENT_ID;
-  if (!clientId) {
-    throw new Error("WORKOS_CLIENT_ID is not set in the environment");
-  }
-
-  const jwksUrl = getWorkOS().userManagement.getJwksUrl(clientId);
-  cachedJwks = createRemoteJWKSet(new URL(jwksUrl));
+  cachedJwks = createRemoteJWKSet(new URL(resolveJwksUrl()));
   return cachedJwks;
 }
 
