@@ -7,7 +7,7 @@ import {
 } from "@/lib/resumable-stream";
 
 export const runtime = "nodejs";
-export const maxDuration = 10000;
+export const maxDuration = 1000;
 
 function jsonError(message: string, status: number): Response {
   return new Response(JSON.stringify({ error: message }), {
