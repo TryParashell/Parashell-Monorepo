@@ -14,6 +14,7 @@ export type ErrorToast = {
 type ErrorToastStore = {
   toasts: ErrorToast[];
   pushError: (error: unknown) => string;
+  pushMessage: (title: string, message: string) => string;
   dismiss: (id: string) => void;
   clear: () => void;
 };
@@ -78,6 +79,17 @@ export const useErrorToastStore = create<ErrorToastStore>((set) => ({
       id,
       title: deriveTitle(error),
       message: normalizeMessage(extractReadableError(error)),
+    };
+    set((state) => ({ toasts: [...state.toasts, toast] }));
+    return id;
+  },
+
+  pushMessage: (title, message) => {
+    const id = createId();
+    const toast: ErrorToast = {
+      id,
+      title,
+      message: normalizeMessage(message),
     };
     set((state) => ({ toasts: [...state.toasts, toast] }));
     return id;

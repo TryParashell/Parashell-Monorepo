@@ -113,9 +113,27 @@ export async function POST(req: Request) {
       signal: controller.signal,
     });
     if (!response.ok) {
+      const passthrough = response.status === 413 || response.status === 415;
+      let detail = `Ephemeral service returned ${response.status}.`;
+      try {
+        const upstream = (await response.json()) as {
+          detail?: unknown;
+          error?: unknown;
+        };
+        if (typeof upstream.detail === "string" && upstream.detail.length > 0) {
+          detail = upstream.detail;
+        } else if (
+          typeof upstream.error === "string" &&
+          upstream.error.length > 0
+        ) {
+          detail = upstream.error;
+        }
+      } catch {
+        detail = `Ephemeral service returned ${response.status}.`;
+      }
       return Response.json(
-        { error: `Ephemeral service returned ${response.status}.` },
-        { status: 502 },
+        { error: detail },
+        { status: passthrough ? response.status : 502 },
       );
     }
     const parsed = (await response.json()) as { url?: unknown };
