@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useAccessToken } from "@workos-inc/authkit-nextjs/components";
+import { useAccessToken, useAuth } from "@workos-inc/authkit-nextjs/components";
 import type { UserUsage } from "@/lib/langfuse";
 
 type UsageState = {
@@ -11,6 +11,7 @@ type UsageState = {
 };
 
 export function useUsage(from: string, to: string): UsageState {
+  const { user, loading: authLoading } = useAuth();
   const { getAccessToken } = useAccessToken();
   const [state, setState] = React.useState<UsageState>({
     data: null,
@@ -18,7 +19,19 @@ export function useUsage(from: string, to: string): UsageState {
     error: null,
   });
 
+  const userId = user?.id;
+
   React.useEffect(() => {
+    if (authLoading) {
+      setState((prev) => ({ ...prev, loading: true, error: null }));
+      return;
+    }
+
+    if (!userId) {
+      setState({ data: null, loading: false, error: "Not authenticated" });
+      return;
+    }
+
     const controller = new AbortController();
     let active = true;
 
@@ -66,7 +79,7 @@ export function useUsage(from: string, to: string): UsageState {
       active = false;
       controller.abort();
     };
-  }, [from, to, getAccessToken]);
+  }, [from, to, userId, authLoading, getAccessToken]);
 
   return state;
 }
