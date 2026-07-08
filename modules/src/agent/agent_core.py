@@ -94,6 +94,15 @@ def _channel_bootstrap_js() -> str:
         window.setInterval(pollAuth, 2000);
         window.dispatchEvent(new Event("parashell-auth-ready"));
       }
+      var account = channel.objects.account_native;
+      if (account) {
+        window.parashellAccount = {
+          manageAccount: function () {
+            account.manageAccount();
+          },
+        };
+        window.dispatchEvent(new Event("parashell-account-ready"));
+      }
       var native = channel.objects.mcp_native;
       if (native) {
         window.mcp = {
@@ -363,6 +372,7 @@ class AgentWidget(QtWidgets.QWidget):
         bridge_dir: str,
         parent: QtWidgets.QWidget | None = None,
         auth_provider=None,
+        account_url_provider=None,
     ) -> None:
         super().__init__(parent)
         self.setMinimumWidth(agent_config.MIN_SIDEBAR_WIDTH)
@@ -415,6 +425,17 @@ class AgentWidget(QtWidgets.QWidget):
                 self._auth_stop = None
         if self._auth is not None:
             self._channel.registerObject("auth_native", self._auth)
+
+        self._account = None
+        if account_url_provider is not None:
+            try:
+                import ags
+
+                self._account = ags.create_agent_account_bridge(account_url_provider)
+            except Exception:
+                self._account = None
+        if self._account is not None:
+            self._channel.registerObject("account_native", self._account)
 
         if self._bridge is not None:
             self._channel.registerObject("mcp_native", self._bridge)

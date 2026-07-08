@@ -162,6 +162,19 @@ def _build_auth_provider() -> Callable[[], dict[str, object] | None]:
     return provider
 
 
+def _build_account_url_provider() -> Callable[[], str]:
+    def provider() -> str:
+        try:
+            return agent_config.webapp_url()
+        except Exception as exc:
+            FreeCAD.Console.PrintError(
+                f"Parashell Agent: failed to resolve webapp URL: {exc}\n"
+            )
+            return ""
+
+    return provider
+
+
 class AgentSidebar:
     def __init__(self) -> None:
         self._dock = None
@@ -175,6 +188,7 @@ class AgentSidebar:
         self._shutting_down = False
         self._logging = False
         self._auth_provider = None
+        self._account_url_provider = None
         self._bridge_log_forwarder = None
         self._retry_forwarder = None
         self._quit_forwarder = None
@@ -184,6 +198,7 @@ class AgentSidebar:
             return
         hostcontrol.register_kill(self._kill)
         self._auth_provider = _build_auth_provider()
+        self._account_url_provider = _build_account_url_provider()
         self._build_ui()
         self._launch()
         self._register_shutdown_hooks()
@@ -341,6 +356,7 @@ class AgentSidebar:
                 bridge_dir,
                 self._host_widget,
                 auth_provider=self._auth_provider,
+                account_url_provider=self._account_url_provider,
             )
         except Exception as exc:
             self._set_status("Failed to create the Parashell Agent view.")

@@ -12,6 +12,7 @@ VERSION = "0.1.2"
 USER_AGENT_PREFIX = "PS-ELoader/"
 
 ELOADER_SERVICE_ID = "elo"
+APP_SERVICE_ID = "app"
 
 MIN_SIDEBAR_WIDTH = 460
 DEFAULT_SIDEBAR_WIDTH = 440
@@ -20,6 +21,7 @@ DOCK_OBJECT_NAME = "ParashellAgentDock"
 TOOLBAR_OBJECT_NAME = "ParashellAgentToolbar"
 
 _eloader_url: str | None = None
+_webapp_url: str | None = None
 
 
 def user_agent() -> str:
@@ -69,3 +71,15 @@ def discover_eloader_url(force: bool = False) -> str:
 
 def agent_url() -> str:
     return discover_eloader_url()
+
+
+def discover_webapp_url(force: bool = False) -> str:
+    global _webapp_url
+    if _webapp_url and not force:
+        return _webapp_url
+    _webapp_url = _service_url(_fetch_service_host(APP_SERVICE_ID))
+    return _webapp_url
+
+
+def webapp_url() -> str:
+    return discover_webapp_url()

@@ -49,7 +49,7 @@ import { ChatsCommand } from "@/components/assistant-ui/chats-command";
 import { Separator } from "@/components/ui/separator";
 import { DocumentMentionPopover } from "@/components/assistant-ui/document-mention-popover";
 import { ErrorToastViewport } from "@/components/assistant-ui/error-toast";
-import { UserAvatar } from "@/components/auth/user-avatar";
+import { UserMenu } from "@/components/auth/user-menu";
 import { Backlight } from "@/components/magicui/backlight";
 import { ShineBorder } from "@/components/magicui/shine-border";
 import {
@@ -85,7 +85,7 @@ function ThreadTopBar() {
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <ChatsCommand />
           <Separator orientation="vertical" className="self-stretch" />
-          <UserAvatar />
+          <UserMenu />
         </div>
       </div>
     </div>
