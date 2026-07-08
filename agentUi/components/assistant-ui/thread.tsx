@@ -29,6 +29,8 @@ import { Button } from "@/components/ui/button";
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
 import { MarkdownText } from "@/components/assistant-ui/markdown-text";
 import { ToolFallback } from "@/components/assistant-ui/tool-fallback";
+import { SetChatNameToolCall } from "@/components/assistant-ui/set-chat-name-tool";
+import { SET_CHAT_NAME_TOOL } from "@/lib/chat-title-tool";
 import { ToolCallGroup } from "@/components/assistant-ui/tool-group";
 import { ToolCallsGroup } from "@/components/assistant-ui/tool-calls-group";
 import { Reasoning } from "@/components/assistant-ui/reasoning";
@@ -388,6 +390,8 @@ function AssistantMessage() {
                 return <Reasoning {...part} />;
               case "tool-call":
                 if (HIDDEN_TOOLS.has(part.toolName)) return null;
+                if (part.toolName === SET_CHAT_NAME_TOOL)
+                  return <SetChatNameToolCall {...part} />;
                 return <ToolFallback {...part} />;
               default:
                 return null;
