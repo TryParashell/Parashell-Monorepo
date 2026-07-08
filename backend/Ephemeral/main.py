@@ -117,8 +117,12 @@ class Settings:
         )
 
         self.service_jwt_secret = _require_env("EPHEMERAL_JWT_SECRET")
-        self.service_jwt_issuer = os.environ.get("EPHEMERAL_JWT_ISSUER", "").strip()
-        self.service_jwt_audience = os.environ.get("EPHEMERAL_JWT_AUDIENCE", "").strip()
+        self.service_jwt_issuer = (
+            os.environ.get("EPHEMERAL_JWT_ISSUER", "").strip() or ""
+        )
+        self.service_jwt_audience = (
+            os.environ.get("EPHEMERAL_JWT_AUDIENCE", "").strip() or ""
+        )
 
         self.workos_client_id = _workos_client_id()
         self.workos_jwks_url = (
@@ -126,9 +130,9 @@ class Settings:
             or f"https://api.workos.com/sso/jwks/{self.workos_client_id}"
         )
         self.workos_issuer = (
-            os.environ.get("WORKOS_JWT_ISSUER", "https://api.workos.com")
-            or "https://api.workos.com"
-        ).strip()
+            os.environ.get("WORKOS_JWT_ISSUER", "").strip()
+            or f"https://api.workos.com/user_management/{self.workos_client_id}"
+        )
         self.workos_audience = (os.environ.get("WORKOS_JWT_AUDIENCE", "") or "").strip()
 
         self.allowed_users = _split_csv(os.environ.get("EPHEMERAL_ALLOWED_USERS"))
