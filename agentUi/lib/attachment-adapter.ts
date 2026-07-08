@@ -132,7 +132,7 @@ async function offloadDataUrl(dataUrl: string): Promise<string> {
 
 export class FileUploadAttachmentAdapter implements AttachmentAdapter {
   public accept =
-    "image/jpeg,image/png,image/gif,image/webp,application/pdf,text/plain,text/markdown,application/json,text/csv";
+    "image/*,application/pdf,text/plain,text/markdown,application/json,text/csv";
 
   public async *add({
     file,
@@ -176,11 +176,6 @@ export class FileUploadAttachmentAdapter implements AttachmentAdapter {
         return;
       }
 
-      yield {
-        ...base,
-        status: { type: "running", reason: "uploading", progress: 0 },
-      };
-
       const dataUrl = await readAsDataURL(file);
       const url = await offloadDataUrl(dataUrl);
       offloadedImageUrls.set(id, url);
@@ -191,7 +186,6 @@ export class FileUploadAttachmentAdapter implements AttachmentAdapter {
       };
     } catch (error) {
       reportUploadError(error);
-      throw error;
     }
   }
 

@@ -68,11 +68,10 @@ export function ProfileAvatar({
           setIdenticon({ email, uri: buildIdenticon(seed) });
         }
       })
-      .catch((err) => {
-        console.error(
-          "[profile-avatar] Failed to build identicon:",
-          err instanceof Error ? err.message : err,
-        );
+      .catch(() => {
+        if (active) {
+          setIdenticon(null);
+        }
       });
 
     return () => {
