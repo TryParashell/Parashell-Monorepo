@@ -34,6 +34,8 @@ _HOSTCONTROL_USER_AGENT = "PS-Ephemeral/0.1.0"
 _HOSTCONTROL_DEVICE_ID_HEADER = "X-Parashell-D-ID"
 _HOSTCONTROL_DEVICE_ID = "backend-ephemeral"
 _WOS_SERVICE_ID = "wos"
+_DEFAULT_SERVICE_JWT_ISSUER = "agentui"
+_DEFAULT_SERVICE_JWT_AUDIENCE = "ephemeral"
 
 
 def _require_env(name: str) -> str:
@@ -118,10 +120,12 @@ class Settings:
 
         self.service_jwt_secret = _require_env("EPHEMERAL_JWT_SECRET")
         self.service_jwt_issuer = (
-            os.environ.get("EPHEMERAL_JWT_ISSUER", "").strip() or ""
+            os.environ.get("EPHEMERAL_JWT_ISSUER", "").strip()
+            or _DEFAULT_SERVICE_JWT_ISSUER
         )
         self.service_jwt_audience = (
-            os.environ.get("EPHEMERAL_JWT_AUDIENCE", "").strip() or ""
+            os.environ.get("EPHEMERAL_JWT_AUDIENCE", "").strip()
+            or _DEFAULT_SERVICE_JWT_AUDIENCE
         )
 
         self.workos_client_id = _workos_client_id()
