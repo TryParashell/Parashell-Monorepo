@@ -18,6 +18,7 @@ import { useChatTitleTool } from "@/lib/chat-title-tool";
 import { useFollowUpTool } from "@/lib/follow-up-tool";
 import { useWaitTool } from "@/lib/wait-tool";
 import { useChatSessionSaver } from "@/lib/chat-session-sync";
+import { useErrorToastStore } from "@/lib/error-toast-store";
 
 const resumableStorage = createResumableSessionStorage();
 
@@ -102,8 +103,13 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const handleError = React.useCallback((error: Error) => {
+    useErrorToastStore.getState().pushError(error);
+  }, []);
+
   const runtime = useChatRuntime({
     transport,
+    onError: handleError,
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
     adapters: {
       attachments: new FileUploadAttachmentAdapter(),

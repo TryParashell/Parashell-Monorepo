@@ -46,6 +46,7 @@ import { ChatTitle } from "@/components/assistant-ui/chat-title";
 import { ChatsCommand } from "@/components/assistant-ui/chats-command";
 import { Separator } from "@/components/ui/separator";
 import { DocumentMentionPopover } from "@/components/assistant-ui/document-mention-popover";
+import { ErrorToastViewport } from "@/components/assistant-ui/error-toast";
 import { UserAvatar } from "@/components/auth/user-avatar";
 import { Backlight } from "@/components/magicui/backlight";
 import { ShineBorder } from "@/components/magicui/shine-border";
@@ -168,6 +169,7 @@ function Composer() {
   return (
     <ComposerPrimitive.Unstable_TriggerPopoverRoot>
       <div className="relative flex w-full flex-col">
+        <ErrorToastViewport />
         <DocumentMentionPopover />
         <ComposerPrimitive.Root className="relative z-10 flex w-full flex-col">
           <ComposerPrimitive.AttachmentDropzone
