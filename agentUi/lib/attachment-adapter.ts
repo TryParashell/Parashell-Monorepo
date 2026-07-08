@@ -81,7 +81,11 @@ export class FileUploadAttachmentAdapter implements AttachmentAdapter {
   public accept =
     "image/jpeg,image/png,image/gif,image/webp,application/pdf,text/plain,text/markdown,application/json,text/csv";
 
-  public async add({ file }: { file: File }): Promise<PendingAttachment> {
+  public async *add({
+    file,
+  }: {
+    file: File;
+  }): AsyncGenerator<PendingAttachment, void> {
     if (file.size > MAX_ATTACHMENT_BYTES) {
       throw new Error(
         `"${file.name}" is ${(file.size / (1024 * 1024)).toFixed(1)} MB. The maximum attachment size is 5 MB.`,
@@ -90,19 +94,33 @@ export class FileUploadAttachmentAdapter implements AttachmentAdapter {
 
     const id = crypto.randomUUID();
     const type = attachmentType(file);
-
-    if (type === "image") {
-      const dataUrl = await readAsDataURL(file);
-      const url = await offloadDataUrl(dataUrl);
-      offloadedImageUrls.set(id, url);
-    }
-
-    return {
+    const base = {
       id,
       type,
       name: file.name,
       contentType: file.type || "application/octet-stream",
       file,
+    };
+
+    if (type !== "image") {
+      yield {
+        ...base,
+        status: { type: "requires-action", reason: "composer-send" },
+      };
+      return;
+    }
+
+    yield {
+      ...base,
+      status: { type: "running", reason: "uploading", progress: 0 },
+    };
+
+    const dataUrl = await readAsDataURL(file);
+    const url = await offloadDataUrl(dataUrl);
+    offloadedImageUrls.set(id, url);
+
+    yield {
+      ...base,
       status: { type: "requires-action", reason: "composer-send" },
     };
   }

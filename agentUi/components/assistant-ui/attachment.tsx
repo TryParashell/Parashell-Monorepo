@@ -1,71 +1,71 @@
-"use client"
+"use client";
 
-import { type PropsWithChildren, useEffect, useState, type FC } from "react"
-import { XIcon, PlusIcon, FileText } from "lucide-react"
+import { type PropsWithChildren, useEffect, useState, type FC } from "react";
+import { XIcon, PlusIcon, FileText, LoaderIcon } from "lucide-react";
 import {
   AttachmentPrimitive,
   ComposerPrimitive,
   MessagePrimitive,
   useAuiState,
   useAui,
-} from "@assistant-ui/react"
-import { useShallow } from "zustand/shallow"
+} from "@assistant-ui/react";
+import { useShallow } from "zustand/shallow";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip"
+} from "@/components/ui/tooltip";
 import {
   Dialog,
   DialogTitle,
   DialogContent,
   DialogTrigger,
-} from "@/components/ui/dialog"
-import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar"
-import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button"
-import { cn } from "@/lib/utils"
+} from "@/components/ui/dialog";
+import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
+import { cn } from "@/lib/utils";
 
 const useFileSrc = (file: File | undefined) => {
-  const [src, setSrc] = useState<string | undefined>(undefined)
+  const [src, setSrc] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (!file) {
-      setSrc(undefined)
-      return
+      setSrc(undefined);
+      return;
     }
 
-    const objectUrl = URL.createObjectURL(file)
-    setSrc(objectUrl)
+    const objectUrl = URL.createObjectURL(file);
+    setSrc(objectUrl);
 
     return () => {
-      URL.revokeObjectURL(objectUrl)
-    }
-  }, [file])
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [file]);
 
-  return src
-}
+  return src;
+};
 
 const useAttachmentSrc = () => {
   const { file, src } = useAuiState(
     useShallow((s): { file?: File; src?: string } => {
-      if (s.attachment.type !== "image") return {}
-      if (s.attachment.file) return { file: s.attachment.file }
+      if (s.attachment.type !== "image") return {};
+      if (s.attachment.file) return { file: s.attachment.file };
       const src = s.attachment.content?.filter((c) => c.type === "image")[0]
-        ?.image
-      if (!src) return {}
-      return { src }
-    })
-  )
+        ?.image;
+      if (!src) return {};
+      return { src };
+    }),
+  );
 
-  return useFileSrc(file) ?? src
-}
+  return useFileSrc(file) ?? src;
+};
 
 type AttachmentPreviewProps = {
-  src: string
-}
+  src: string;
+};
 
 const AttachmentPreview: FC<AttachmentPreviewProps> = ({ src }) => {
-  const [isLoaded, setIsLoaded] = useState(false)
+  const [isLoaded, setIsLoaded] = useState(false);
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
@@ -75,17 +75,17 @@ const AttachmentPreview: FC<AttachmentPreviewProps> = ({ src }) => {
         "block h-auto max-h-[80vh] w-auto max-w-full object-contain",
         isLoaded
           ? "aui-attachment-preview-image-loaded"
-          : "aui-attachment-preview-image-loading invisible"
+          : "aui-attachment-preview-image-loading invisible",
       )}
       onLoad={() => setIsLoaded(true)}
     />
-  )
-}
+  );
+};
 
 const AttachmentPreviewDialog: FC<PropsWithChildren> = ({ children }) => {
-  const src = useAttachmentSrc()
+  const src = useAttachmentSrc();
 
-  if (!src) return children
+  if (!src) return children;
 
   return (
     <Dialog>
@@ -104,51 +104,67 @@ const AttachmentPreviewDialog: FC<PropsWithChildren> = ({ children }) => {
         </div>
       </DialogContent>
     </Dialog>
-  )
-}
+  );
+};
+
+const useAttachmentUploading = () =>
+  useAuiState((s) => s.attachment.status?.type === "running");
 
 const AttachmentThumb: FC = () => {
-  const src = useAttachmentSrc()
+  const src = useAttachmentSrc();
+  const isUploading = useAttachmentUploading();
 
   return (
-    <Avatar className="aui-attachment-tile-avatar h-full w-full rounded-none">
-      <AvatarImage
-        src={src}
-        alt="Attachment preview"
-        className="aui-attachment-tile-image object-cover"
-      />
-      <AvatarFallback>
-        <FileText className="aui-attachment-tile-fallback-icon size-8 text-muted-foreground" />
-      </AvatarFallback>
-    </Avatar>
-  )
-}
+    <div className="aui-attachment-tile-thumb relative h-full w-full">
+      <Avatar
+        className={cn(
+          "aui-attachment-tile-avatar h-full w-full rounded-none transition-opacity",
+          isUploading && "opacity-40",
+        )}
+      >
+        <AvatarImage
+          src={src}
+          alt="Attachment preview"
+          className="aui-attachment-tile-image object-cover"
+        />
+        <AvatarFallback>
+          <FileText className="aui-attachment-tile-fallback-icon size-8 text-muted-foreground" />
+        </AvatarFallback>
+      </Avatar>
+      {isUploading && (
+        <div className="aui-attachment-tile-uploading absolute inset-0 flex items-center justify-center">
+          <LoaderIcon className="size-4 animate-spin text-muted-foreground" />
+        </div>
+      )}
+    </div>
+  );
+};
 
 const AttachmentUI: FC = () => {
-  const aui = useAui()
-  const isComposer = aui.attachment.source !== "message"
+  const aui = useAui();
+  const isComposer = aui.attachment.source !== "message";
 
-  const isImage = useAuiState((s) => s.attachment.type === "image")
+  const isImage = useAuiState((s) => s.attachment.type === "image");
   const typeLabel = useAuiState((s) => {
-    const type = s.attachment.type
+    const type = s.attachment.type;
     switch (type) {
       case "image":
-        return "Image"
+        return "Image";
       case "document":
-        return "Document"
+        return "Document";
       case "file":
-        return "File"
+        return "File";
       default:
-        return type
+        return type;
     }
-  })
+  });
 
   return (
     <Tooltip>
       <AttachmentPrimitive.Root
         className={cn(
           "aui-attachment-root relative",
-          isImage && "aui-attachment-root-composer only:*:first:size-24"
+          isImage && "aui-attachment-root-composer only:*:first:size-24",
         )}
       >
         <AttachmentPreviewDialog>
@@ -169,8 +185,8 @@ const AttachmentUI: FC = () => {
         <AttachmentPrimitive.Name />
       </TooltipContent>
     </Tooltip>
-  )
-}
+  );
+};
 
 const AttachmentRemove: FC = () => {
   return (
@@ -183,8 +199,8 @@ const AttachmentRemove: FC = () => {
         <XIcon className="aui-attachment-remove-icon size-3 dark:stroke-[2.5px]" />
       </TooltipIconButton>
     </AttachmentPrimitive.Remove>
-  )
-}
+  );
+};
 
 export const UserMessageAttachments: FC = () => {
   return (
@@ -193,8 +209,8 @@ export const UserMessageAttachments: FC = () => {
         {() => <AttachmentUI />}
       </MessagePrimitive.Attachments>
     </div>
-  )
-}
+  );
+};
 
 export const ComposerAttachments: FC = () => {
   return (
@@ -203,8 +219,8 @@ export const ComposerAttachments: FC = () => {
         {() => <AttachmentUI />}
       </ComposerPrimitive.Attachments>
     </div>
-  )
-}
+  );
+};
 
 export const ComposerAddAttachment: FC = () => {
   return (
@@ -220,5 +236,5 @@ export const ComposerAddAttachment: FC = () => {
         <PlusIcon className="aui-attachment-add-icon size-5 stroke-[1.5px]" />
       </TooltipIconButton>
     </ComposerPrimitive.AddAttachment>
-  )
-}
+  );
+};
