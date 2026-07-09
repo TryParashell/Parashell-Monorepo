@@ -37,6 +37,24 @@ def _client():
 
 
 class LangfusePromptHook(CustomLogger):
+    @staticmethod
+    def _tag_langfuse_user(user_api_key_dict: UserAPIKeyAuth, data: dict) -> None:
+        user_id = user_api_key_dict.user_id or user_api_key_dict.end_user_id
+        if not user_id:
+            return
+
+        metadata = data.get("metadata")
+        if not isinstance(metadata, dict):
+            metadata = {}
+            data["metadata"] = metadata
+        metadata["trace_user_id"] = user_id
+
+        litellm_metadata = data.get("litellm_metadata")
+        if isinstance(litellm_metadata, dict):
+            litellm_metadata["trace_user_id"] = user_id
+
+        data.setdefault("user", user_id)
+
     async def async_pre_call_hook(
         self,
         user_api_key_dict: UserAPIKeyAuth,
@@ -44,6 +62,8 @@ class LangfusePromptHook(CustomLogger):
         data: dict,
         call_type: str,
     ):
+        self._tag_langfuse_user(user_api_key_dict, data)
+
         prompt_id: Optional[str] = data.get("prompt_id")
         if not prompt_id:
             return data
@@ -74,6 +94,7 @@ class LangfusePromptHook(CustomLogger):
 
         except Exception as e:
             from litellm._logging import verbose_logger
+
             verbose_logger.error(f"LFPH: failed to fetch prompt '{prompt_id}'")
 
         return data
