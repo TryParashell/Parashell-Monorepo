@@ -14,7 +14,7 @@ const memoryFallback = new Map<string, ExportedMessageRepository>();
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
-function indexedDbAvailable(): boolean {
+function indexedDbAvail able(): boolean {
   return typeof indexedDB !== "undefined" && indexedDB !== null;
 }
 
