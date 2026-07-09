@@ -104,7 +104,10 @@ class Settings:
             _env("WORKOS_JWKS_URL")
             or f"https://api.workos.com/sso/jwks/{self.workos_client_id}"
         )
-        self.workos_issuer = _env("WORKOS_JWT_ISSUER") or "https://api.workos.com"
+        self.workos_issuer = (
+            _env("WORKOS_JWT_ISSUER")
+            or f"https://api.workos.com/user_management/{self.workos_client_id}"
+        )
         self.workos_audience = _env("WORKOS_JWT_AUDIENCE")
 
 
