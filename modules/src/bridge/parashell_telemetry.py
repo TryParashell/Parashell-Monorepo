@@ -174,3 +174,36 @@ def install(component: str) -> bool:
             level="info",
         )
         return True
+
+
+def _emit(action, tags):
+    if not _enabled:
+        return
+    try:
+        import sentry_sdk
+    except Exception:
+        return
+    try:
+        if tags and hasattr(sentry_sdk, "push_scope"):
+            with sentry_sdk.push_scope() as scope:
+                for key, value in tags.items():
+                    try:
+                        scope.set_tag(str(key), str(value))
+                    except Exception:
+                        pass
+                action(sentry_sdk)
+        else:
+            action(sentry_sdk)
+    except Exception:
+        pass
+
+
+def capture_exception(error=None, **tags):
+    _emit(lambda sentry_sdk: sentry_sdk.capture_exception(error), tags)
+
+
+def capture_message(message, level="error", **tags):
+    _emit(
+        lambda sentry_sdk: sentry_sdk.capture_message(str(message), level=level),
+        tags,
+    )

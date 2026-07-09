@@ -30,6 +30,7 @@ from xmlrpc.server import (
 )  # nosec B411 - local authenticated bridge server.
 
 import discovery
+import parashell_telemetry
 
 QtCore = None
 
@@ -4466,8 +4467,14 @@ class FreeCADRPC:
         func = getattr(self, method, None)
         if not callable(func):
             raise Exception(f'method "{method}" is not supported')
-        with _rpc_dispatch_lock:
-            return func(*params)
+        try:
+            with _rpc_dispatch_lock:
+                return func(*params)
+        except Exception as exc:
+            parashell_telemetry.capture_exception(
+                exc, **{"parashell.rpc_method": method}
+            )
+            raise
 
 
 rpc_server_thread = None

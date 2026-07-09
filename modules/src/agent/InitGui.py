@@ -36,6 +36,7 @@ from PySide6 import QtCore, QtWidgets
 import agent_config
 import ags
 import hostcontrol
+import parashell_telemetry
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -49,6 +50,7 @@ _STATUS_MARGIN_PX = 16
 _singleton = None
 _auth_core_cache = None
 _auth_warning_printed = False
+_last_auth_import_error = [None]
 
 
 def _module_dir() -> str:
@@ -123,7 +125,8 @@ def _resolve_auth_core() -> ModuleType | None:
 
         _auth_core_cache = auth_core
         return auth_core
-    except Exception:
+    except Exception as exc:
+        _last_auth_import_error[0] = exc
         return None
 
 
@@ -139,6 +142,14 @@ def _build_auth_provider() -> Callable[[], dict[str, object] | None]:
                         "for a signed-in session.\n"
                     )
                     _auth_warning_printed = True
+                    import_error = _last_auth_import_error[0]
+                    if import_error is not None:
+                        parashell_telemetry.capture_exception(import_error)
+                    else:
+                        parashell_telemetry.capture_message(
+                            "Agent: auth module not resolvable at startup",
+                            level="warning",
+                        )
                 return None
             if not auth_core.is_signed_in():
                 return None
@@ -156,7 +167,8 @@ def _build_auth_provider() -> Callable[[], dict[str, object] | None]:
                     "profilePictureUrl": user.get("profile_picture_url", ""),
                 },
             }
-        except Exception:
+        except Exception as exc:
+            parashell_telemetry.capture_exception(exc)
             return None
 
     return provider
@@ -170,6 +182,7 @@ def _build_account_url_provider() -> Callable[[], str]:
             FreeCAD.Console.PrintError(
                 f"Parashell Agent: failed to resolve webapp URL: {exc}\n"
             )
+            parashell_telemetry.capture_exception(exc)
             return ""
 
     return provider
@@ -270,7 +283,8 @@ class AgentSidebar:
                 [agent_config.DEFAULT_SIDEBAR_WIDTH],
                 QtCore.Qt.Orientation.Horizontal,
             )
-        except Exception:
+        except Exception as exc:
+            parashell_telemetry.capture_exception(exc)
             dock.resize(agent_config.DEFAULT_SIDEBAR_WIDTH, dock.height())
 
         self._build_toolbar()
@@ -320,6 +334,7 @@ class AgentSidebar:
             FreeCAD.Console.PrintError(
                 f"Parashell Agent: failed to resolve agent URL: {exc}\n"
             )
+            parashell_telemetry.capture_exception(exc)
             self._schedule_retry()
             return
 
@@ -334,6 +349,9 @@ class AgentSidebar:
             FreeCAD.Console.PrintError(
                 "Parashell Agent: could not locate the Bridge module directory.\n"
             )
+            parashell_telemetry.capture_message(
+                "Agent: could not locate the Bridge module directory"
+            )
             self._schedule_retry()
             return
 
@@ -347,6 +365,7 @@ class AgentSidebar:
             FreeCAD.Console.PrintError(
                 f"Parashell Agent: failed to import agent_core: {exc}\n"
             )
+            parashell_telemetry.capture_exception(exc)
             return
 
         try:
@@ -363,6 +382,7 @@ class AgentSidebar:
             FreeCAD.Console.PrintError(
                 f"Parashell Agent: failed to create agent widget: {exc}\n"
             )
+            parashell_telemetry.capture_exception(exc)
             self._schedule_retry()
             return
 
@@ -386,8 +406,8 @@ class AgentSidebar:
         if self._widget is not None:
             try:
                 self._widget.shutdown()
-            except Exception:
-                pass
+            except Exception as exc:
+                parashell_telemetry.capture_exception(exc)
             self._widget = None
         main_window = self._main_window()
         if main_window is not None:
