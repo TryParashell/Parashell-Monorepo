@@ -116,6 +116,10 @@ def _auth_error(detail: str) -> HTTPException:
     )
 
 
+def _normalize_issuer(value: str) -> str:
+    return value.strip().rstrip("/")
+
+
 def _bearer_token(request: Request) -> str:
     header = request.headers.get("authorization", "")
     prefix = "Bearer "
@@ -129,22 +133,30 @@ def _bearer_token(request: Request) -> str:
 
 def _verify_workos_token(request: Request, settings: Settings) -> dict:
     token = _bearer_token(request)
+    audience = settings.workos_audience
     try:
         signing_key = request.app.state.jwks_client.get_signing_key_from_jwt(token)
-        audience = settings.workos_audience
         claims = jwt.decode(
             token,
             signing_key.key,
             algorithms=["RS256"],
             audience=audience or None,
-            issuer=settings.workos_issuer,
             leeway=_CLOCK_LEEWAY_SECONDS,
             options={"require": ["exp", "sub"], "verify_aud": bool(audience)},
         )
     except (jwt.InvalidTokenError, jwt.PyJWKClientError) as exc:
         raise _auth_error("invalid bearer token") from exc
-    if claims.get("client_id") != settings.workos_client_id:
+
+    issuer = claims.get("iss")
+    if not isinstance(issuer, str) or _normalize_issuer(issuer) != _normalize_issuer(
+        settings.workos_issuer
+    ):
+        raise _auth_error("bearer token was issued by an unexpected issuer")
+
+    token_client_id = claims.get("client_id")
+    if token_client_id is not None and token_client_id != settings.workos_client_id:
         raise _auth_error("bearer token was issued for a different client")
+
     sub = claims.get("sub")
     if not isinstance(sub, str) or not sub:
         raise _auth_error("bearer token is missing a subject")
