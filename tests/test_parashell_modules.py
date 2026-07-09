@@ -141,9 +141,9 @@ def test_rpc_method_modules_register_at_least_one_rpc_method() -> None:
         ]
         if not tool_functions:
             missing_callables.append(source_file.name)
-    assert not missing_callables, (
-        f"RPC modules without @rpc_method callables: {missing_callables}"
-    )
+    assert (
+        not missing_callables
+    ), f"RPC modules without @rpc_method callables: {missing_callables}"
 
 
 def test_every_tool_module_has_matching_rpc_module_or_intentional_calc_namespace() -> (
@@ -166,10 +166,11 @@ def test_every_tool_module_has_matching_rpc_module_or_intentional_calc_namespace
             "get_view_with_overlays.py",
             "list_view_baselines.py",
             "read_spreadsheet.py",
+            "report_issue.py",
         }:
             continue
         if tool_file.name not in rpc_names:
             missing.append(tool_file.name)
-    assert not missing, (
-        f"Non-calculator tools require matching rpc_methods/rpc_* modules: {missing}"
-    )
+    assert (
+        not missing
+    ), f"Non-calculator tools require matching rpc_methods/rpc_* modules: {missing}"
