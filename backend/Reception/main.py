@@ -91,8 +91,8 @@ def _workos_client_id() -> str:
 
 class Settings:
     def __init__(self) -> None:
-        self.github_token = _require_env("GITHUB_TOKEN")
-        self.github_repo = _require_env("GITHUB_REPO")
+        self.github_token = _require_env("GITHUB_TOKEN").strip()
+        self.github_repo = _require_env("GITHUB_REPO").strip().strip("/")
         if "/" not in self.github_repo:
             raise RuntimeError("GITHUB_REPO must be in 'owner/name' form")
         self.workos_api_key = _env("WORKOS_API_KEY") or None
