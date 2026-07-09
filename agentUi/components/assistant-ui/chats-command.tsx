@@ -61,7 +61,7 @@ function ChatRow({
   const isActive = activeId === session.id;
 
   const open = () => {
-    openChatSession(runtime, session.id);
+    void openChatSession(runtime, session.id);
     onClose();
   };
 
@@ -121,7 +121,7 @@ function ChatRow({
           aria-label="Archive chat"
           onClick={(event) => {
             event.stopPropagation();
-            archiveChatSession(runtime, session.id);
+            void archiveChatSession(runtime, session.id);
           }}
           onPointerDown={(event) => event.stopPropagation()}
           className="flex size-7 cursor-pointer items-center justify-center rounded-md hover:bg-muted"
@@ -159,7 +159,7 @@ export function ChatsCommand() {
   }, [sessions]);
 
   const handleNewChat = () => {
-    startNewChat(runtime);
+    void startNewChat(runtime);
     setOpen(false);
   };
 

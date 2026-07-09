@@ -9,7 +9,9 @@ import type {
 
 import { useSelectionStore, type SelectionEntry } from "@/lib/selection-store";
 
-const POLL_INTERVAL_MS = 1000;
+const POLL_BASE_MS = 1000;
+const POLL_MAX_MS = 5000;
+const POLL_BACKOFF_FACTOR = 1.5;
 
 export function buildSelectionSystemText(entries: SelectionEntry[]): string {
   if (entries.length === 0) {
@@ -66,22 +68,52 @@ export function useSelectionContext(runtime: AssistantRuntime): void {
     const unsubscribe = useSelectionStore.subscribe(sync);
     sync();
 
-    const poll = () => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      void useSelectionStore.getState().refresh();
+    let delay = POLL_BASE_MS;
+    let lastSignature = useSelectionStore.getState().signature;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const schedule = () => {
+      timer = setTimeout(tick, delay);
     };
 
-    poll();
-    const timer = window.setInterval(poll, POLL_INTERVAL_MS);
+    const tick = async () => {
+      timer = null;
+      if (typeof document !== "undefined" && document.hidden) {
+        schedule();
+        return;
+      }
+      await useSelectionStore.getState().refresh();
+      const signature = useSelectionStore.getState().signature;
+      if (signature !== lastSignature) {
+        lastSignature = signature;
+        delay = POLL_BASE_MS;
+      } else {
+        delay = Math.min(POLL_MAX_MS, Math.round(delay * POLL_BACKOFF_FACTOR));
+      }
+      schedule();
+    };
+
+    const resetCadence = () => {
+      delay = POLL_BASE_MS;
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+        void tick();
+      }
+    };
 
     const handleVisibility = () => {
-      if (!document.hidden) poll();
+      if (!document.hidden) resetCadence();
     };
+
+    void tick();
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", resetCadence);
 
     return () => {
-      window.clearInterval(timer);
+      if (timer !== null) clearTimeout(timer);
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", resetCadence);
       unsubscribe();
       unregister();
     };

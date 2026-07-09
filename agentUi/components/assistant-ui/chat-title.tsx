@@ -275,7 +275,9 @@ export function ChatTitle({ className }: { className?: string }) {
                 <DropdownMenuShortcut>⌫</DropdownMenuShortcut>
               </DropdownMenuItem>
               <DropdownMenuItem
-                onSelect={() => archiveChatSession(runtime, activeId!)}
+                onSelect={() => {
+                  void archiveChatSession(runtime, activeId!);
+                }}
               >
                 <ArchiveIcon />
                 Archive Chat
