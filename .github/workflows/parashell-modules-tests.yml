@@ -11,6 +11,7 @@ on:
       - "modules/src/auth/**"
       - "modules/cyt/auth/**"
       - "modules/src/agent/**"
+      - "modules/cyt/agent/**"
       - "tests/**"
       - ".github/workflows/parashell-modules-tests.yml"
   push:
@@ -23,6 +24,7 @@ on:
       - "modules/src/auth/**"
       - "modules/cyt/auth/**"
       - "modules/src/agent/**"
+      - "modules/cyt/agent/**"
       - "tests/**"
       - ".github/workflows/parashell-modules-tests.yml"
 

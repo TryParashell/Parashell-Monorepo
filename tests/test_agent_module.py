@@ -305,10 +305,13 @@ def test_ags_auth_poller_serializes_payload_and_handles_bad_payloads():
             {"bad": object()},
         ]
     )
+    def _stop_wait(seconds):
+        raise StopIteration
+
     poller = ags._AuthPoller(bridge, lambda: next(values))
     poller._stop = types.SimpleNamespace(
         is_set=lambda: False,
-        wait=lambda seconds: (_ for _ in ()).throw(StopIteration),
+        wait=_stop_wait,
     )
 
     with pytest.raises(StopIteration):
