@@ -11,7 +11,7 @@ _WORLD_STATE_DELTA_CACHE: dict[str, dict[str, Any]] = {}
 
 def _entry_hash(entry: dict[str, Any]) -> str:
     payload = _json.dumps(entry, sort_keys=True, default=str)
-    return hashlib.sha1(payload.encode("utf-8")).hexdigest()
+    return hashlib.sha1(payload.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 def _apply_delta(doc_report: dict[str, Any], signature: str) -> None:
