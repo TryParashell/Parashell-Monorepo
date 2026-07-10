@@ -35,7 +35,9 @@ def make_hollow_box(
     Args:
         doc_name: Document to add the hollow box to.
         name: Name for the new Part::Feature.
-        length / width / height: Outer dimensions in mm.
+        length: Outer length in mm.
+        width: Outer width in mm.
+        height: Outer height in mm.
         thickness: Wall thickness in mm. Must be < min(length, width)/2 and
                    (depending on open_top/bottom) < height/2.
         open_top: When True, the top face is removed (no ceiling).

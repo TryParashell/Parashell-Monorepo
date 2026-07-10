@@ -45,9 +45,12 @@ def capture_view_baseline(
     Args:
         label: Identifier for the stored baseline (e.g. "before_chimney").
         view_name: Standard view preset.
-        width / height: Screenshot pixel dimensions.
+        width: Screenshot width in pixels. Defaults to viewport width.
+        height: Screenshot height in pixels. Defaults to viewport height.
         focus_object: Object to focus on. Fits all if omitted.
-        display_mode / hide / show_only: Same semantics as get_view.
+        display_mode: Optional display mode override with the same semantics as get_view.
+        hide: Optional list of object names or uids to hide.
+        show_only: Optional list of object names or uids to isolate.
     """
     try:
         parashell = get_parashell_connection()

@@ -701,10 +701,13 @@ class ParashellConnection:
         self.server = discovery.make_server_proxy(host, port, token)
 
     def disconnect(self) -> None:
-        transport = getattr(self.server, "_ServerProxy__transport", None)
-        close = getattr(transport, "close", None)
-        if callable(close):
-            close()
+        try:
+            transport = getattr(self.server, "_ServerProxy__transport", None)
+            close = getattr(transport, "close", None)
+            if callable(close):
+                close()
+        except Exception as e:
+            logger.debug(f"Ignoring Parashell disconnect cleanup error: {e}")
 
     def ping(self) -> bool:
         return self.server.ping()

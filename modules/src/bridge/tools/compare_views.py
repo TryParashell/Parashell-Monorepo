@@ -50,9 +50,12 @@ def compare_views(
     Args:
         baseline_label: Label previously passed to capture_view_baseline.
         view_name: Standard view preset for the current capture.
-        width / height: Screenshot pixel dimensions.
+        width: Screenshot width in pixels. Defaults to viewport width.
+        height: Screenshot height in pixels. Defaults to viewport height.
         focus_object: Object to focus on. Fits all if omitted.
-        display_mode / hide / show_only: Same semantics as get_view.
+        display_mode: Optional display mode override with the same semantics as get_view.
+        hide: Optional list of object names or uids to hide.
+        show_only: Optional list of object names or uids to isolate.
         title: Optional title bar text drawn at the top of the diff image.
     """
     try:
