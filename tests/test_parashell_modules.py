@@ -167,6 +167,7 @@ def test_every_tool_module_has_matching_rpc_module_or_intentional_calc_namespace
             "list_view_baselines.py",
             "read_spreadsheet.py",
             "report_issue.py",
+            "suggest_feature.py",
         }:
             continue
         if tool_file.name not in rpc_names:

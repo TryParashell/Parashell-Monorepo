@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import importlib.machinery
 import sys
 import types
 from pathlib import Path
@@ -14,6 +15,7 @@ if str(ROOT) not in sys.path:
 # Collection-time fallback stubs for minimal FastAPI/Starlette APIs used by tests.
 if "fastapi" not in sys.modules:
     fastapi_stub = types.ModuleType("fastapi")
+    fastapi_stub.__spec__ = importlib.machinery.ModuleSpec("fastapi", loader=None)
     class HTTPException(Exception):
         def __init__(self, status_code=500, detail=None):
             super().__init__(detail)
@@ -35,6 +37,7 @@ if "fastapi" not in sys.modules:
     fastapi_stub.HTTPException = HTTPException
     fastapi_stub.Request = Request
     responses_stub = types.ModuleType("fastapi.responses")
+    responses_stub.__spec__ = importlib.machinery.ModuleSpec("fastapi.responses", loader=None)
     class Response:
         def __init__(self, content=None, status_code=200, headers=None, media_type=None, **kwargs):
             self.content = content
@@ -53,10 +56,14 @@ if "fastapi" not in sys.modules:
     responses_stub.JSONResponse = JSONResponse
     responses_stub.StreamingResponse = StreamingResponse
     responses_stub.FileResponse = FileResponse
+    starlette_pkg = types.ModuleType("starlette")
+    starlette_pkg.__spec__ = importlib.machinery.ModuleSpec("starlette", loader=None)
     starlette_bg = types.ModuleType("starlette.background")
+    starlette_bg.__spec__ = importlib.machinery.ModuleSpec("starlette.background", loader=None)
     starlette_bg.BackgroundTask = lambda fn: fn
     sys.modules["fastapi"] = fastapi_stub
     sys.modules["fastapi.responses"] = responses_stub
+    sys.modules["starlette"] = starlette_pkg
     sys.modules["starlette.background"] = starlette_bg
 
 

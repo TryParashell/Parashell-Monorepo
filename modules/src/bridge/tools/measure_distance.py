@@ -1,3 +1,5 @@
+from typing import Any
+
 from mcp.server.fastmcp import Context
 from mcp.types import TextContent
 from bridge import get_parashell_connection, json_response, logger, mcp, text_response
@@ -7,8 +9,8 @@ from bridge import get_parashell_connection, json_response, logger, mcp, text_re
 def measure_distance(
     ctx: Context,
     doc_name: str,
-    a,
-    b,
+    a: Any,
+    b: Any,
 ) -> list[TextContent]:
     """measure distance"""
     try:

@@ -14,7 +14,15 @@ _REQUIRE_REAL_DEPS = os.environ.get("CORTEX_REQUIRE_REAL_DEPS") == "1"
 
 
 def _missing_runtime_modules():
-    return [name for name in _REQUIRED_RUNTIME_MODULES if importlib.util.find_spec(name) is None]
+    missing = []
+    for name in _REQUIRED_RUNTIME_MODULES:
+        try:
+            spec = importlib.util.find_spec(name)
+        except ValueError:
+            spec = None
+        if spec is None:
+            missing.append(name)
+    return missing
 
 
 def _ensure_real_runtime_dependencies_for_ci():
