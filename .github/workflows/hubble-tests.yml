@@ -1,0 +1,45 @@
+name: Hubble Tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "backend/Hubble/**"
+      - "tests/backend/Hubble/**"
+      - ".github/workflows/hubble-tests.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/Hubble/**"
+      - "tests/backend/Hubble/**"
+      - ".github/workflows/hubble-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  hubble-test-suite:
+    name: Hubble test suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        working-directory: backend/Hubble
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest httpx
+
+      - name: Compile Hubble sources and tests
+        run: python -m compileall -q backend/Hubble tests/backend/Hubble
+
+      - name: Run Hubble tests
+        run: python -m pytest tests/backend/Hubble -q --strict-markers --strict-config

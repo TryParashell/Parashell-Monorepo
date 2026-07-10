@@ -33,6 +33,7 @@ BACKEND_CONSUMERS = {
     "cortex": REPO_ROOT / "backend" / "Cortex" / "main.py",
     "ephemeral": REPO_ROOT / "backend" / "Ephemeral" / "main.py",
     "reception": REPO_ROOT / "backend" / "Reception" / "main.py",
+    "hubble": REPO_ROOT / "backend" / "Hubble" / "main.py",
 }
 MODULE_SERVICE_CALLERS = {
     "agent_config": REPO_ROOT / "modules" / "src" / "agent" / "agent_config.py",
@@ -77,7 +78,9 @@ def import_consumer(name: str, path: Path) -> ModuleType:
 
 
 def load_consumers() -> dict[str, ModuleType]:
-    return {name: import_consumer(name, path) for name, path in PYTHON_CONSUMERS.items()}
+    return {
+        name: import_consumer(name, path) for name, path in PYTHON_CONSUMERS.items()
+    }
 
 
 class StaticConsumerContractTests(unittest.TestCase):
@@ -109,7 +112,9 @@ class StaticConsumerContractTests(unittest.TestCase):
         self.assertIn(f'const DEVICE_ID_HEADER = "{DEVICE_ID_HEADER}";', content)
 
     def test_agentui_does_not_reference_uppercase_hostcontrol_hostname(self) -> None:
-        self.assertNotIn("hostControl.parashell.cloud", AGENT_UI_CONSUMER.read_text(encoding="utf-8"))
+        self.assertNotIn(
+            "hostControl.parashell.cloud", AGENT_UI_CONSUMER.read_text(encoding="utf-8")
+        )
 
     def test_python_consumers_exist(self) -> None:
         for path in PYTHON_CONSUMERS.values():
@@ -123,15 +128,22 @@ class StaticConsumerContractTests(unittest.TestCase):
 
     def test_python_consumers_use_current_schema_version(self) -> None:
         for path in PYTHON_CONSUMERS.values():
-            self.assertIn(f"HOSTCONTROL_SCHEMA = {SCHEMA_VERSION}", path.read_text(encoding="utf-8"))
+            self.assertIn(
+                f"HOSTCONTROL_SCHEMA = {SCHEMA_VERSION}",
+                path.read_text(encoding="utf-8"),
+            )
 
     def test_python_consumers_have_timeout_guard(self) -> None:
         for path in PYTHON_CONSUMERS.values():
-            self.assertIn("HOSTCONTROL_TIMEOUT = 10.0", path.read_text(encoding="utf-8"))
+            self.assertIn(
+                "HOSTCONTROL_TIMEOUT = 10.0", path.read_text(encoding="utf-8")
+            )
 
     def test_python_consumers_send_json_accept_header(self) -> None:
         for path in PYTHON_CONSUMERS.values():
-            self.assertIn('"Accept": "application/json"', path.read_text(encoding="utf-8"))
+            self.assertIn(
+                '"Accept": "application/json"', path.read_text(encoding="utf-8")
+            )
 
     def test_python_consumers_send_device_id_header(self) -> None:
         for path in PYTHON_CONSUMERS.values():
@@ -149,26 +161,41 @@ class BackendConsumerStaticTests(unittest.TestCase):
 
     def test_backend_consumers_use_current_schema_version(self) -> None:
         for path in BACKEND_CONSUMERS.values():
-            self.assertIn(f"_HOSTCONTROL_SCHEMA = {SCHEMA_VERSION}", path.read_text(encoding="utf-8"))
+            self.assertIn(
+                f"_HOSTCONTROL_SCHEMA = {SCHEMA_VERSION}",
+                path.read_text(encoding="utf-8"),
+            )
 
     def test_backend_consumers_send_expected_headers(self) -> None:
         for path in BACKEND_CONSUMERS.values():
             content = path.read_text(encoding="utf-8")
             self.assertIn('"Accept": "application/json"', content)
-            self.assertIn(f'_HOSTCONTROL_DEVICE_ID_HEADER = "{DEVICE_ID_HEADER}"', content)
-            self.assertIn("_HOSTCONTROL_DEVICE_ID_HEADER: _HOSTCONTROL_DEVICE_ID", content)
+            self.assertIn(
+                f'_HOSTCONTROL_DEVICE_ID_HEADER = "{DEVICE_ID_HEADER}"', content
+            )
+            self.assertIn(
+                "_HOSTCONTROL_DEVICE_ID_HEADER: _HOSTCONTROL_DEVICE_ID", content
+            )
 
     def test_backend_consumers_use_env_override_before_default_url(self) -> None:
         for path in BACKEND_CONSUMERS.values():
-            self.assertIn('_env("HOSTCONTROL_URL") or _DEFAULT_HOSTCONTROL_URL', path.read_text(encoding="utf-8"))
+            self.assertIn(
+                '_env("HOSTCONTROL_URL") or _DEFAULT_HOSTCONTROL_URL',
+                path.read_text(encoding="utf-8"),
+            )
 
     def test_backend_consumers_fail_closed_on_unavailable_or_bad_schema(self) -> None:
         for path in BACKEND_CONSUMERS.values():
             content = path.read_text(encoding="utf-8")
             self.assertIn('raise RuntimeError("HostControl is unavailable")', content)
-            self.assertIn('raise RuntimeError("HostControl returned an unexpected schema")', content)
+            self.assertIn(
+                'raise RuntimeError("HostControl returned an unexpected schema")',
+                content,
+            )
 
-    def test_backend_consumers_resolve_workos_client_id_from_wos_extra_data(self) -> None:
+    def test_backend_consumers_resolve_workos_client_id_from_wos_extra_data(
+        self,
+    ) -> None:
         for path in BACKEND_CONSUMERS.values():
             content = path.read_text(encoding="utf-8")
             self.assertIn('_WOS_SERVICE_ID = "wos"', content)
@@ -178,7 +205,9 @@ class BackendConsumerStaticTests(unittest.TestCase):
 
 
 class DownstreamServiceCallerTests(unittest.TestCase):
-    def test_module_service_callers_reference_existing_hostcontrol_services(self) -> None:
+    def test_module_service_callers_reference_existing_hostcontrol_services(
+        self,
+    ) -> None:
         expected = {
             "agent_config": ("elo", "app"),
             "bridge_discovery": ("ctx", "app", "rec"),
@@ -199,17 +228,31 @@ class DownstreamServiceCallerTests(unittest.TestCase):
             "ephemeral_offload": "resolveEphemeralUrl",
         }
         for name, symbol in checks.items():
-            self.assertIn(symbol, AGENTUI_HOSTCONTROL_ROUTES[name].read_text(encoding="utf-8"))
+            self.assertIn(
+                symbol, AGENTUI_HOSTCONTROL_ROUTES[name].read_text(encoding="utf-8")
+            )
         self.assertIn("api", DOCUMENT["services"])
         self.assertIn("eph", DOCUMENT["services"])
         self.assertIn("wos", DOCUMENT["services"])
 
     def test_every_source_hostcontrol_consumer_is_intentionally_covered(self) -> None:
         expected = {
-            *(path.relative_to(REPO_ROOT).as_posix() for path in PYTHON_CONSUMERS.values()),
-            *(path.relative_to(REPO_ROOT).as_posix() for path in BACKEND_CONSUMERS.values()),
-            *(path.relative_to(REPO_ROOT).as_posix() for path in MODULE_SERVICE_CALLERS.values()),
-            *(path.relative_to(REPO_ROOT).as_posix() for path in AGENTUI_HOSTCONTROL_ROUTES.values()),
+            *(
+                path.relative_to(REPO_ROOT).as_posix()
+                for path in PYTHON_CONSUMERS.values()
+            ),
+            *(
+                path.relative_to(REPO_ROOT).as_posix()
+                for path in BACKEND_CONSUMERS.values()
+            ),
+            *(
+                path.relative_to(REPO_ROOT).as_posix()
+                for path in MODULE_SERVICE_CALLERS.values()
+            ),
+            *(
+                path.relative_to(REPO_ROOT).as_posix()
+                for path in AGENTUI_HOSTCONTROL_ROUTES.values()
+            ),
             AGENT_UI_CONSUMER.relative_to(REPO_ROOT).as_posix(),
         }
         discovered: set[str] = set()
@@ -221,7 +264,11 @@ class DownstreamServiceCallerTests(unittest.TestCase):
                 if "node_modules" in path.parts or path.name.endswith(".tsbuildinfo"):
                     continue
                 content = path.read_text(encoding="utf-8", errors="ignore")
-                if "HostControl" in content or "hostcontrol" in content or "HOSTCONTROL" in content:
+                if (
+                    "HostControl" in content
+                    or "hostcontrol" in content
+                    or "HOSTCONTROL" in content
+                ):
                     discovered.add(path.relative_to(REPO_ROOT).as_posix())
         self.assertEqual(expected, discovered)
 
@@ -246,7 +293,12 @@ class PythonConsumerRuntimeTests(unittest.TestCase):
             captured["context"] = context
             return FakeResponse(status, body)
 
-        return mock.patch.object(module.urllib.request, "urlopen", side_effect=fake_urlopen), captured
+        return (
+            mock.patch.object(
+                module.urllib.request, "urlopen", side_effect=fake_urlopen
+            ),
+            captured,
+        )
 
 
 def add_runtime_test(name: str, func) -> None:
@@ -257,9 +309,12 @@ def make_valid_document_test(consumer_name: str):
     def test(self: PythonConsumerRuntimeTests) -> None:
         module = self.consumers[consumer_name]
         patcher, _ = self.fetch_with_body(module, json.dumps(DOCUMENT))
-        with patcher, mock.patch.object(module, "_verifying_ssl_context", return_value=None):
+        with patcher, mock.patch.object(
+            module, "_verifying_ssl_context", return_value=None
+        ):
             self.assertEqual(DOCUMENT, module.fetch_document("unit-test-agent"))
             self.assertFalse(module.is_killed())
+
     return test
 
 
@@ -267,9 +322,12 @@ def make_fetch_service_test(consumer_name: str, service_id: str):
     def test(self: PythonConsumerRuntimeTests) -> None:
         module = self.consumers[consumer_name]
         patcher, _ = self.fetch_with_body(module, json.dumps(DOCUMENT))
-        with patcher, mock.patch.object(module, "_verifying_ssl_context", return_value=None):
+        with patcher, mock.patch.object(
+            module, "_verifying_ssl_context", return_value=None
+        ):
             service = module.fetch_service(service_id, "unit-test-agent")
             self.assertEqual(DOCUMENT["services"][service_id], service)
+
     return test
 
 
@@ -277,7 +335,9 @@ def make_headers_test(consumer_name: str):
     def test(self: PythonConsumerRuntimeTests) -> None:
         module = self.consumers[consumer_name]
         patcher, captured = self.fetch_with_body(module, json.dumps(DOCUMENT))
-        with patcher, mock.patch.object(module, "_verifying_ssl_context", return_value=None):
+        with patcher, mock.patch.object(
+            module, "_verifying_ssl_context", return_value=None
+        ):
             module.fetch_document("unit-test-agent")
         request = captured["request"]
         self.assertEqual(CANONICAL_URL, request.full_url)
@@ -286,6 +346,7 @@ def make_headers_test(consumer_name: str):
         self.assertEqual("application/json", request.get_header("Accept"))
         self.assertEqual("stable-device-id", request.get_header("X-parashell-d-id"))
         self.assertEqual(module.HOSTCONTROL_TIMEOUT, captured["timeout"])
+
     return test
 
 
@@ -293,10 +354,13 @@ def make_invalid_json_kills_test(consumer_name: str):
     def test(self: PythonConsumerRuntimeTests) -> None:
         module = self.consumers[consumer_name]
         patcher, _ = self.fetch_with_body(module, "not json")
-        with patcher, mock.patch.object(module, "_verifying_ssl_context", return_value=None):
+        with patcher, mock.patch.object(
+            module, "_verifying_ssl_context", return_value=None
+        ):
             with self.assertRaises(module.HostControlError):
                 module.fetch_document("unit-test-agent")
         self.assertTrue(module.is_killed())
+
     return test
 
 
@@ -306,10 +370,13 @@ def make_wrong_schema_kills_test(consumer_name: str):
         wrong = copy.deepcopy(DOCUMENT)
         wrong["schema"] = 999
         patcher, _ = self.fetch_with_body(module, json.dumps(wrong))
-        with patcher, mock.patch.object(module, "_verifying_ssl_context", return_value=None):
+        with patcher, mock.patch.object(
+            module, "_verifying_ssl_context", return_value=None
+        ):
             with self.assertRaises(module.HostControlError):
                 module.fetch_document("unit-test-agent")
         self.assertTrue(module.is_killed())
+
     return test
 
 
@@ -317,10 +384,13 @@ def make_http_error_kills_test(consumer_name: str):
     def test(self: PythonConsumerRuntimeTests) -> None:
         module = self.consumers[consumer_name]
         patcher, _ = self.fetch_with_body(module, "{}", status=503)
-        with patcher, mock.patch.object(module, "_verifying_ssl_context", return_value=None):
+        with patcher, mock.patch.object(
+            module, "_verifying_ssl_context", return_value=None
+        ):
             with self.assertRaises(module.HostControlError):
                 module.fetch_document("unit-test-agent")
         self.assertTrue(module.is_killed())
+
     return test
 
 
@@ -330,9 +400,12 @@ def make_missing_services_rejected_test(consumer_name: str):
         document = copy.deepcopy(DOCUMENT)
         del document["services"]
         patcher, _ = self.fetch_with_body(module, json.dumps(document))
-        with patcher, mock.patch.object(module, "_verifying_ssl_context", return_value=None):
+        with patcher, mock.patch.object(
+            module, "_verifying_ssl_context", return_value=None
+        ):
             with self.assertRaises(module.HostControlError):
                 module.fetch_service("api", "unit-test-agent")
+
     return test
 
 
@@ -340,22 +413,48 @@ def make_missing_service_rejected_test(consumer_name: str):
     def test(self: PythonConsumerRuntimeTests) -> None:
         module = self.consumers[consumer_name]
         patcher, _ = self.fetch_with_body(module, json.dumps(DOCUMENT))
-        with patcher, mock.patch.object(module, "_verifying_ssl_context", return_value=None):
+        with patcher, mock.patch.object(
+            module, "_verifying_ssl_context", return_value=None
+        ):
             with self.assertRaises(module.HostControlError):
                 module.fetch_service("missing", "unit-test-agent")
+
     return test
 
 
 for consumer in PYTHON_CONSUMERS:
-    add_runtime_test(f"test_{consumer}_fetch_document_accepts_current_document", make_valid_document_test(consumer))
-    add_runtime_test(f"test_{consumer}_request_uses_canonical_url_headers_and_timeout", make_headers_test(consumer))
-    add_runtime_test(f"test_{consumer}_invalid_json_kills_client", make_invalid_json_kills_test(consumer))
-    add_runtime_test(f"test_{consumer}_wrong_schema_kills_client", make_wrong_schema_kills_test(consumer))
-    add_runtime_test(f"test_{consumer}_http_error_kills_client", make_http_error_kills_test(consumer))
-    add_runtime_test(f"test_{consumer}_missing_services_rejected", make_missing_services_rejected_test(consumer))
-    add_runtime_test(f"test_{consumer}_missing_service_rejected", make_missing_service_rejected_test(consumer))
+    add_runtime_test(
+        f"test_{consumer}_fetch_document_accepts_current_document",
+        make_valid_document_test(consumer),
+    )
+    add_runtime_test(
+        f"test_{consumer}_request_uses_canonical_url_headers_and_timeout",
+        make_headers_test(consumer),
+    )
+    add_runtime_test(
+        f"test_{consumer}_invalid_json_kills_client",
+        make_invalid_json_kills_test(consumer),
+    )
+    add_runtime_test(
+        f"test_{consumer}_wrong_schema_kills_client",
+        make_wrong_schema_kills_test(consumer),
+    )
+    add_runtime_test(
+        f"test_{consumer}_http_error_kills_client", make_http_error_kills_test(consumer)
+    )
+    add_runtime_test(
+        f"test_{consumer}_missing_services_rejected",
+        make_missing_services_rejected_test(consumer),
+    )
+    add_runtime_test(
+        f"test_{consumer}_missing_service_rejected",
+        make_missing_service_rejected_test(consumer),
+    )
     for service in ("api", "eph", "wos", "rec"):
-        add_runtime_test(f"test_{consumer}_fetch_service_{service}_matches_document", make_fetch_service_test(consumer, service))
+        add_runtime_test(
+            f"test_{consumer}_fetch_service_{service}_matches_document",
+            make_fetch_service_test(consumer, service),
+        )
 
 
 if __name__ == "__main__":

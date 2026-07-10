@@ -29,6 +29,9 @@ Doppler should sync these values to GitHub Actions repository secrets:
 - `EPHEMERAL_CD_VERCEL_TOKEN`
 - `EPHEMERAL_CD_VERCEL_ORG_ID`
 - `EPHEMERAL_CD_VERCEL_PROJECT_ID`
+- `HUBBLE_CD_VERCEL_TOKEN`
+- `HUBBLE_CD_VERCEL_ORG_ID`
+- `HUBBLE_CD_VERCEL_PROJECT_ID`
 
 Use project-scoped Vercel tokens when possible. The org ID is usually the same
 for all three services if they live under the same Vercel team.
@@ -71,6 +74,21 @@ Vercel project, not as GitHub Actions CD secrets.
 - Optional: `R2_ENDPOINT`, `MAX_PAYLOAD_BYTES`, `OBJECT_PREFIX_ROOT`,
   `EPHEMERAL_JWT_ISSUER`, `EPHEMERAL_JWT_AUDIENCE`, `WORKOS_JWKS_URL`,
   `WORKOS_JWT_ISSUER`, `WORKOS_JWT_AUDIENCE`, `EPHEMERAL_ALLOWED_USERS`
+
+`backend/Hubble`:
+
+- `PORT=8080`
+- `HUBBLE_CAMOUFOX_HEADLESS=virtual`
+- Optional: `HUBBLE_MINTLIFY_DOMAIN`, `HUBBLE_MINTLIFY_API_KEY` (the `mint_dsc_`
+  assistant key that enables the Mintlify search API; without both, Hubble falls
+  back to the docs `llms.txt` index), `HUBBLE_PARASHELL_DOCS_BASE`,
+  `HUBBLE_CAMOUFOX_OS`, `HUBBLE_ALLOWED_USERS`, `WORKOS_JWKS_URL`,
+  `WORKOS_JWT_ISSUER`, `WORKOS_JWT_AUDIENCE`
+
+Hubble runs a Camoufox (stealth Firefox) browser to scrape the FreeCAD forum, so
+its image installs `xvfb` plus the Firefox runtime dependencies and fetches the
+Camoufox browser at build time. It runs as a non-root user, so its Vercel
+project must set `PORT=8080`.
 
 The WorkOS client id is resolved from HostControl service `wos` extra data
 (`client_id`) for all backend services and must not be configured separately in

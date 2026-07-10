@@ -1,0 +1,346 @@
+import json
+import os
+from contextlib import asynccontextmanager
+from functools import lru_cache
+from urllib.error import HTTPError, URLError
+from urllib.request import Request as UrlRequest, urlopen
+
+import jwt
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+
+import docs as docs_module
+import forum as forum_module
+import wiki as wiki_module
+from core import (
+    ArticlePagination,
+    ArticleSummary,
+    GatherContextRequest,
+    GatherContextResult,
+    GetArticleRequest,
+    GetArticleResult,
+    HubbleError,
+    Source,
+    SourceResult,
+    render_forum_posts,
+    normalize_forum_article,
+    truncate_text,
+)
+
+_CLOCK_LEEWAY_SECONDS = 10
+_DEFAULT_HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
+_HOSTCONTROL_SCHEMA = 1
+_HOSTCONTROL_USER_AGENT = "PS-Hubble/0.1.0"
+_HOSTCONTROL_DEVICE_ID_HEADER = "X-Parashell-D-ID"
+_HOSTCONTROL_DEVICE_ID = "backend-hubble"
+_WOS_SERVICE_ID = "wos"
+
+
+def _env(name: str, default: str = "") -> str:
+    return (os.environ.get(name, default) or "").strip()
+
+
+def _split_csv(value: str | None) -> frozenset[str]:
+    if not value:
+        return frozenset()
+    return frozenset(item.strip() for item in value.split(",") if item.strip())
+
+
+@lru_cache(maxsize=1)
+def _hostcontrol_document() -> dict:
+    document_url = _env("HOSTCONTROL_URL") or _DEFAULT_HOSTCONTROL_URL
+    request = UrlRequest(
+        document_url,
+        headers={
+            "Accept": "application/json",
+            "User-Agent": _HOSTCONTROL_USER_AGENT,
+            _HOSTCONTROL_DEVICE_ID_HEADER: _HOSTCONTROL_DEVICE_ID,
+        },
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=10) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, OSError, ValueError) as exc:
+        raise RuntimeError("HostControl is unavailable") from exc
+
+    if not isinstance(payload, dict) or payload.get("schema") != _HOSTCONTROL_SCHEMA:
+        raise RuntimeError("HostControl returned an unexpected schema")
+    return payload
+
+
+def _hostcontrol_extra(service_id: str, key: str) -> str:
+    services = _hostcontrol_document().get("services")
+    if not isinstance(services, dict):
+        raise RuntimeError("HostControl document is missing services")
+    service = services.get(service_id)
+    if not isinstance(service, dict):
+        raise RuntimeError("HostControl has no service " + service_id)
+    extra = service.get("extra_data")
+    if not isinstance(extra, dict):
+        raise RuntimeError("HostControl service has no extra_data")
+    value = extra.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise RuntimeError("HostControl service extra_data has no " + key)
+    return value.strip()
+
+
+@lru_cache(maxsize=1)
+def _workos_client_id() -> str:
+    return _hostcontrol_extra(_WOS_SERVICE_ID, "client_id")
+
+
+class Settings:
+    def __init__(self) -> None:
+        self.allowed_users = _split_csv(os.environ.get("HUBBLE_ALLOWED_USERS"))
+        self.workos_client_id = _workos_client_id()
+        self.workos_jwks_url = (
+            _env("WORKOS_JWKS_URL")
+            or f"https://api.workos.com/sso/jwks/{self.workos_client_id}"
+        )
+        self.workos_issuer = (
+            _env("WORKOS_JWT_ISSUER")
+            or f"https://api.workos.com/user_management/{self.workos_client_id}"
+        )
+        self.workos_audience = _env("WORKOS_JWT_AUDIENCE")
+
+
+def _auth_error(detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=401,
+        detail=detail,
+        headers={"WWW-Authenticate": 'Bearer realm="parashell"'},
+    )
+
+
+def _normalize_issuer(value: str) -> str:
+    return value.strip().rstrip("/")
+
+
+def _bearer_token(request: Request) -> str:
+    header = request.headers.get("authorization", "")
+    prefix = "Bearer "
+    if not header.startswith(prefix):
+        raise _auth_error("missing bearer token")
+    token = header[len(prefix) :].strip()
+    if not token:
+        raise _auth_error("missing bearer token")
+    return token
+
+
+def _verify_workos_token(request: Request, settings: Settings) -> dict:
+    token = _bearer_token(request)
+    audience = settings.workos_audience
+    try:
+        signing_key = request.app.state.jwks_client.get_signing_key_from_jwt(token)
+        claims = jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=["RS256"],
+            audience=audience or None,
+            leeway=_CLOCK_LEEWAY_SECONDS,
+            options={"require": ["exp", "sub"], "verify_aud": bool(audience)},
+        )
+    except (jwt.InvalidTokenError, jwt.PyJWKClientError) as exc:
+        raise _auth_error("invalid bearer token") from exc
+
+    issuer = claims.get("iss")
+    if not isinstance(issuer, str) or _normalize_issuer(issuer) != _normalize_issuer(
+        settings.workos_issuer
+    ):
+        raise _auth_error("bearer token was issued by an unexpected issuer")
+
+    token_client_id = claims.get("client_id")
+    if token_client_id is not None and token_client_id != settings.workos_client_id:
+        raise _auth_error("bearer token was issued for a different client")
+
+    sub = claims.get("sub")
+    if not isinstance(sub, str) or not sub:
+        raise _auth_error("bearer token is missing a subject")
+    return claims
+
+
+def _authorized_user(request: Request, settings: Settings) -> str:
+    claims = _verify_workos_token(request, settings)
+    user_id = claims["sub"]
+    if settings.allowed_users and user_id not in settings.allowed_users:
+        raise HTTPException(
+            status_code=403, detail="user is not permitted to gather context"
+        )
+    return user_id
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = Settings()
+    app.state.settings = settings
+    app.state.jwks_client = jwt.PyJWKClient(settings.workos_jwks_url)
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True}
+
+
+def _gather_forum(keywords: list[str], limit: int) -> SourceResult:
+    items, total_found, pages_scanned = forum_module.search_forum(keywords, limit)
+    return SourceResult(
+        source=Source.freecad_forum.value,
+        available=True,
+        items=items,
+        total_found=total_found,
+        returned=len(items),
+        pages_scanned=pages_scanned,
+    )
+
+
+def _gather_parashell_docs(keywords: list[str], limit: int) -> SourceResult:
+    items = docs_module.search_docs(keywords, limit)
+    return SourceResult(
+        source=Source.parashell_docs.value,
+        available=True,
+        items=items,
+        total_found=len(items),
+        returned=len(items),
+    )
+
+
+def _gather_existing_freecad_docs(keywords: list[str], limit: int) -> SourceResult:
+    items, total_found, pages_scanned = wiki_module.search_wiki(keywords, limit)
+    return SourceResult(
+        source=Source.existing_freecad_docs.value,
+        available=True,
+        items=items,
+        total_found=total_found,
+        returned=len(items),
+        pages_scanned=pages_scanned,
+    )
+
+
+def _gather_one(source: Source, keywords: list[str], limit: int) -> SourceResult:
+    if source is Source.freecad_forum:
+        return _gather_forum(keywords, limit)
+    if source is Source.parashell_docs:
+        return _gather_parashell_docs(keywords, limit)
+    return _gather_existing_freecad_docs(keywords, limit)
+
+
+@app.post("/gather-context", response_model=GatherContextResult)
+async def gather_context(payload: GatherContextRequest, request: Request):
+    settings: Settings = request.app.state.settings
+    _authorized_user(request, settings)
+
+    try:
+        sources = payload.parsed_sources()
+        keywords = payload.parsed_keywords()
+    except HubbleError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    results: list[SourceResult] = []
+    for source in sources:
+        try:
+            results.append(
+                await run_in_threadpool(_gather_one, source, keywords, payload.limit)
+            )
+        except HubbleError as exc:
+            results.append(
+                SourceResult(
+                    source=source.value,
+                    available=False,
+                    returned=0,
+                    message=exc.detail,
+                )
+            )
+
+    return GatherContextResult(keywords=keywords, limit=payload.limit, results=results)
+
+
+def _article_forum(payload: GetArticleRequest) -> GetArticleResult:
+    kind, article_id = normalize_forum_article(payload.article)
+    title, posts, total_posts, has_next, url = forum_module.fetch_topic(
+        kind, article_id, payload.limit, payload.page
+    )
+    if not posts:
+        raise HubbleError(404, "no forum posts were found for that article")
+    rendered = render_forum_posts(posts)
+    content, truncated, char_limit, full_length = truncate_text(
+        rendered, payload.char_limit_overide
+    )
+    pagination = ArticlePagination(
+        total_posts=total_posts,
+        page=payload.page,
+        returned=len(posts),
+        has_next=has_next,
+        next_page=payload.page + 1 if has_next else None,
+    )
+    return GetArticleResult(
+        source=Source.freecad_forum.value,
+        article=f"{kind}:{article_id}",
+        title=title or f"FreeCAD forum topic {article_id}",
+        url=url,
+        content=content,
+        truncated=truncated,
+        char_limit=char_limit,
+        full_length=full_length,
+        pagination=pagination,
+    )
+
+
+def _article_parashell_docs(payload: GetArticleRequest) -> GetArticleResult:
+    title, url, raw = docs_module.fetch_doc(payload.article)
+    content, truncated, char_limit, full_length = truncate_text(
+        raw, payload.char_limit_overide
+    )
+    return GetArticleResult(
+        source=Source.parashell_docs.value,
+        article=payload.article,
+        title=title,
+        url=url,
+        content=content,
+        truncated=truncated,
+        char_limit=char_limit,
+        full_length=full_length,
+    )
+
+
+def _article_existing_freecad_docs(payload: GetArticleRequest) -> GetArticleResult:
+    title, url, raw = wiki_module.fetch_article(payload.article)
+    if not raw:
+        raise HubbleError(404, "no readable content was found for that wiki page")
+    content, truncated, char_limit, full_length = truncate_text(
+        raw, payload.char_limit_overide
+    )
+    return GetArticleResult(
+        source=Source.existing_freecad_docs.value,
+        article=payload.article,
+        title=title,
+        url=url,
+        content=content,
+        truncated=truncated,
+        char_limit=char_limit,
+        full_length=full_length,
+    )
+
+
+def _get_article(payload: GetArticleRequest, source: Source) -> GetArticleResult:
+    if source is Source.freecad_forum:
+        return _article_forum(payload)
+    if source is Source.parashell_docs:
+        return _article_parashell_docs(payload)
+    return _article_existing_freecad_docs(payload)
+
+
+@app.post("/get-article", response_model=GetArticleResult)
+async def get_article(payload: GetArticleRequest, request: Request):
+    settings: Settings = request.app.state.settings
+    _authorized_user(request, settings)
+
+    try:
+        source = payload.parsed_source()
+        return await run_in_threadpool(_get_article, payload, source)
+    except HubbleError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc

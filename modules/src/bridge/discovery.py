@@ -28,6 +28,7 @@ BRIDGE_USER_AGENT = "PS-Bridge/" + BRIDGE_VERSION
 CORTEX_SERVICE_ID = "ctx"
 APP_SERVICE_ID = "app"
 RECEPTION_SERVICE_ID = "rec"
+HUBBLE_SERVICE_ID = "hub"
 
 
 class DiscoveryError(RuntimeError):
@@ -335,6 +336,29 @@ def discover_reception_url() -> str:
 
 def discover_reception_suggest_url() -> str:
     return _reception_path("suggest_path", "/suggest")
+
+
+def _hubble_path(extra_key: str, default_path: str) -> str:
+    service = hostcontrol.fetch_service(HUBBLE_SERVICE_ID, BRIDGE_USER_AGENT)
+    host = service.get("host")
+    if not isinstance(host, str) or not host:
+        raise ValueError("HostControl service " + HUBBLE_SERVICE_ID + " has no host")
+    base = _service_url(host).rstrip("/")
+    path = default_path
+    extra = service.get("extra_data")
+    if isinstance(extra, dict):
+        candidate = extra.get(extra_key)
+        if isinstance(candidate, str) and candidate.startswith("/"):
+            path = candidate
+    return base + path
+
+
+def discover_hubble_gather_url() -> str:
+    return _hubble_path("gather_path", "/gather-context")
+
+
+def discover_hubble_article_url() -> str:
+    return _hubble_path("article_path", "/get-article")
 
 
 def verifying_ssl_context() -> ssl.SSLContext:

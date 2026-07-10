@@ -1,0 +1,87 @@
+# Hubble
+
+Context gathering for the Parashell agent. Exposes WorkOS-authenticated routes
+that let the agent search the Parashell documentation and the FreeCAD community
+forum, then read the full text of a chosen article or forum topic. It exists so
+the agent can ground itself in verified information whenever it is unsure about a
+FreeCAD-compatible API or when an API call fails and it needs to retry.
+
+## Endpoints
+
+- `GET /healthz` — liveness probe.
+- `POST /gather-context` — search one or more sources. Requires `Authorization: Bearer <WorkOS access token>`.
+- `POST /get-article` — read the full text of a result. Requires `Authorization: Bearer <WorkOS access token>`.
+
+### `POST /gather-context`
+
+```json
+{
+  "source": "parashell-docs,freecad-forum",
+  "keywords": "brep,failed,operation",
+  "limit": 20
+}
+```
+
+- `source` — comma-separated, 1–25 values from `parashell-docs`,
+  `existing-freecad-docs`, `freecad-forum`.
+- `keywords` — comma-separated search terms (1–25).
+- `limit` — results per source, 1–100, default 20.
+
+Each source returns ranked summaries with an `id`. Pass an `id` to
+`/get-article`. `existing-freecad-docs` is not implemented yet and returns an
+`available: false` entry.
+
+### `POST /get-article`
+
+```json
+{
+  "source": "freecad-forum",
+  "article": "topic:96658",
+  "char_limit_overide": false,
+  "limit": 20,
+  "page": 1
+}
+```
+
+- `source` — one of the three sources.
+- `article` — an id from `/gather-context`. For `freecad-forum` this is a topic
+  id (`topic:96658` or `96658`) or a post id (`post:824079`); for
+  `parashell-docs` it is the article id/path.
+- `char_limit_overide` — when `true`, raises the content cap from 8096 to 200000
+  characters.
+- `page` / `limit` — for `freecad-forum`, paginate the topic (`page`, default 1)
+  and cap posts per page (`limit`, 1–100, default 20).
+
+## Sources
+
+- **parashell-docs** — searches the Parashell Mintlify documentation. When
+  `HUBBLE_MINTLIFY_DOMAIN` and `HUBBLE_MINTLIFY_API_KEY` (a `mint_dsc_` assistant
+  key) are set, it uses the Mintlify Assistant Search API; otherwise it falls
+  back to ranking the docs `llms.txt` index. Full pages are read as raw markdown
+  via the Mintlify `.md` suffix.
+- **freecad-forum** — drives a Camoufox stealth Firefox browser against
+  `forum.freecad.org` search and topic pages, with pagination.
+- **existing-freecad-docs** — not implemented yet.
+
+## Environment
+
+| Variable                    | Required | Purpose                                                                            |
+| --------------------------- | -------- | ---------------------------------------------------------------------------------- |
+| `HUBBLE_MINTLIFY_DOMAIN`    | no       | Mintlify domain identifier for the Assistant Search API.                           |
+| `HUBBLE_MINTLIFY_API_KEY`   | no       | Mintlify assistant key (`mint_dsc_`) enabling the search API.                      |
+| `HUBBLE_PARASHELL_DOCS_BASE`| no       | Overrides the docs base URL (default `https://docs.parashell.cloud`).              |
+| `HUBBLE_CAMOUFOX_HEADLESS`  | no       | `virtual` (Xvfb), `true`, or `false`. Container default is `virtual`.              |
+| `HUBBLE_CAMOUFOX_OS`        | no       | Spoofed OS (`windows`, `macos`, `linux`). Default rotates across all three.        |
+| `HUBBLE_ALLOWED_USERS`      | no       | Comma-separated WorkOS user ids allowed to call. Empty means all authenticated.    |
+| `WORKOS_JWKS_URL`           | no       | Overrides the derived JWKS URL.                                                    |
+| `WORKOS_JWT_ISSUER`         | no       | Overrides the expected token issuer.                                               |
+| `WORKOS_JWT_AUDIENCE`       | no       | Enables audience verification when set.                                            |
+| `HOSTCONTROL_URL`           | no       | Overrides the HostControl document URL.                                            |
+
+## Local Testing
+
+```powershell
+doppler run -- uvicorn main:app --port 8090
+```
+
+The Camoufox browser must be fetched once locally with `python -m camoufox fetch`.
