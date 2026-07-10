@@ -5,6 +5,9 @@ on:
     branches:
       - main
     paths:
+      - "modules/src/**"
+      - "modules/src/bridge/**"
+      - "modules/cyt/bridge/**"
       - "modules/src/auth/**"
       - "modules/cyt/auth/**"
       - "modules/src/agent/**"
@@ -14,6 +17,9 @@ on:
     branches:
       - main
     paths:
+      - "modules/src/**"
+      - "modules/src/bridge/**"
+      - "modules/cyt/bridge/**"
       - "modules/src/auth/**"
       - "modules/cyt/auth/**"
       - "modules/src/agent/**"
