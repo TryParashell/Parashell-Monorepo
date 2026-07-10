@@ -23,6 +23,7 @@ import { authenticateRequest } from "@/lib/auth/access-token";
 import {
   ensureChat,
   getBranchUiMessages,
+  recordCompletionUsage,
   saveUiMessages,
   toUiBranchInputs,
 } from "@/lib/chat-store.server";
@@ -54,6 +55,33 @@ function composeSystem(system?: string): string {
     return `${system.trim()}\n\n${instructions}`;
   }
   return instructions;
+}
+
+type FinalUsage = {
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  reasoningTokens?: number;
+  cachedInputTokens?: number;
+};
+
+function extractAssistantText(message: UIMessage): string {
+  const parts = message.parts;
+  if (!Array.isArray(parts)) {
+    return "";
+  }
+  return parts
+    .filter(
+      (part): part is { type: "text"; text: string } =>
+        part.type === "text" &&
+        typeof (part as { text?: unknown }).text === "string",
+    )
+    .map((part) => part.text)
+    .join("");
+}
+
+function toTokenCount(value: number | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 export async function POST(req: Request) {
@@ -163,7 +191,9 @@ export async function POST(req: Request) {
       "X-Parashell-User-Id": userId,
       "X-Parashell-Auth-Provider": "workos",
     },
-    fetch: createReasoningFetch(reasoningEnabled, effort),
+    fetch: createReasoningFetch(reasoningEnabled, effort, (usd) => {
+      usageCostUsd = (usageCostUsd ?? 0) + usd;
+    }),
   });
 
   const baseModel = openai.chat(selectedModel);
@@ -185,6 +215,8 @@ export async function POST(req: Request) {
   const startTime = Date.now();
   let ttftMs: number | undefined;
   let responseModelId: string | undefined;
+  let usageCostUsd: number | undefined;
+  let finalUsage: FinalUsage | undefined;
 
   const result = streamText({
     model: languageModel,
@@ -227,6 +259,26 @@ export async function POST(req: Request) {
       } catch (err) {
         console.error("[chat] failed to persist response message", err);
       }
+
+      try {
+        await recordCompletionUsage(userId, chatId, {
+          messageId: responseMessage.id,
+          parentId: responseParentId,
+          modelId: responseModelId ?? null,
+          inputTokens: toTokenCount(finalUsage?.inputTokens),
+          outputTokens: toTokenCount(finalUsage?.outputTokens),
+          totalTokens: toTokenCount(finalUsage?.totalTokens),
+          reasoningTokens: toTokenCount(finalUsage?.reasoningTokens),
+          cachedInputTokens: toTokenCount(finalUsage?.cachedInputTokens),
+          costUsd:
+            typeof usageCostUsd === "number" && Number.isFinite(usageCostUsd)
+              ? usageCostUsd
+              : null,
+          text: extractAssistantText(responseMessage),
+        });
+      } catch (err) {
+        console.error("[chat] failed to record authoritative usage", err);
+      }
     },
     messageMetadata: ({ part }) => {
       if (part.type === "finish-step") {
@@ -234,12 +286,14 @@ export async function POST(req: Request) {
         return undefined;
       }
       if (part.type === "finish") {
+        finalUsage = part.totalUsage as FinalUsage;
         return {
           custom: {
             usage: part.totalUsage,
             totalMs: Date.now() - startTime,
             ...(ttftMs !== undefined ? { ttftMs } : {}),
             ...(responseModelId ? { modelId: responseModelId } : {}),
+            ...(usageCostUsd !== undefined ? { costUsd: usageCostUsd } : {}),
           },
         };
       }

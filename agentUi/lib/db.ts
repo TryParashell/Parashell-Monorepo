@@ -82,6 +82,28 @@ async function ensureSchema(sql: Sql): Promise<void> {
       ON "chat_completions" ("chat_id", "position")
   `;
   await sql`
+    CREATE TABLE IF NOT EXISTS "completion_usage" (
+      "chat_id" varchar(255) NOT NULL REFERENCES "chats"("id") ON DELETE CASCADE,
+      "message_id" varchar(255) NOT NULL,
+      "user_id" varchar(255) NOT NULL,
+      "parent_id" varchar(255),
+      "model_id" varchar(255),
+      "input_tokens" integer,
+      "output_tokens" integer,
+      "total_tokens" integer,
+      "reasoning_tokens" integer,
+      "cached_input_tokens" integer,
+      "cost_usd" numeric(12, 6),
+      "text" text NOT NULL DEFAULT '',
+      "created_at" timestamp with time zone NOT NULL DEFAULT now(),
+      PRIMARY KEY ("chat_id", "message_id")
+    )
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS "completion_usage_user_id_created_at_idx"
+      ON "completion_usage" ("user_id", "created_at" DESC)
+  `;
+  await sql`
     DO $heal_empty_ids$
     DECLARE
       r RECORD;

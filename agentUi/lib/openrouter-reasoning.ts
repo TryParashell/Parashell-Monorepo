@@ -16,10 +16,23 @@ type StreamChoice = {
   [key: string]: unknown;
 };
 
-type StreamChunk = {
-  choices?: StreamChoice[];
+type StreamUsage = {
+  cost?: number | null;
   [key: string]: unknown;
 };
+
+type StreamChunk = {
+  choices?: StreamChoice[];
+  usage?: StreamUsage | null;
+  [key: string]: unknown;
+};
+
+function extractUsageCost(chunk: StreamChunk): number | undefined {
+  const usage = chunk.usage;
+  if (!usage || typeof usage !== "object") return undefined;
+  const cost = usage.cost;
+  return typeof cost === "number" && Number.isFinite(cost) ? cost : undefined;
+}
 
 function injectReasoningParam(
   bodyText: string,
@@ -107,14 +120,15 @@ function rewriteChunk(
   return chunk;
 }
 
-function createSseReasoningTransform(): TransformStream<
-  Uint8Array,
-  Uint8Array
-> {
+function createSseReasoningTransform(
+  reasoning: boolean,
+  onFinalCost: (usd: number | undefined) => void,
+): TransformStream<Uint8Array, Uint8Array> {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   const reasoningOpen = new Map<number, boolean>();
   let buffer = "";
+  let lastCost: number | undefined;
 
   const transformLine = (line: string): string => {
     if (!line.startsWith("data:")) return line;
@@ -128,6 +142,13 @@ function createSseReasoningTransform(): TransformStream<
     } catch {
       return line;
     }
+
+    const cost = extractUsageCost(parsed);
+    if (cost !== undefined) {
+      lastCost = cost;
+    }
+
+    if (!reasoning) return line;
 
     const rewritten = rewriteChunk(parsed, reasoningOpen);
     return `data: ${JSON.stringify(rewritten)}`;
@@ -146,6 +167,7 @@ function createSseReasoningTransform(): TransformStream<
       if (buffer.length > 0) {
         controller.enqueue(encoder.encode(transformLine(buffer)));
       }
+      onFinalCost(lastCost);
     },
   });
 }
@@ -153,6 +175,7 @@ function createSseReasoningTransform(): TransformStream<
 export function createReasoningFetch(
   reasoning: boolean,
   effort: ReasoningEffort,
+  onCost?: (usd: number) => void,
 ): typeof fetch {
   return async (input, init) => {
     let nextInit = init;
@@ -167,12 +190,19 @@ export function createReasoningFetch(
 
     const response = await fetch(input as RequestInfo, nextInit);
 
-    if (!reasoning || !response.body) {
+    const isSse = (response.headers.get("content-type") ?? "").includes(
+      "text/event-stream",
+    );
+    if (!isSse || !response.body) {
       return response;
     }
 
     const transformed = response.body.pipeThrough(
-      createSseReasoningTransform(),
+      createSseReasoningTransform(reasoning, (usd) => {
+        if (usd !== undefined) {
+          onCost?.(usd);
+        }
+      }),
     );
 
     return new Response(transformed, {

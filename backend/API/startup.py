@@ -4,6 +4,7 @@ import yaml
 
 REASONING_EFFORT_LEVELS = ("minimal", "low", "medium", "high", "xhigh", "max")
 
+
 def derive_reasoning_capabilities(supported_parameters):
     params = set(supported_parameters or [])
     accepts_reasoning = "reasoning" in params
@@ -16,8 +17,11 @@ def derive_reasoning_capabilities(supported_parameters):
         "max_tokens_supported": supported and accepts_reasoning,
         "can_disable": supported,
         "verbosity_supported": "verbosity" in params,
-        "effort_levels": list(REASONING_EFFORT_LEVELS) if (supported and accepts_effort) else [],
+        "effort_levels": (
+            list(REASONING_EFFORT_LEVELS) if (supported and accepts_effort) else []
+        ),
     }
+
 
 def parse_price(value):
     if value is None:
@@ -30,25 +34,27 @@ def parse_price(value):
         return None
     return price
 
+
 def fetch_openrouter_models():
     api_key = os.environ.get("OPENROUTER_API_KEY")
     if not api_key:
         raise RuntimeError("OPENROUTER_API_KEY environment variable is not set")
     r = requests.get(
         "https://openrouter.ai/api/v1/models/user",
-        headers={"Authorization": f"Bearer {api_key}"}
+        headers={"Authorization": f"Bearer {api_key}"},
     )
     r.raise_for_status()
 
     allowed_models = [
         m
         for m in r.json()["data"]
-        if "~" not in m["id"]
-        and not m["id"].startswith("openrouter/")
+        if "~" not in m["id"] and not m["id"].startswith("openrouter/")
     ]
 
     if not allowed_models:
-        raise RuntimeError("No concrete OpenRouter models left after stripping aliases and routers")
+        raise RuntimeError(
+            "No concrete OpenRouter models left after stripping aliases and routers"
+        )
 
     model_list = []
     for model in allowed_models:
@@ -67,7 +73,8 @@ def fetch_openrouter_models():
             "model": f"openrouter/{model_id}",
             "api_base": "https://openrouter.ai/api/v1",
             "api_key": "os.environ/OPENROUTER_API_KEY",
-            "extra_headers": {"X-OpenRouter-Cache": "true"}
+            "extra_headers": {"X-OpenRouter-Cache": "true"},
+            "extra_body": {"usage": {"include": True}},
         }
 
         if input_cost_per_token is not None:
@@ -77,7 +84,9 @@ def fetch_openrouter_models():
         if cache_read_cost_per_token is not None:
             litellm_params["cache_read_input_token_cost"] = cache_read_cost_per_token
         if cache_creation_cost_per_token is not None:
-            litellm_params["cache_creation_input_token_cost"] = cache_creation_cost_per_token
+            litellm_params["cache_creation_input_token_cost"] = (
+                cache_creation_cost_per_token
+            )
 
         model_info = {
             "display_name": model.get("name"),
@@ -87,7 +96,9 @@ def fetch_openrouter_models():
             "supports_reasoning": reasoning_capabilities["supported"],
             "reasoning_effort_supported": reasoning_capabilities["effort_supported"],
             "reasoning_effort_levels": reasoning_capabilities["effort_levels"],
-            "reasoning_max_tokens_supported": reasoning_capabilities["max_tokens_supported"],
+            "reasoning_max_tokens_supported": reasoning_capabilities[
+                "max_tokens_supported"
+            ],
             "reasoning_can_disable": reasoning_capabilities["can_disable"],
             "supports_verbosity": reasoning_capabilities["verbosity_supported"],
             "supported_parameters": supported_parameters,
@@ -97,16 +108,20 @@ def fetch_openrouter_models():
             "input_cost_per_token": input_cost_per_token,
             "output_cost_per_token": output_cost_per_token,
             "cache_read_input_token_cost": cache_read_cost_per_token,
-            "cache_creation_input_token_cost": cache_creation_cost_per_token
+            "cache_creation_input_token_cost": cache_creation_cost_per_token,
         }
 
-        model_list.append({
-            "model_name": f"openrouter/{model_id}",
-            "litellm_params": litellm_params,
-            "model_info": model_info
-        })
+        model_list.append(
+            {
+                "model_name": f"openrouter/{model_id}",
+                "litellm_params": litellm_params,
+                "model_info": model_info,
+            }
+        )
 
     return model_list
+
+
 try:
     model_list = fetch_openrouter_models()
 except requests.exceptions.HTTPError as exc:
@@ -127,7 +142,7 @@ config = {
     "model_list": model_list,
     "general_settings": {
         "master_key": "os.environ/LITELLM_MASTER_KEY",
-        "custom_auth": "custom_auth.user_api_key_auth"
+        "custom_auth": "custom_auth.user_api_key_auth",
     },
     "litellm_settings": {
         "request_timeout": 600,
@@ -137,13 +152,9 @@ config = {
         "num_retries": 2,
         "success_callback": ["langfuse_otel", "langfuse"],
         "failure_callback": ["langfuse_otel", "langfuse"],
-        "callbacks": [
-            "langfuse_prompt_hook.langfuse_prompt_hook_instance"
-        ]
+        "callbacks": ["langfuse_prompt_hook.langfuse_prompt_hook_instance"],
     },
-    "router_settings": {
-        "routing_strategy": "simple-shuffle"
-    }
+    "router_settings": {"routing_strategy": "simple-shuffle"},
 }
 
 

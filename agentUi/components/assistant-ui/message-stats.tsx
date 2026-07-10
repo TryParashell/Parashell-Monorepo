@@ -16,7 +16,18 @@ type StatsCustomMetadata = {
   modelId?: string;
   ttftMs?: number;
   totalMs?: number;
+  costUsd?: number;
 };
+
+function normalizeModelId(id: string | undefined): string {
+  if (!id) return "";
+  return id.startsWith("openrouter/") ? id.slice("openrouter/".length) : id;
+}
+
+function modelIdsMatch(a: string | undefined, b: string | undefined): boolean {
+  if (!a || !b) return false;
+  return a === b || normalizeModelId(a) === normalizeModelId(b);
+}
 
 const STAT_BUTTON_CLASS =
   "flex size-6 items-center justify-center rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
@@ -52,33 +63,47 @@ function MessageCost() {
   const models = useModelStore((s) => s.models);
   const selectedModel = useModelStore((s) => s.selectedModel);
 
+  const authoritativeCost =
+    typeof custom.costUsd === "number" && Number.isFinite(custom.costUsd)
+      ? custom.costUsd
+      : undefined;
+
   const model =
-    models.find((m) => m.id === custom.modelId) ??
+    models.find((m) => modelIdsMatch(m.id, custom.modelId)) ??
     models.find((m) => m.id === selectedModel);
 
   const inputRate = model?.inputCostPerMillion;
   const outputRate = model?.outputCostPerMillion;
 
-  if (
-    !usage ||
-    typeof inputRate !== "number" ||
-    typeof outputRate !== "number"
-  ) {
+  const inputTokens = usage?.inputTokens ?? 0;
+  const outputTokens = usage?.outputTokens ?? 0;
+
+  const hasEstimate =
+    !!usage && typeof inputRate === "number" && typeof outputRate === "number";
+  const estInputCost = hasEstimate
+    ? (inputTokens / 1_000_000) * inputRate!
+    : undefined;
+  const estOutputCost = hasEstimate
+    ? (outputTokens / 1_000_000) * outputRate!
+    : undefined;
+  const estTotalCost =
+    estInputCost !== undefined && estOutputCost !== undefined
+      ? estInputCost + estOutputCost
+      : undefined;
+
+  const displayCost = authoritativeCost ?? estTotalCost;
+  if (displayCost === undefined) {
     return null;
   }
 
-  const inputTokens = usage.inputTokens ?? 0;
-  const outputTokens = usage.outputTokens ?? 0;
-  const inputCost = (inputTokens / 1_000_000) * inputRate;
-  const outputCost = (outputTokens / 1_000_000) * outputRate;
-  const totalCost = inputCost + outputCost;
+  const totalLabel = authoritativeCost !== undefined ? "Cost" : "Estimated";
 
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <span
           role="img"
-          aria-label={`Estimated cost ${formatCost(totalCost)}`}
+          aria-label={`${totalLabel} cost ${formatCost(displayCost)}`}
           tabIndex={0}
           className={STAT_BUTTON_CLASS}
         >
@@ -87,14 +112,25 @@ function MessageCost() {
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={8}>
         <div className="flex flex-col gap-0.5 text-left">
+          {usage ? (
+            <>
+              <span>
+                Input: {inputTokens.toLocaleString()} tok
+                {estInputCost !== undefined
+                  ? ` · ${formatCost(estInputCost)}`
+                  : ""}
+              </span>
+              <span>
+                Output: {outputTokens.toLocaleString()} tok
+                {estOutputCost !== undefined
+                  ? ` · ${formatCost(estOutputCost)}`
+                  : ""}
+              </span>
+            </>
+          ) : null}
           <span>
-            Input: {inputTokens.toLocaleString()} tok · {formatCost(inputCost)}
+            {totalLabel}: {formatCost(displayCost)}
           </span>
-          <span>
-            Output: {outputTokens.toLocaleString()} tok ·{" "}
-            {formatCost(outputCost)}
-          </span>
-          <span>Total: {formatCost(totalCost)}</span>
         </div>
       </TooltipContent>
     </Tooltip>

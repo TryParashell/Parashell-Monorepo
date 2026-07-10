@@ -268,6 +268,42 @@ export async function saveUiMessages(
   });
 }
 
+export type CompletionUsageRecord = {
+  messageId: string;
+  parentId: string | null;
+  modelId: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  totalTokens: number | null;
+  reasoningTokens: number | null;
+  cachedInputTokens: number | null;
+  costUsd: number | null;
+  text: string;
+};
+
+export async function recordCompletionUsage(
+  userId: string,
+  chatId: string,
+  record: CompletionUsageRecord,
+): Promise<void> {
+  const sql = await getSql();
+  await sql`
+    INSERT INTO "completion_usage"
+      ("chat_id", "message_id", "user_id", "parent_id", "model_id",
+       "input_tokens", "output_tokens", "total_tokens", "reasoning_tokens",
+       "cached_input_tokens", "cost_usd", "text")
+    SELECT ${chatId}, ${record.messageId}, ${userId}, ${record.parentId},
+           ${record.modelId}, ${record.inputTokens}, ${record.outputTokens},
+           ${record.totalTokens}, ${record.reasoningTokens},
+           ${record.cachedInputTokens}, ${record.costUsd}, ${record.text}
+    WHERE EXISTS (
+      SELECT 1 FROM "chats"
+      WHERE "id" = ${chatId} AND "user_id" = ${userId}
+    )
+    ON CONFLICT ("chat_id", "message_id") DO NOTHING
+  `;
+}
+
 export function toUiBranchInputs(messages: UIMessage[]): UiMessageInput[] {
   return messages.map((message, index) => ({
     message,
