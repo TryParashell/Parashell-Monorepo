@@ -1,0 +1,58 @@
+name: Parashell Bridge Tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "modules/src/bridge/**"
+      - "tests/test_bridge_pipeline.py"
+      - "tests/test_parashell_modules.py"
+      - "tests/conftest.py"
+      - "tests/parashell_test_support.py"
+      - ".github/workflows/bridge-tests.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "modules/src/bridge/**"
+      - "tests/test_bridge_pipeline.py"
+      - "tests/test_parashell_modules.py"
+      - "tests/conftest.py"
+      - "tests/parashell_test_support.py"
+      - ".github/workflows/bridge-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  bridge-test-pipeline:
+    name: Bridge smoke and generated pipeline tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install test tooling
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest ruff
+
+      - name: Compile bridge and tests
+        run: python -m compileall -q modules/src/bridge tests
+
+      - name: Run bridge pytest pipeline
+        run: python -m pytest tests/test_bridge_pipeline.py tests/test_parashell_modules.py -q --strict-markers --strict-config
+
+      - name: Run Ruff bridge syntax checks
+        run: ruff check --select E9,F63,F7 modules/src/bridge tests
