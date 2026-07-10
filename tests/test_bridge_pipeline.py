@@ -72,7 +72,9 @@ def test_bridge_smoke_every_source_file_is_parseable(source_file: Path) -> None:
 
 
 @pytest.mark.parametrize("case", BRIDGE_FUNCTIONS, ids=_case_id)
-def test_bridge_function_pipeline_has_valid_locations(case: tuple[Path, ast.AST]) -> None:
+def test_bridge_function_pipeline_has_valid_locations(
+    case: tuple[Path, ast.AST],
+) -> None:
     path, node = case
     lines = path.read_text(encoding="utf-8").splitlines()
     assert 1 <= node.lineno <= len(lines)
@@ -80,17 +82,23 @@ def test_bridge_function_pipeline_has_valid_locations(case: tuple[Path, ast.AST]
 
 
 @pytest.mark.parametrize("case", BRIDGE_FUNCTIONS, ids=_case_id)
-def test_bridge_function_pipeline_has_non_empty_bodies(case: tuple[Path, ast.AST]) -> None:
+def test_bridge_function_pipeline_has_non_empty_bodies(
+    case: tuple[Path, ast.AST],
+) -> None:
     _, node = case
     assert node.body, f"{node.name} must have an executable or placeholder body"
 
 
 @pytest.mark.parametrize("case", BRIDGE_FUNCTIONS, ids=_case_id)
-def test_bridge_function_pipeline_avoids_mutable_defaults(case: tuple[Path, ast.AST]) -> None:
+def test_bridge_function_pipeline_avoids_mutable_defaults(
+    case: tuple[Path, ast.AST],
+) -> None:
     _, node = case
     defaults = list(node.args.defaults) + list(node.args.kw_defaults)
     mutable_defaults = (ast.List, ast.Dict, ast.Set)
-    offenders = [default for default in defaults if isinstance(default, mutable_defaults)]
+    offenders = [
+        default for default in defaults if isinstance(default, mutable_defaults)
+    ]
     assert not offenders, f"{node.name} should not use list/dict/set defaults"
 
 
@@ -108,7 +116,9 @@ def test_bridge_class_pipeline_uses_valid_names(case: tuple[Path, ast.AST]) -> N
 
 
 @pytest.mark.parametrize("case", BRIDGE_IMPORTS, ids=_case_id)
-def test_bridge_import_pipeline_has_valid_import_targets(case: tuple[Path, ast.AST]) -> None:
+def test_bridge_import_pipeline_has_valid_import_targets(
+    case: tuple[Path, ast.AST],
+) -> None:
     _, node = case
     if isinstance(node, ast.Import):
         assert node.names
@@ -151,6 +161,7 @@ def test_bridge_pipeline_covers_more_than_one_thousand_generated_cases() -> None
     )
     assert generated_cases > 1000
 
+
 TOOL_FUNCTIONS = [
     (path, node)
     for path in TOOL_FILES
@@ -170,13 +181,17 @@ BRIDGE_CONNECTION_METHODS = [
 
 
 @pytest.mark.parametrize("case", TOOL_FUNCTIONS, ids=_case_id)
-def test_bridge_tool_pipeline_has_mcp_tool_decorator(case: tuple[Path, ast.AST]) -> None:
+def test_bridge_tool_pipeline_has_mcp_tool_decorator(
+    case: tuple[Path, ast.AST],
+) -> None:
     _, node = case
     assert any(_decorator_name(dec) == "tool" for dec in node.decorator_list)
 
 
 @pytest.mark.parametrize("case", TOOL_FUNCTIONS, ids=_case_id)
-def test_bridge_tool_pipeline_declares_context_first(case: tuple[Path, ast.AST]) -> None:
+def test_bridge_tool_pipeline_declares_context_first(
+    case: tuple[Path, ast.AST],
+) -> None:
     _, node = case
     assert node.args.args, f"{node.name} should accept a FastMCP Context"
     assert node.args.args[0].arg == "ctx"
@@ -196,7 +211,9 @@ def test_bridge_tool_pipeline_returns_mcp_content(case: tuple[Path, ast.AST]) ->
 
 
 @pytest.mark.parametrize("case", TOOL_FUNCTIONS, ids=_case_id)
-def test_bridge_tool_pipeline_handles_runtime_failures(case: tuple[Path, ast.AST]) -> None:
+def test_bridge_tool_pipeline_handles_runtime_failures(
+    case: tuple[Path, ast.AST],
+) -> None:
     _, node = case
     catches_exception = any(
         isinstance(child, ast.ExceptHandler)
@@ -207,9 +224,9 @@ def test_bridge_tool_pipeline_handles_runtime_failures(case: tuple[Path, ast.AST
         for child in ast.walk(node)
     )
     is_pure_calculator = node.name.startswith("calc_")
-    assert catches_exception or is_pure_calculator, (
-        f"{node.name} should turn bridge/runtime failures into tool responses"
-    )
+    assert (
+        catches_exception or is_pure_calculator
+    ), f"{node.name} should turn bridge/runtime failures into tool responses"
 
 
 @pytest.mark.parametrize("case", BRIDGE_CONNECTION_METHODS, ids=_case_id)
@@ -224,7 +241,9 @@ def test_bridge_connection_methods_delegate_to_server_or_guard_errors(
     )
 
 
-def test_bridge_runtime_tool_loader_registers_every_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_bridge_runtime_tool_loader_registers_every_tool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import importlib
     import sys
 
@@ -244,7 +263,9 @@ def test_bridge_runtime_tool_loader_registers_every_tool(monkeypatch: pytest.Mon
     assert bridge._tools_loaded is True
 
 
-def test_bridge_pipeline_covers_more_than_one_thousand_meaningful_generated_cases() -> None:
+def test_bridge_pipeline_covers_more_than_one_thousand_meaningful_generated_cases() -> (
+    None
+):
     generated_cases = (
         (len(BRIDGE_FILES) * 2)
         + (len(BRIDGE_FUNCTIONS) * 4)
@@ -299,7 +320,13 @@ def _sample_arg(name: str, annotation: object, default: object) -> object:
         return 1
     if name in {"length", "thickness", "radius", "distance", "height_value"}:
         return 1.0
-    if name in {"recompute", "take_screenshot", "only_text_feedback", "open_top", "open_bottom"}:
+    if name in {
+        "recompute",
+        "take_screenshot",
+        "only_text_feedback",
+        "open_top",
+        "open_bottom",
+    }:
         return False
     return "Sample"
 
@@ -375,7 +402,12 @@ class _SuccessfulListConnection:
 @pytest.mark.parametrize(
     ("module_name", "tool_name", "connection", "expected_text"),
     [
-        ("get_view", "get_view", _SuccessfulViewConnection(), "Captured Isometric view"),
+        (
+            "get_view",
+            "get_view",
+            _SuccessfulViewConnection(),
+            "Captured Isometric view",
+        ),
         ("get_parts_list", "get_parts_list", _SuccessfulListConnection(), "Bolt"),
         ("list_documents", "list_documents", _SuccessfulListConnection(), "Assembly"),
         ("get_selection", "get_selection", _SuccessfulListConnection(), "Box"),
@@ -397,6 +429,8 @@ def test_bridge_representative_tools_success_paths_return_expected_content(
 
     combined_text = "\n".join(getattr(item, "text", "") for item in response)
     assert expected_text in combined_text
+
+
 from parashell_test_support import MODULE_SOURCE, REPO_ROOT, load_module_from_path
 
 BRIDGE_SOURCE = MODULE_SOURCE / "bridge"
@@ -407,7 +441,9 @@ BRIDGE_FILES = sorted(BRIDGE_SOURCE.rglob("*.py"))
 RPC_FILES = sorted((BRIDGE_SOURCE / "rpc_methods").glob("rpc_*.py"))
 TOOL_FILES = sorted((BRIDGE_SOURCE / "tools").glob("*.py"))
 CYT_BRIDGE_FILES = sorted(
-    path for path in CYT_BRIDGE.rglob("*") if path.is_file() and path.name != "CMakeLists.txt"
+    path
+    for path in CYT_BRIDGE.rglob("*")
+    if path.is_file() and path.name != "CMakeLists.txt"
 )
 
 
@@ -439,7 +475,6 @@ CLASS_CASES = [
     for node in ast.walk(_tree(source_file))
     if isinstance(node, ast.ClassDef)
 ]
-
 
 
 def _parashell_connection_proxy_cases() -> list[tuple[str, str, tuple[str, ...]]]:
@@ -517,9 +552,13 @@ def test_bridge_source_file_has_module_body(source_file: Path) -> None:
 @pytest.mark.parametrize(
     ("source_file", "node"),
     FUNCTION_CASES,
-    ids=[f"{_relative(path)}::{node.name}:{node.lineno}" for path, node in FUNCTION_CASES],
+    ids=[
+        f"{_relative(path)}::{node.name}:{node.lineno}" for path, node in FUNCTION_CASES
+    ],
 )
-def test_bridge_functions_have_valid_locations(source_file: Path, node: ast.AST) -> None:
+def test_bridge_functions_have_valid_locations(
+    source_file: Path, node: ast.AST
+) -> None:
     assert node.lineno >= 1
     assert node.col_offset >= 0
     assert node.end_lineno is not None and node.end_lineno >= node.lineno
@@ -530,9 +569,7 @@ def test_bridge_functions_have_valid_locations(source_file: Path, node: ast.AST)
     IMPORT_CASES,
     ids=[f"{_relative(path)}:{node.lineno}" for path, node in IMPORT_CASES],
 )
-def test_bridge_imports_have_valid_locations(
-    source_file: Path, node: ast.AST
-) -> None:
+def test_bridge_imports_have_valid_locations(source_file: Path, node: ast.AST) -> None:
     assert node.lineno >= 1
     assert node.col_offset >= 0
     assert source_file.exists()
@@ -543,7 +580,9 @@ def test_bridge_imports_have_valid_locations(
     CLASS_CASES,
     ids=[f"{_relative(path)}::{node.name}:{node.lineno}" for path, node in CLASS_CASES],
 )
-def test_bridge_classes_have_valid_locations(source_file: Path, node: ast.ClassDef) -> None:
+def test_bridge_classes_have_valid_locations(
+    source_file: Path, node: ast.ClassDef
+) -> None:
     assert node.name
     assert node.lineno >= 1
     assert source_file.exists()
@@ -830,7 +869,8 @@ VALID_TEST_PNG = (
 def _load_tool_module(tool_name: str):
     _fresh_bridge_module()
     return load_module_from_path(
-        f"bridge_tool_{tool_name}_under_test", BRIDGE_SOURCE / "tools" / f"{tool_name}.py"
+        f"bridge_tool_{tool_name}_under_test",
+        BRIDGE_SOURCE / "tools" / f"{tool_name}.py",
     )
 
 
