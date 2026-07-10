@@ -1,4 +1,4 @@
-name: Deploy hostControl JSON
+name: Deploy HostControl JSON
 
 on:
   push:
@@ -7,14 +7,14 @@ on:
     paths:
       - "hostControl/src/a.json"
       - "hostControl/src/schema.json"
-      - ".github/workflows/deploy-hostControl.yml"
+      - ".github/workflows/deploy-hostcontrol.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-hostControl-json
+  group: deploy-hostcontrol-json
   cancel-in-progress: false
 
 env:
@@ -22,46 +22,23 @@ env:
   HOSTCONTROL_SCHEMA_SOURCE: hostControl/src/schema.json
   HOSTCONTROL_OBJECT_KEY: a.json
   HOSTCONTROL_SCHEMA_OBJECT_KEY: schema.json
-  HOSTCONTROL_URL: https://hostControl.parashell.cloud/a.json
-  HOSTCONTROL_SCHEMA_URL: https://hostControl.parashell.cloud/schema.json
+  HOSTCONTROL_URL: https://hostcontrol.parashell.cloud/a.json
+  HOSTCONTROL_SCHEMA_URL: https://hostcontrol.parashell.cloud/schema.json
 
 jobs:
   deploy:
-    name: Deploy hostControl JSON
+    name: Deploy HostControl JSON
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Validate hostControl JSON
+      - name: Run HostControl P0 test suite
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m json.tool "$HOSTCONTROL_SOURCE" >/dev/null
-          python3 -m json.tool "$HOSTCONTROL_SCHEMA_SOURCE" >/dev/null
-
-          python3 -m pip install --user jsonschema
-          python3 - <<'PY'
-          import json
-          import os
-          import sys
-
-          from jsonschema import Draft202012Validator, FormatChecker
-
-          with open(os.environ["HOSTCONTROL_SCHEMA_SOURCE"], encoding="utf-8") as handle:
-              schema = json.load(handle)
-          with open(os.environ["HOSTCONTROL_SOURCE"], encoding="utf-8") as handle:
-              document = json.load(handle)
-
-          Draft202012Validator.check_schema(schema)
-          validator = Draft202012Validator(schema, format_checker=FormatChecker())
-          errors = sorted(validator.iter_errors(document), key=lambda error: list(error.path))
-          if errors:
-              for error in errors:
-                  location = "/".join(str(part) for part in error.path) or "<root>"
-                  print(f"{location}: {error.message}", file=sys.stderr)
-              sys.exit(1)
-          PY
+          python3 -m pip install -r hostControl/requirements-test.txt
+          python3 -m unittest discover -s hostControl/tests -v
 
       - name: Ensure AWS CLI is available
         shell: bash
