@@ -25,8 +25,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { useAuthorizedImage } from "@/hooks/use-authorized-image";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ClaudeLogo, OpenAILogo, GeminiLogo } from "@/components/logos";
 import {
   useModelStore,
   getModelEffortOptions,
@@ -78,20 +78,22 @@ function CompanyLogo({
   company: string;
   className?: string;
 }) {
-  const src = `/api/logo?company=${encodeURIComponent(company)}&size=48`;
-  const objectUrl = useAuthorizedImage(src);
-  if (!objectUrl) {
-    return null;
+  const key = company.toLowerCase();
+  const logoClassName = cn("size-3.5 shrink-0", className);
+
+  if (key.includes("openai") || key.includes("gpt")) {
+    return <OpenAILogo className={logoClassName} />;
+  }
+  if (key.includes("anthropic") || key.includes("claude")) {
+    return <ClaudeLogo className={logoClassName} />;
+  }
+  if (key.includes("google") || key.includes("gemini")) {
+    return <GeminiLogo className={logoClassName} />;
   }
   return (
-    <Image
-      src={objectUrl}
-      alt=""
-      aria-hidden
-      width={16}
-      height={16}
-      unoptimized
-      className={cn("size-3 shrink-0 object-contain opacity-90", className)}
+    <Cube
+      className={cn("size-3.5 shrink-0 text-muted-foreground", className)}
+      weight="duotone"
     />
   );
 }
