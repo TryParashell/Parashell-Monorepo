@@ -1,0 +1,47 @@
+name: HostControl P0 Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "hostControl/**"
+      - ".github/workflows/hostcontrol-tests.yml"
+      - ".github/workflows/deploy-hostcontrol.yml"
+  pull_request:
+    paths:
+      - "hostControl/**"
+      - ".github/workflows/hostcontrol-tests.yml"
+      - ".github/workflows/deploy-hostcontrol.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hostcontrol-p0-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: HostControl full contract suite
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hostControl
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: hostControl/requirements-test.txt
+
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-test.txt
+
+      - name: Run HostControl P0 test suite
+        run: python -m unittest discover -s tests -v
