@@ -25,7 +25,8 @@ type ModelsApiResponse = {
   detail?: string;
 };
 
-export type ReasoningEffort = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export type ReasoningEffort =
+  "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export type ReasoningEffortChoice = ReasoningEffort | "off";
 
@@ -114,10 +115,9 @@ export function resolveReasoningEffort(
 
 function normalizeModel(model: ModelInfo): ModelInfo {
   const supportsReasoning = model.supportsReasoning === true;
+  const providedEffortLevels = new Set(model.reasoningEffortLevels ?? []);
   const reasoningEffortLevels = supportsReasoning
-    ? REASONING_EFFORT_ORDER.filter((tier) =>
-        (model.reasoningEffortLevels ?? []).includes(tier),
-      )
+    ? REASONING_EFFORT_ORDER.filter((tier) => providedEffortLevels.has(tier))
     : [];
 
   return {
@@ -211,9 +211,12 @@ export const useModelStore = create<ModelStore>((set, get) => ({
         return;
       }
 
-      const models = (body.models ?? [])
-        .filter((m) => typeof m.id === "string" && m.id.length > 0)
-        .map(normalizeModel);
+      const models = (body.models ?? []).reduce<ModelInfo[]>((acc, m) => {
+        if (typeof m.id === "string" && m.id.length > 0) {
+          acc.push(normalizeModel(m));
+        }
+        return acc;
+      }, []);
 
       const manualSelection = get().selectedModel;
       const hasManual =

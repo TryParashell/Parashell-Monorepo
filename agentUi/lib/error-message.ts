@@ -137,9 +137,13 @@ export function extractReadableError(error: unknown): string {
     collectMessages(error, 0, candidates);
   }
 
-  const cleaned = candidates
-    .map(cleanMessage)
-    .filter((message) => message.length > 0);
+  const cleaned = candidates.reduce<string[]>((acc, message) => {
+    const trimmed = cleanMessage(message);
+    if (trimmed.length > 0) {
+      acc.push(trimmed);
+    }
+    return acc;
+  }, []);
 
   if (cleaned.length === 0) {
     if (isRecord(error) && typeof error.message === "string") {

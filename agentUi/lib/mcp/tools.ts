@@ -168,8 +168,12 @@ export function mcpToolToFrontendTool(client: McpClient, tool: McpTool): Tool {
       if (result.isError) {
         const parts = resultToModelParts(result);
         const message = parts
-          .filter((part) => part.type === "text")
-          .map((part) => (part as { text: string }).text)
+          .reduce<string[]>((acc, part) => {
+            if (part.type === "text") {
+              acc.push((part as { text: string }).text);
+            }
+            return acc;
+          }, [])
           .join("\n")
           .trim();
         throw new Error(message || `Tool "${tool.name}" failed`);

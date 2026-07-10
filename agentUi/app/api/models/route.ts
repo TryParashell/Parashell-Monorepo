@@ -137,11 +137,15 @@ export async function GET(req: Request) {
     if (infoUpstream.ok) {
       const infoPayload = (await infoUpstream.json()) as ModelInfoResponse;
 
-      infoByModel = new Map(
-        (infoPayload.data ?? [])
-          .filter((row) => typeof row.model_name === "string")
-          .map((row) => [row.model_name!, row.model_info ?? {}]),
-      );
+      const infoEntries = (infoPayload.data ?? []).reduce<
+        [string, LiteLLMModelInfo][]
+      >((acc, row) => {
+        if (typeof row.model_name === "string") {
+          acc.push([row.model_name, row.model_info ?? {}]);
+        }
+        return acc;
+      }, []);
+      infoByModel = new Map(infoEntries);
     }
   } catch {
     infoByModel = new Map();

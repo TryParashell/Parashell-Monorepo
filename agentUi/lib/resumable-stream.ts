@@ -22,9 +22,11 @@ async function createStore(): Promise<ResumableStreamStore> {
     return createInMemoryResumableStreamStore({ defaultTtlMs: STREAM_TTL_MS });
   }
 
-  const { createClient } = await import("redis");
-  const { createRedisResumableStreamStore } =
-    await import("assistant-stream/resumable/redis");
+  const [{ createClient }, { createRedisResumableStreamStore }] =
+    await Promise.all([
+      import("redis"),
+      import("assistant-stream/resumable/redis"),
+    ]);
   const client = createClient({ url: redisUrl });
   client.on("error", (error) => {
     console.error("[resumable-stream] redis client error", error);
