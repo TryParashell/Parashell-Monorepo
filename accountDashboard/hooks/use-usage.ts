@@ -23,12 +23,16 @@ export function useUsage(from: string, to: string): UsageState {
 
   React.useEffect(() => {
     if (authLoading) {
-      setState((prev) => ({ ...prev, loading: true, error: null }));
+      queueMicrotask(() => {
+        setState((prev) => ({ ...prev, loading: true, error: null }));
+      });
       return;
     }
 
     if (!userId) {
-      setState({ data: null, loading: false, error: "Not authenticated" });
+      queueMicrotask(() => {
+        setState({ data: null, loading: false, error: "Not authenticated" });
+      });
       return;
     }
 
