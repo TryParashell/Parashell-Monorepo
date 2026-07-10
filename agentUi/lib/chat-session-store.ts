@@ -1,25 +1,21 @@
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
 
-import type { ExportedMessageRepository } from "@assistant-ui/react";
+import {
+  apiDeleteChat,
+  apiListChats,
+  apiUpdateChat,
+  apiUpsertChat,
+} from "./chat-api";
+import { useErrorToastStore } from "./error-toast-store";
+import type { ChatSession } from "./chat-types";
 
-import { putRepository } from "./chat-repository-store";
-
-export type ChatSession = {
-  id: string;
-  name: string;
-  icon: string;
-  starred: boolean;
-  archived: boolean;
-  createdAt: number;
-  updatedAt: number;
-};
+export type { ChatSession } from "./chat-types";
 
 type ChatSessionStore = {
   sessions: Record<string, ChatSession>;
-  order: string[];
   activeId: string | null;
   hydrated: boolean;
+  hydrate: () => Promise<void>;
   createSession: (data: { name: string; icon: string }) => string;
   setActiveId: (id: string | null) => void;
   renameSession: (id: string, name: string) => void;
@@ -28,11 +24,6 @@ type ChatSessionStore = {
   deleteSession: (id: string) => void;
   touchSession: (id: string) => void;
   getActive: () => ChatSession | null;
-  setHydrated: () => void;
-};
-
-type LegacyChatSession = ChatSession & {
-  repository?: ExportedMessageRepository | null;
 };
 
 function makeId(): string {
@@ -47,131 +38,148 @@ function makeId(): string {
     .slice(2, 10)}`;
 }
 
-export const useChatSessionStore = create<ChatSessionStore>()(
-  persist(
-    (set, get) => ({
-      sessions: {},
-      order: [],
-      activeId: null,
-      hydrated: false,
+function reportError(err: unknown): void {
+  useErrorToastStore
+    .getState()
+    .pushError(err instanceof Error ? err : new Error(String(err)));
+}
 
-      createSession: ({ name, icon }) => {
-        const id = makeId();
-        const now = Date.now();
-        const session: ChatSession = {
-          id,
-          name,
-          icon,
-          starred: false,
-          archived: false,
-          createdAt: now,
-          updatedAt: now,
-        };
-        set((state) => ({
-          sessions: { ...state.sessions, [id]: session },
-          order: [id, ...state.order.filter((existing) => existing !== id)],
-          activeId: id,
-        }));
-        return id;
-      },
+let hydrationPromise: Promise<void> | null = null;
 
-      setActiveId: (id) => set({ activeId: id }),
+export const useChatSessionStore = create<ChatSessionStore>()((set, get) => ({
+  sessions: {},
+  activeId: null,
+  hydrated: false,
 
-      renameSession: (id, name) =>
-        set((state) => {
-          const session = state.sessions[id];
-          if (!session) return state;
-          return {
-            sessions: {
-              ...state.sessions,
-              [id]: { ...session, name, updatedAt: Date.now() },
-            },
-          };
-        }),
-
-      toggleStarred: (id) =>
-        set((state) => {
-          const session = state.sessions[id];
-          if (!session) return state;
-          return {
-            sessions: {
-              ...state.sessions,
-              [id]: { ...session, starred: !session.starred },
-            },
-          };
-        }),
-
-      setArchived: (id, archived) =>
-        set((state) => {
-          const session = state.sessions[id];
-          if (!session) return state;
-          return {
-            sessions: {
-              ...state.sessions,
-              [id]: { ...session, archived, updatedAt: Date.now() },
-            },
-            activeId: archived && state.activeId === id ? null : state.activeId,
-          };
-        }),
-
-      deleteSession: (id) =>
-        set((state) => {
-          if (!state.sessions[id]) return state;
-          const sessions = { ...state.sessions };
-          delete sessions[id];
-          return {
-            sessions,
-            order: state.order.filter((existing) => existing !== id),
-            activeId: state.activeId === id ? null : state.activeId,
-          };
-        }),
-
-      touchSession: (id) =>
-        set((state) => {
-          const session = state.sessions[id];
-          if (!session) return state;
-          return {
-            sessions: {
-              ...state.sessions,
-              [id]: { ...session, updatedAt: Date.now() },
-            },
-          };
-        }),
-
-      getActive: () => {
-        const { activeId, sessions } = get();
-        if (!activeId) return null;
-        return sessions[activeId] ?? null;
-      },
-
-      setHydrated: () => set({ hydrated: true }),
-    }),
-    {
-      name: "parashell-chat-sessions",
-      version: 1,
-      storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({
-        sessions: state.sessions,
-        order: state.order,
-      }),
-      migrate: (persistedState) => {
-        const state = (persistedState ?? {}) as {
-          sessions?: Record<string, LegacyChatSession>;
-          order?: string[];
-        };
+  hydrate: async () => {
+    if (hydrationPromise) return hydrationPromise;
+    hydrationPromise = apiListChats()
+      .then((chats) => {
         const sessions: Record<string, ChatSession> = {};
-        for (const [id, legacy] of Object.entries(state.sessions ?? {})) {
-          const { repository, ...meta } = legacy;
-          if (repository) {
-            void putRepository(id, repository);
-          }
-          sessions[id] = meta;
+        for (const chat of chats) {
+          sessions[chat.id] = chat;
         }
-        return { sessions, order: state.order ?? [] };
-      },
-      onRehydrateStorage: () => (state) => {
-        state?.setHydrated();
-      },
-    },
-  ),
-);
+        set({ sessions, hydrated: true });
+      })
+      .catch((err) => {
+        set({ hydrated: true });
+        reportError(err);
+      })
+      .finally(() => {
+        hydrationPromise = null;
+      });
+    return hydrationPromise;
+  },
+
+  createSession: ({ name, icon }) => {
+    const id = makeId();
+    const now = Date.now();
+    const session: ChatSession = {
+      id,
+      name,
+      icon,
+      starred: false,
+      archived: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    set((state) => ({
+      sessions: { ...state.sessions, [id]: session },
+      activeId: id,
+    }));
+    apiUpsertChat({ id, name, icon }).catch(reportError);
+    return id;
+  },
+
+  setActiveId: (id) => set({ activeId: id }),
+
+  renameSession: (id, name) => {
+    let changed = false;
+    set((state) => {
+      const session = state.sessions[id];
+      if (!session) return state;
+      changed = true;
+      return {
+        sessions: {
+          ...state.sessions,
+          [id]: { ...session, name, updatedAt: Date.now() },
+        },
+      };
+    });
+    if (changed) {
+      apiUpdateChat(id, { name }).catch(reportError);
+    }
+  },
+
+  toggleStarred: (id) => {
+    let next: boolean | null = null;
+    set((state) => {
+      const session = state.sessions[id];
+      if (!session) return state;
+      next = !session.starred;
+      return {
+        sessions: {
+          ...state.sessions,
+          [id]: { ...session, starred: next },
+        },
+      };
+    });
+    if (next !== null) {
+      apiUpdateChat(id, { starred: next }).catch(reportError);
+    }
+  },
+
+  setArchived: (id, archived) => {
+    let changed = false;
+    set((state) => {
+      const session = state.sessions[id];
+      if (!session) return state;
+      changed = true;
+      return {
+        sessions: {
+          ...state.sessions,
+          [id]: { ...session, archived, updatedAt: Date.now() },
+        },
+        activeId: archived && state.activeId === id ? null : state.activeId,
+      };
+    });
+    if (changed) {
+      apiUpdateChat(id, { archived }).catch(reportError);
+    }
+  },
+
+  deleteSession: (id) => {
+    let existed = false;
+    set((state) => {
+      if (!state.sessions[id]) return state;
+      existed = true;
+      const sessions = { ...state.sessions };
+      delete sessions[id];
+      return {
+        sessions,
+        activeId: state.activeId === id ? null : state.activeId,
+      };
+    });
+    if (existed) {
+      apiDeleteChat(id).catch(reportError);
+    }
+  },
+
+  touchSession: (id) =>
+    set((state) => {
+      const session = state.sessions[id];
+      if (!session) return state;
+      return {
+        sessions: {
+          ...state.sessions,
+          [id]: { ...session, updatedAt: Date.now() },
+        },
+      };
+    }),
+
+  getActive: () => {
+    const { activeId, sessions } = get();
+    if (!activeId) return null;
+    return sessions[activeId] ?? null;
+  },
+}));

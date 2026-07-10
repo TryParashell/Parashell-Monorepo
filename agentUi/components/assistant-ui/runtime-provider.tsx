@@ -17,7 +17,10 @@ import { useSelectionContext } from "@/lib/use-selection-context";
 import { useChatTitleTool } from "@/lib/chat-title-tool";
 import { useFollowUpTool } from "@/lib/follow-up-tool";
 import { useWaitTool } from "@/lib/wait-tool";
-import { useChatSessionSaver } from "@/lib/chat-session-sync";
+import {
+  useChatSessionSaver,
+  useChatSessionHydration,
+} from "@/lib/chat-session-sync";
 import { useErrorToastStore } from "@/lib/error-toast-store";
 
 const resumableStorage = createResumableSessionStorage();
@@ -122,6 +125,7 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
   useChatTitleTool(runtime);
   useFollowUpTool(runtime);
   useWaitTool(runtime);
+  useChatSessionHydration();
   useChatSessionSaver(runtime);
 
   return (

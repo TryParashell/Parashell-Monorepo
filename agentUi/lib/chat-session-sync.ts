@@ -7,16 +7,19 @@ import type {
 } from "@assistant-ui/react";
 
 import { useChatSessionStore } from "./chat-session-store";
-import {
-  deleteRepository,
-  getRepository,
-  pruneRepositories,
-  putRepository,
-} from "./chat-repository-store";
+import { apiGetMessages, apiSaveMessages } from "./chat-api";
+import { useErrorToastStore } from "./error-toast-store";
+import { useAuthStore } from "./auth/auth-store";
 
 const IDLE_FLUSH_DELAY_MS = 800;
 
 let restoring = false;
+
+function reportError(err: unknown): void {
+  useErrorToastStore
+    .getState()
+    .pushError(err instanceof Error ? err : new Error(String(err)));
+}
 
 function exportRepository(
   runtime: AssistantRuntime,
@@ -34,7 +37,11 @@ async function flushActive(runtime: AssistantRuntime): Promise<void> {
   const repository = exportRepository(runtime);
   if (!repository) return;
   touchSession(activeId);
-  await putRepository(activeId, repository);
+  try {
+    await apiSaveMessages(activeId, repository);
+  } catch (err) {
+    reportError(err);
+  }
 }
 
 function withRestore(action: () => void): void {
@@ -48,25 +55,23 @@ function withRestore(action: () => void): void {
   }
 }
 
-export function useChatSessionSaver(runtime: AssistantRuntime): void {
+export function useChatSessionHydration(): void {
   React.useEffect(() => {
-    const prune = () => {
-      const { hydrated, sessions } = useChatSessionStore.getState();
-      if (!hydrated) return false;
-      void pruneRepositories(Object.keys(sessions));
-      return true;
+    const maybeHydrate = (status: string) => {
+      if (status !== "authenticated") return;
+      const store = useChatSessionStore.getState();
+      if (!store.hydrated) {
+        void store.hydrate();
+      }
     };
 
-    let unsubscribePrune: (() => void) | null = null;
-    if (!prune()) {
-      unsubscribePrune = useChatSessionStore.subscribe(() => {
-        if (prune() && unsubscribePrune) {
-          unsubscribePrune();
-          unsubscribePrune = null;
-        }
-      });
-    }
+    maybeHydrate(useAuthStore.getState().status);
+    return useAuthStore.subscribe((state) => maybeHydrate(state.status));
+  }, []);
+}
 
+export function useChatSessionSaver(runtime: AssistantRuntime): void {
+  React.useEffect(() => {
     let previousRunning = runtime.thread.getState().isRunning;
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -118,7 +123,6 @@ export function useChatSessionSaver(runtime: AssistantRuntime): void {
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
-      if (unsubscribePrune) unsubscribePrune();
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       clearIdleTimer();
@@ -140,7 +144,12 @@ export async function openChatSession(
     await flushActive(runtime);
   }
 
-  const repository = await getRepository(id);
+  let repository: ExportedMessageRepository | null = null;
+  try {
+    repository = await apiGetMessages(id);
+  } catch (err) {
+    reportError(err);
+  }
 
   withRestore(() => {
     store.setArchived(id, false);
@@ -168,7 +177,6 @@ export function deleteChatSession(runtime: AssistantRuntime, id: string): void {
   const store = useChatSessionStore.getState();
   const wasActive = store.activeId === id;
   store.deleteSession(id);
-  void deleteRepository(id);
   if (wasActive) {
     withRestore(() => {
       runtime.thread.reset();

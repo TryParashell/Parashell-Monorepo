@@ -1,0 +1,81 @@
+import "server-only";
+import postgres from "postgres";
+
+type Sql = ReturnType<typeof postgres>;
+
+let sqlInstance: Sql | null = null;
+let schemaReady: Promise<void> | null = null;
+
+function createClient(): Sql {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error("DATABASE_URL is not set in the environment");
+  }
+
+  const isLocal =
+    connectionString.includes("localhost") ||
+    connectionString.includes("127.0.0.1");
+
+  return postgres(connectionString, {
+    prepare: false,
+    connect_timeout: 10,
+    idle_timeout: 20,
+    max: 10,
+    ssl: isLocal ? false : "require",
+  });
+}
+
+function getClient(): Sql {
+  if (!sqlInstance) {
+    sqlInstance = createClient();
+  }
+  return sqlInstance;
+}
+
+async function ensureSchema(sql: Sql): Promise<void> {
+  await sql`
+    CREATE TABLE IF NOT EXISTS "chats" (
+      "id" varchar(255) PRIMARY KEY,
+      "user_id" varchar(255) NOT NULL,
+      "name" varchar(255) NOT NULL,
+      "icon" varchar(255) NOT NULL,
+      "starred" boolean NOT NULL DEFAULT false,
+      "archived" boolean NOT NULL DEFAULT false,
+      "head_id" varchar(255),
+      "created_at" timestamp with time zone NOT NULL DEFAULT now(),
+      "updated_at" timestamp with time zone NOT NULL DEFAULT now()
+    )
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS "chats_user_id_updated_at_idx"
+      ON "chats" ("user_id", "updated_at" DESC)
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS "chat_completions" (
+      "chat_id" varchar(255) NOT NULL REFERENCES "chats"("id") ON DELETE CASCADE,
+      "id" varchar(255) NOT NULL,
+      "parent_id" varchar(255),
+      "position" integer NOT NULL,
+      "role" varchar(32) NOT NULL,
+      "payload" jsonb NOT NULL,
+      "created_at" timestamp with time zone NOT NULL DEFAULT now(),
+      PRIMARY KEY ("chat_id", "id")
+    )
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS "chat_completions_chat_id_position_idx"
+      ON "chat_completions" ("chat_id", "position")
+  `;
+}
+
+export async function getSql(): Promise<Sql> {
+  const sql = getClient();
+  if (!schemaReady) {
+    schemaReady = ensureSchema(sql).catch((err) => {
+      schemaReady = null;
+      throw err;
+    });
+  }
+  await schemaReady;
+  return sql;
+}
