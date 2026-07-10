@@ -41,8 +41,22 @@ def launch_options() -> dict:
     }
 
 
+def _require_browser_installed() -> None:
+    try:
+        from camoufox.pkgman import camoufox_path
+
+        camoufox_path(download_if_missing=False)
+    except Exception as exc:
+        raise HubbleError(
+            503,
+            "the stealth browser is not installed on the server; it must be baked "
+            "into the image at build time, not downloaded per request",
+        ) from exc
+
+
 @contextmanager
 def session(target: str):
+    _require_browser_installed()
     with _BROWSER_LOCK:
         try:
             with Camoufox(**launch_options()) as browser:
