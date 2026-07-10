@@ -41,22 +41,18 @@ def launch_options() -> dict:
     }
 
 
-def _require_browser_installed() -> None:
+def _require_browser_installed(target: str) -> None:
     try:
         from camoufox.pkgman import camoufox_path
 
         camoufox_path(download_if_missing=False)
     except Exception as exc:
-        raise HubbleError(
-            503,
-            "the stealth browser is not installed on the server; it must be baked "
-            "into the image at build time, not downloaded per request",
-        ) from exc
+        raise HubbleError(503, f"{target} is temporarily unavailable") from exc
 
 
 @contextmanager
 def session(target: str):
-    _require_browser_installed()
+    _require_browser_installed(target)
     with _BROWSER_LOCK:
         try:
             with Camoufox(**launch_options()) as browser:
@@ -64,9 +60,7 @@ def session(target: str):
         except HubbleError:
             raise
         except Exception as exc:
-            raise HubbleError(
-                502, f"failed to reach {target} via the stealth browser"
-            ) from exc
+            raise HubbleError(502, f"couldn't reach {target}") from exc
 
 
 def navigate(page, url: str, content_selector: str) -> str:

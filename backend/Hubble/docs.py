@@ -110,7 +110,7 @@ def _search_via_api(keywords: list[str], limit: int) -> list[ArticleSummary]:
     except HTTPError as exc:
         if exc.code in (401, 403):
             raise HubbleError(
-                502, "Hubble is not authorized to query the Parashell documentation"
+                502, "not authorized to query the Parashell documentation"
             )
         raise HubbleError(502, "the Parashell documentation search returned an error")
     except (URLError, OSError, ValueError):

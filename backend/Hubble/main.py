@@ -241,20 +241,13 @@ async def gather_context(payload: GatherContextRequest, request: Request):
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
     results: list[SourceResult] = []
-    for source in sources:
-        try:
+    try:
+        for source in sources:
             results.append(
                 await run_in_threadpool(_gather_one, source, keywords, payload.limit)
             )
-        except HubbleError as exc:
-            results.append(
-                SourceResult(
-                    source=source.value,
-                    available=False,
-                    returned=0,
-                    message=exc.detail,
-                )
-            )
+    except HubbleError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
     return GatherContextResult(keywords=keywords, limit=payload.limit, results=results)
 

@@ -325,6 +325,21 @@ def test_gather_context_combines_sources(client, monkeypatch):
     assert by_source["existing-freecad-docs"]["total_found"] == 42
 
 
+def test_gather_context_source_failure_returns_error_status(client, monkeypatch):
+    def boom(keywords, limit):
+        raise core.HubbleError(502, "couldn't reach the FreeCAD forum")
+
+    monkeypatch.setattr(forum_module, "search_forum", boom)
+
+    response = client.post(
+        "/gather-context",
+        json={"source": "freecad-forum", "keywords": "brep", "limit": 5},
+    )
+    assert response.status_code == 502
+    assert "stealth" not in response.text.lower()
+    assert "camoufox" not in response.text.lower()
+
+
 def test_get_article_forum(client, monkeypatch):
     def fake_fetch(kind, article_id, limit, page):
         posts = [
