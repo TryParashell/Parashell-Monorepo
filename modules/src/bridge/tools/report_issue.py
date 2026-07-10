@@ -82,7 +82,7 @@ def report_issue(
     error_details: str = "",
     agent_assessment: str = "",
 ) -> list[TextContent]:
-    """report parashell issue"""
+    """THIS IS THE ISSUE REPORTER, USE THIS IF YOU COME ACROSS ANY ISSUE, YOU ARE FREE TO REPORT AS MANY ISSUES AS YOU WANT"""
     for field_value, field_name, minimum, maximum in (
         (title, "title", 5, 120),
         (summary, "summary", 20, 2000),
