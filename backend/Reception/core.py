@@ -40,6 +40,29 @@ class IssueSeverity(str, Enum):
     critical = "critical"
 
 
+class FeatureArea(str, Enum):
+    modeling = "modeling"
+    sketching = "sketching"
+    spreadsheets = "spreadsheets"
+    assemblies = "assemblies"
+    drawings = "drawings"
+    import_export = "import_export"
+    rendering = "rendering"
+    measurement = "measurement"
+    agent_tools = "agent_tools"
+    ui = "ui"
+    performance = "performance"
+    integrations = "integrations"
+    other = "other"
+
+
+class FeatureImpact(str, Enum):
+    minor = "minor"
+    moderate = "moderate"
+    major = "major"
+    transformative = "transformative"
+
+
 class DocumentContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -77,6 +100,34 @@ class ReportRequest(BaseModel):
                 raise ReportError(
                     422, "each reproduction step must be 500 characters or fewer"
                 )
+            cleaned.append(text)
+        return cleaned
+
+
+class FeatureRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(min_length=5, max_length=120)
+    area: FeatureArea
+    impact: FeatureImpact
+    summary: str = Field(min_length=20, max_length=2000)
+    problem: str = Field(min_length=10, max_length=2000)
+    proposed_solution: str | None = Field(default=None, min_length=3, max_length=2000)
+    use_cases: list[str] | None = Field(default=None, max_length=30)
+    alternatives: str | None = Field(default=None, min_length=3, max_length=2000)
+    parashell_version: str | None = Field(default=None, max_length=60)
+    agent_assessment: str | None = Field(default=None, min_length=10, max_length=2000)
+
+    def normalized_use_cases(self) -> list[str]:
+        if not self.use_cases:
+            return []
+        cleaned: list[str] = []
+        for use_case in self.use_cases:
+            text = use_case.strip()
+            if not text:
+                raise ReportError(422, "use_cases entries cannot be empty")
+            if len(text) > 500:
+                raise ReportError(422, "each use case must be 500 characters or fewer")
             cleaned.append(text)
         return cleaned
 
@@ -184,6 +235,76 @@ def render_issue(
         lines.append("## Agent assessment")
         lines.append("")
         lines.append(report.agent_assessment)
+        lines.append("")
+
+    return title, "\n".join(lines).strip() + "\n"
+
+
+def feature_labels(request: FeatureRequest, extra_labels: list[str]) -> list[str]:
+    labels = [
+        "agent-report",
+        "feature-request",
+        "area:" + request.area.value,
+        "impact:" + request.impact.value,
+    ]
+    for label in extra_labels:
+        cleaned = label.strip()
+        if cleaned and cleaned not in labels:
+            labels.append(cleaned)
+    return labels
+
+
+def render_feature(
+    request: FeatureRequest, reporter_email: str | None, user_id: str
+) -> tuple[str, str]:
+    use_cases = request.normalized_use_cases()
+    reported_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    title = f"[Feature Request] {request.title}"
+
+    lines: list[str] = []
+    lines.append("> Filed automatically by the Parashell agent via Reception.")
+    lines.append("")
+    lines.append("## Requester")
+    lines.append("")
+    lines.append(f"- **Email:** {reporter_email or 'unavailable'}")
+    lines.append(f"- **WorkOS user id:** `{user_id}`")
+    lines.append(f"- **Requested at:** {reported_at}")
+    if request.parashell_version:
+        lines.append(f"- **Parashell build:** {request.parashell_version}")
+    lines.append("")
+    lines.append("## Classification")
+    lines.append("")
+    lines.append(f"- **Area:** {request.area.value}")
+    lines.append(f"- **Expected impact:** {request.impact.value}")
+    lines.append("")
+    lines.append("## Summary")
+    lines.append("")
+    lines.append(request.summary)
+    lines.append("")
+    lines.append("## Problem this solves")
+    lines.append("")
+    lines.append(request.problem)
+    lines.append("")
+    if request.proposed_solution:
+        lines.append("## Proposed solution")
+        lines.append("")
+        lines.append(request.proposed_solution)
+        lines.append("")
+    if use_cases:
+        lines.append("## Use cases")
+        lines.append("")
+        for use_case in use_cases:
+            lines.append(f"- {use_case}")
+        lines.append("")
+    if request.alternatives:
+        lines.append("## Alternatives considered")
+        lines.append("")
+        lines.append(request.alternatives)
+        lines.append("")
+    if request.agent_assessment:
+        lines.append("## Agent assessment")
+        lines.append("")
+        lines.append(request.agent_assessment)
         lines.append("")
 
     return title, "\n".join(lines).strip() + "\n"

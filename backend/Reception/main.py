@@ -10,11 +10,14 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from core import (
+    FeatureRequest,
     ReportError,
     ReportRequest,
     ReportResult,
     create_github_issue,
+    feature_labels,
     issue_labels,
+    render_feature,
     render_issue,
     resolve_reporter_email,
 )
@@ -203,6 +206,44 @@ async def report(payload: ReportRequest, request: Request):
 
     title, body = render_issue(payload, reporter_email, user_id)
     labels = issue_labels(payload, settings.extra_labels)
+
+    try:
+        result = await run_in_threadpool(
+            create_github_issue,
+            settings.github_repo,
+            settings.github_token,
+            title,
+            body,
+            labels,
+        )
+    except ReportError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    result.reporter_email = reporter_email
+    return result
+
+
+@app.put("/suggest", response_model=ReportResult)
+async def suggest(payload: FeatureRequest, request: Request):
+    settings: Settings = request.app.state.settings
+
+    claims = _verify_workos_token(request, settings)
+    user_id = claims["sub"]
+
+    if settings.allowed_users and user_id not in settings.allowed_users:
+        raise HTTPException(status_code=403, detail="user is not permitted to suggest")
+
+    try:
+        payload.normalized_use_cases()
+    except ReportError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    reporter_email = await run_in_threadpool(
+        resolve_reporter_email, claims, user_id, settings.workos_api_key
+    )
+
+    title, body = render_feature(payload, reporter_email, user_id)
+    labels = feature_labels(payload, settings.extra_labels)
 
     try:
         result = await run_in_threadpool(

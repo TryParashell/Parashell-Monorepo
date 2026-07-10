@@ -314,19 +314,27 @@ def discover_app_url() -> str:
     return _service_url(_fetch_hostcontrol_host(APP_SERVICE_ID))
 
 
-def discover_reception_url() -> str:
+def _reception_path(extra_key: str, default_path: str) -> str:
     service = hostcontrol.fetch_service(RECEPTION_SERVICE_ID, BRIDGE_USER_AGENT)
     host = service.get("host")
     if not isinstance(host, str) or not host:
         raise ValueError("HostControl service " + RECEPTION_SERVICE_ID + " has no host")
     base = _service_url(host).rstrip("/")
-    report_path = "/report"
+    path = default_path
     extra = service.get("extra_data")
     if isinstance(extra, dict):
-        candidate = extra.get("report_path")
+        candidate = extra.get(extra_key)
         if isinstance(candidate, str) and candidate.startswith("/"):
-            report_path = candidate
-    return base + report_path
+            path = candidate
+    return base + path
+
+
+def discover_reception_url() -> str:
+    return _reception_path("report_path", "/report")
+
+
+def discover_reception_suggest_url() -> str:
+    return _reception_path("suggest_path", "/suggest")
 
 
 def verifying_ssl_context() -> ssl.SSLContext:
