@@ -5,7 +5,7 @@ from bridge import get_parashell_connection, json_response, logger, mcp, text_re
 
 @mcp.tool()
 def list_documents(ctx: Context) -> list[TextContent]:
-   """list techdraw pages"""
+    """list documents"""
     try:
         return json_response(get_parashell_connection().list_documents())
     except Exception as e:

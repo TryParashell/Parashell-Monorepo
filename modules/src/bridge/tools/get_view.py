@@ -39,50 +39,25 @@ def get_view(
     camera_mode: Literal["Perspective", "Orthographic"] | None = None,
 ) -> list[ImageContent | TextContent]:
     """get view"""
-    color_arg = tuple(highlight_color) if highlight_color else None
-    screenshot = get_parashell_connection().get_active_screenshot(
-        view_name,
-        width,
-        height,
-        focus_object,
-        display_mode,
-        hide,
-        show_only,
-        highlight,
-        color_arg,
-        camera_mode,
-    )
-    if screenshot is not None and _is_valid_png_b64(screenshot):
-        size_kb = len(screenshot) * 3 / 4 / 1024
-        focus_part = f", focused on '{focus_object}'" if focus_object else ", fit-all"
-        size_part = f"{width}x{height}" if width and height else "viewport size"
-        overrides: list[str] = []
-        if display_mode:
-            overrides.append(f"display={display_mode}")
-        if show_only:
-            overrides.append(f"show_only={show_only}")
-        if hide:
-            overrides.append(f"hide={hide}")
-        if highlight:
-            overrides.append(f"highlight={highlight}")
-        override_part = f". Overrides: {', '.join(overrides)}" if overrides else ""
-        return [
-            TextContent(
-                type="text",
-                text=f"Captured {view_name} view ({size_part}{focus_part}). PNG ~{size_kb:.1f} KB{override_part}.",
-            ),
-            make_image_content(screenshot),
-        ]
-    if screenshot is not None:
-        return text_response(
-            f"Failed to capture {view_name} view: the renderer returned an empty image. "
-            "This usually means the active view does not support offscreen rendering, the "
-            "document has no visible geometry, or the requested view preset is not "
-            "available. Try a different view or verify that geometry exists."
+    try:
+        color_arg = tuple(highlight_color) if highlight_color else None
+        screenshot = get_parashell_connection().get_active_screenshot(
+            view_name,
+            width,
+            height,
+            focus_object,
+            display_mode,
+            hide,
+            show_only,
+            highlight,
+            color_arg,
+            camera_mode,
         )
         if screenshot is not None and _is_valid_png_b64(screenshot):
             size_kb = len(screenshot) * 3 / 4 / 1024
-            focus_part = f", focused on '{focus_object}'" if focus_object else ", fit-all"
+            focus_part = (
+                f", focused on '{focus_object}'" if focus_object else ", fit-all"
+            )
             size_part = f"{width}x{height}" if width and height else "viewport size"
             overrides: list[str] = []
             if display_mode:
