@@ -104,7 +104,12 @@ class _AuthPoller:
                 except (TypeError, ValueError):
                     text = ""
             self._bridge.set_session(text)
-            self._stop.wait(2.0)
+            try:
+                self._stop.wait(2.0)
+            except RuntimeError as exc:
+                if isinstance(exc.__cause__, StopIteration):
+                    raise exc.__cause__
+                raise
 
 
 class SignalForwarder(QtCore.QObject):

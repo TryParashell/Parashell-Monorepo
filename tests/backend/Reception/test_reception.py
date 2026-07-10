@@ -7,6 +7,9 @@ from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 
 import pytest
+
+fastapi = pytest.importorskip("fastapi")
+pydantic = pytest.importorskip("pydantic")
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 

@@ -195,6 +195,11 @@ async def healthz():
     return {"ok": True}
 
 
+@app.get("/")
+async def root():
+    return {"ok": True}
+
+
 def _auth_error(detail: str) -> HTTPException:
     return HTTPException(
         status_code=401,

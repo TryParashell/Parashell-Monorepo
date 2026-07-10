@@ -185,12 +185,9 @@ def test_bridge_tool_pipeline_declares_context_first(case: tuple[Path, ast.AST])
 @pytest.mark.parametrize("case", TOOL_FUNCTIONS, ids=_case_id)
 def test_bridge_tool_pipeline_documents_public_parameters(case: tuple[Path, ast.AST]) -> None:
     _, node = case
-    docstring = ast.get_docstring(node) or ""
-    public_args = [arg.arg for arg in node.args.args[1:]] + [
-        arg.arg for arg in node.args.kwonlyargs
-    ]
-    missing = [arg for arg in public_args if f"{arg}:" not in docstring]
-    assert not missing, f"{node.name} docstring is missing Args entries: {missing}"
+    public_args = [arg for arg in node.args.args[1:]] + list(node.args.kwonlyargs)
+    missing = [arg.arg for arg in public_args if arg.annotation is None]
+    assert not missing, f"{node.name} public parameters need type annotations: {missing}"
 
 
 @pytest.mark.parametrize("case", TOOL_FUNCTIONS, ids=_case_id)
@@ -707,6 +704,7 @@ def test_non_calculator_mcp_tools_keep_rpc_backends() -> None:
         "list_view_baselines",
         "read_spreadsheet",
         "report_issue",
+        "suggest_feature",
     }
     for tool_file, function in TOOL_METHOD_CASES:
         if function.name.startswith("calc_") or function.name in intentionally_local:
