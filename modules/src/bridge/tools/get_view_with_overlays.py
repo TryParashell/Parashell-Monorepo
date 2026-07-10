@@ -67,9 +67,13 @@ def get_view_with_overlays(
         measurements: List of distance entries (see above).
         title: Optional title shown across the top of the image.
         show_axis_legend: Whether to draw the XYZ axis legend. Default True.
-        width / height: Screenshot pixel dimensions.
+        width: Screenshot width in pixels. Defaults to viewport width.
+        height: Screenshot height in pixels. Defaults to viewport height.
         focus_object: Object to focus on. Fits all if omitted.
-        display_mode / hide / show_only / highlight: Same semantics as get_view.
+        display_mode: Optional display mode override with the same semantics as get_view.
+        hide: Optional list of object names or uids to hide.
+        show_only: Optional list of object names or uids to isolate.
+        highlight: Optional list of object or subelement references to highlight.
     """
     try:
         parashell = get_parashell_connection()
