@@ -39,6 +39,16 @@
         "report_path": "/report"
       }
     },
+    "hub": {
+      "name": "hubble",
+      "desc": "Agent context gathering",
+      "host": "api6.parashell.cloud",
+      "ver": 0,
+      "extra_data": {
+        "gather_path": "/gather-context",
+        "article_path": "/get-article"
+      }
+    },
     "wos": {
       "name": "oauth",
       "desc": "WorkOS Auth",
