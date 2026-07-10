@@ -72,6 +72,74 @@ type ModelStore = {
 };
 
 const DEFAULT_EFFORT: ReasoningEffort = "medium";
+const SELECTED_MODEL_STORAGE_KEY = "agentui:selected-model";
+const REASONING_EFFORTS_STORAGE_KEY = "agentui:reasoning-efforts";
+
+function canUseLocalStorage() {
+  return (
+    typeof window !== "undefined" && typeof window.localStorage !== "undefined"
+  );
+}
+
+function readStoredSelectedModel(): string | null {
+  if (!canUseLocalStorage()) return null;
+  try {
+    const stored = window.localStorage.getItem(SELECTED_MODEL_STORAGE_KEY);
+    return stored && stored.trim().length > 0 ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSelectedModel(id: string | null) {
+  if (!canUseLocalStorage()) return;
+  try {
+    if (id) {
+      window.localStorage.setItem(SELECTED_MODEL_STORAGE_KEY, id);
+    } else {
+      window.localStorage.removeItem(SELECTED_MODEL_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage failures, such as private browsing quota restrictions.
+  }
+}
+
+function readStoredReasoningEfforts(): Record<string, ReasoningEffortChoice> {
+  if (!canUseLocalStorage()) return {};
+  try {
+    const stored = window.localStorage.getItem(REASONING_EFFORTS_STORAGE_KEY);
+    if (!stored) return {};
+    const parsed = JSON.parse(stored) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    return Object.entries(parsed).reduce<Record<string, ReasoningEffortChoice>>(
+      (acc, [modelId, effort]) => {
+        if (modelId && isReasoningEffortChoice(effort)) {
+          acc[modelId] = effort;
+        }
+        return acc;
+      },
+      {},
+    );
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredReasoningEfforts(
+  efforts: Record<string, ReasoningEffortChoice>,
+) {
+  if (!canUseLocalStorage()) return;
+  try {
+    window.localStorage.setItem(
+      REASONING_EFFORTS_STORAGE_KEY,
+      JSON.stringify(efforts),
+    );
+  } catch {
+    // Ignore storage failures, such as private browsing quota restrictions.
+  }
+}
 
 export function getModelEffortOptions(
   model: ModelInfo | undefined,
@@ -161,12 +229,13 @@ function pickCheapestMediumReasoningModel(models: ModelInfo[]): string | null {
 
 export const useModelStore = create<ModelStore>((set, get) => ({
   models: [],
-  selectedModel: null,
-  reasoningEfforts: {},
+  selectedModel: readStoredSelectedModel(),
+  reasoningEfforts: readStoredReasoningEfforts(),
   status: "idle",
   error: null,
 
   setSelectedModel: (id: string) => {
+    writeStoredSelectedModel(id);
     set({ selectedModel: id });
   },
 
@@ -174,7 +243,9 @@ export const useModelStore = create<ModelStore>((set, get) => ({
     const model = get().models.find((m) => m.id === id);
     const options = getModelEffortOptions(model);
     if (options.length > 0 && !options.includes(effort)) return;
-    set({ reasoningEfforts: { ...get().reasoningEfforts, [id]: effort } });
+    const nextEfforts = { ...get().reasoningEfforts, [id]: effort };
+    writeStoredReasoningEfforts(nextEfforts);
+    set({ reasoningEfforts: nextEfforts });
   },
 
   getReasoningEffort: (id: string | null) => {
@@ -225,6 +296,8 @@ export const useModelStore = create<ModelStore>((set, get) => ({
       const nextSelected = hasManual
         ? manualSelection
         : (pickCheapestMediumReasoningModel(models) ?? models[0]?.id ?? null);
+
+      writeStoredSelectedModel(nextSelected);
 
       set({
         models,
