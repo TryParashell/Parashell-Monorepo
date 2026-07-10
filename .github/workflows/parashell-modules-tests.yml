@@ -8,6 +8,9 @@ on:
       - "modules/src/**"
       - "modules/src/bridge/**"
       - "modules/cyt/bridge/**"
+      - "modules/src/auth/**"
+      - "modules/cyt/auth/**"
+      - "modules/src/agent/**"
       - "tests/**"
       - ".github/workflows/parashell-modules-tests.yml"
   push:
@@ -17,6 +20,9 @@ on:
       - "modules/src/**"
       - "modules/src/bridge/**"
       - "modules/cyt/bridge/**"
+      - "modules/src/auth/**"
+      - "modules/cyt/auth/**"
+      - "modules/src/agent/**"
       - "tests/**"
       - ".github/workflows/parashell-modules-tests.yml"
 
