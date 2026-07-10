@@ -188,6 +188,14 @@ def test_parse_docs_index_and_rank():
     assert ranked[0].title == "Python Quirks"
 
 
+def test_docs_base_is_required(monkeypatch):
+    monkeypatch.delenv("HUBBLE_PARASHELL_DOCS_BASE", raising=False)
+    with pytest.raises(core.HubbleError):
+        docs_module.docs_base()
+    monkeypatch.setenv("HUBBLE_PARASHELL_DOCS_BASE", "https://docs.parashell.cloud/")
+    assert docs_module.docs_base() == "https://docs.parashell.cloud"
+
+
 def test_docs_markdown_url_builds_md_suffix():
     assert (
         core.docs_markdown_url(

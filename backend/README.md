@@ -79,9 +79,11 @@ Vercel project, not as GitHub Actions CD secrets.
 
 - `PORT=8080`
 - `HUBBLE_CAMOUFOX_HEADLESS=virtual`
+- `HUBBLE_PARASHELL_DOCS_BASE` (required, e.g. `https://docs.parashell.cloud`;
+  the parashell-docs source has no fallback default)
 - Optional: `HUBBLE_MINTLIFY_DOMAIN`, `HUBBLE_MINTLIFY_API_KEY` (the `mint_dsc_`
-  assistant key that enables the Mintlify search API; without both, Hubble falls
-  back to the docs `llms.txt` index), `HUBBLE_PARASHELL_DOCS_BASE`,
+  assistant key that upgrades parashell-docs to the Mintlify search API; the
+  default unauthenticated `llms.txt` search works without it),
   `HUBBLE_CAMOUFOX_OS`, `HUBBLE_ALLOWED_USERS`, `WORKOS_JWKS_URL`,
   `WORKOS_JWT_ISSUER`, `WORKOS_JWT_AUDIENCE`
 

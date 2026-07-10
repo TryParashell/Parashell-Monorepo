@@ -54,14 +54,17 @@ Each source returns ranked summaries with an `id`. Pass an `id` to
 
 ## Sources
 
-- **parashell-docs** — searches the Parashell Mintlify documentation. When
+- **parashell-docs** — searches the Parashell documentation. By default it
+  works fully unauthenticated: it ranks the docs `llms.txt` index served at
+  `HUBBLE_PARASHELL_DOCS_BASE` and reads full pages as raw markdown via the
+  Mintlify `.md` suffix. No API key is required. If (and only if) both
   `HUBBLE_MINTLIFY_DOMAIN` and `HUBBLE_MINTLIFY_API_KEY` (a `mint_dsc_` assistant
-  key) are set, it uses the Mintlify Assistant Search API; otherwise it falls
-  back to ranking the docs `llms.txt` index. Full pages are read as raw markdown
-  via the Mintlify `.md` suffix.
+  key) are set, it upgrades to the Mintlify Assistant Search API instead.
+- **existing-freecad-docs** — searches the official FreeCAD wiki
+  (`wiki.freecad.org`, MediaWiki) via a Camoufox stealth browser, with
+  pagination, and returns cleaned page text.
 - **freecad-forum** — drives a Camoufox stealth Firefox browser against
   `forum.freecad.org` search and topic pages, with pagination.
-- **existing-freecad-docs** — not implemented yet.
 
 ## Environment
 
@@ -69,7 +72,7 @@ Each source returns ranked summaries with an `id`. Pass an `id` to
 | --------------------------- | -------- | ---------------------------------------------------------------------------------- |
 | `HUBBLE_MINTLIFY_DOMAIN`    | no       | Mintlify domain identifier for the Assistant Search API.                           |
 | `HUBBLE_MINTLIFY_API_KEY`   | no       | Mintlify assistant key (`mint_dsc_`) enabling the search API.                      |
-| `HUBBLE_PARASHELL_DOCS_BASE`| no       | Overrides the docs base URL (default `https://docs.parashell.cloud`).              |
+| `HUBBLE_PARASHELL_DOCS_BASE`| yes      | Docs base URL for parashell-docs (e.g. `https://docs.parashell.cloud`). Required. |
 | `HUBBLE_CAMOUFOX_HEADLESS`  | no       | `virtual` (Xvfb), `true`, or `false`. Container default is `virtual`.              |
 | `HUBBLE_CAMOUFOX_OS`        | no       | Spoofed OS (`windows`, `macos`, `linux`). Default rotates across all three.        |
 | `HUBBLE_ALLOWED_USERS`      | no       | Comma-separated WorkOS user ids allowed to call. Empty means all authenticated.    |

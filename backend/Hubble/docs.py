@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import ssl
 from urllib.error import HTTPError, URLError
 from urllib.request import Request as UrlRequest, urlopen
 
@@ -13,7 +14,6 @@ from core import (
     rank_summaries,
 )
 
-_DEFAULT_DOCS_BASE = "https://parashell.cloud/docs"
 _MINTLIFY_SEARCH_BASE = "https://api.mintlify.com/discovery/v1/search/"
 _MINTLIFY_MAX_PAGE_SIZE = 50
 _SUMMARY_MAX_CHARS = 500
@@ -22,8 +22,10 @@ _USER_AGENT = "PS-Hubble/0.1.0"
 
 
 def docs_base() -> str:
-    override = os.environ.get("HUBBLE_PARASHELL_DOCS_BASE", "").strip()
-    return (override or _DEFAULT_DOCS_BASE).rstrip("/")
+    value = os.environ.get("HUBBLE_PARASHELL_DOCS_BASE", "").strip()
+    if not value:
+        raise HubbleError(500, "Docs is not configured on the server")
+    return value.rstrip("/")
 
 
 def _mintlify_domain() -> str:
@@ -32,6 +34,15 @@ def _mintlify_domain() -> str:
 
 def _mintlify_api_key() -> str:
     return os.environ.get("HUBBLE_MINTLIFY_API_KEY", "").strip()
+
+
+def _ssl_context() -> ssl.SSLContext:
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
 
 
 def _get(url: str) -> str:
@@ -44,7 +55,9 @@ def _get(url: str) -> str:
         method="GET",
     )
     try:
-        with urlopen(request, timeout=_HTTP_TIMEOUT) as response:
+        with urlopen(
+            request, timeout=_HTTP_TIMEOUT, context=_ssl_context()
+        ) as response:
             charset = response.headers.get_content_charset() or "utf-8"
             return response.read().decode(charset, errors="replace")
     except HTTPError as exc:
@@ -90,7 +103,9 @@ def _search_via_api(keywords: list[str], limit: int) -> list[ArticleSummary]:
         method="POST",
     )
     try:
-        with urlopen(request, timeout=_HTTP_TIMEOUT) as response:
+        with urlopen(
+            request, timeout=_HTTP_TIMEOUT, context=_ssl_context()
+        ) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
         if exc.code in (401, 403):
