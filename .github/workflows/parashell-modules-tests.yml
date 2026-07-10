@@ -5,16 +5,20 @@ on:
     branches:
       - main
     paths:
-      - "modules/src**"
+      - "modules/src/**"
+      - "modules/src/bridge/**"
+      - "modules/cyt/bridge/**"
       - "tests/**"
-      - ".github/workflows/modules-tests.yml"
+      - ".github/workflows/parashell-modules-tests.yml"
   push:
     branches:
       - main
     paths:
-      - "modules/src**"
+      - "modules/src/**"
+      - "modules/src/bridge/**"
+      - "modules/cyt/bridge/**"
       - "tests/**"
-      - ".github/workflows/modules-tests.yml"
+      - ".github/workflows/parashell-modules-tests.yml"
 
 permissions:
   contents: read
