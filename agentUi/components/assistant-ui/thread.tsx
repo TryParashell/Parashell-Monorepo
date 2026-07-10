@@ -41,6 +41,7 @@ import {
   UserMessageAttachments,
 } from "@/components/assistant-ui/attachment";
 import { ModelSelector } from "@/components/assistant-ui/model-selector";
+import { useModelStore } from "@/lib/model-store";
 import { ContextGauge } from "@/components/assistant-ui/context-gauge";
 import { MessageStats } from "@/components/assistant-ui/message-stats";
 import { SettingsCommand } from "@/components/assistant-ui/settings-command";
@@ -164,9 +165,20 @@ function ComposerShineBorder() {
 function Composer() {
   const hasMessages = useAuiState((s) => s.thread.messages.length > 0);
   const isRunning = useAuiState((s) => s.thread.isRunning);
+  const hasModel = useModelStore((s) => s.selectedModel !== null);
   const placeholder = hasMessages
     ? "Ask a question, or give Parashell a task"
     : "Ask Parashell to add features, run a simulation or get creative";
+
+  const blockSendWithoutModel = React.useCallback(
+    (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (event.key === "Enter" && !event.shiftKey && !hasModel) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    },
+    [hasModel],
+  );
 
   return (
     <ComposerPrimitive.Unstable_TriggerPopoverRoot>
@@ -190,6 +202,7 @@ function Composer() {
               rows={1}
               autoFocus
               aria-label="Message input"
+              onKeyDownCapture={blockSendWithoutModel}
             />
             <ComposerAction />
           </ComposerPrimitive.AttachmentDropzone>
@@ -200,7 +213,9 @@ function Composer() {
 }
 
 function ComposerAction() {
-  const canSend = useAuiState((s) => s.composer.canSend);
+  const composerCanSend = useAuiState((s) => s.composer.canSend);
+  const hasModel = useModelStore((s) => s.selectedModel !== null);
+  const canSend = composerCanSend && hasModel;
   return (
     <div className="relative mx-2 mb-2 flex items-center justify-between gap-2">
       <div className="flex items-center gap-1.5">
@@ -213,12 +228,13 @@ function ComposerAction() {
           <Backlight blur={8} saturate={2.2} active={canSend}>
             <ComposerPrimitive.Send asChild>
               <TooltipIconButton
-                tooltip="Send message"
+                tooltip={hasModel ? "Send message" : "Select a model to send"}
                 side="bottom"
                 variant="default"
                 size="icon"
                 className="size-8 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
                 aria-label="Send message"
+                disabled={!hasModel}
               >
                 <KeyReturnIcon className="size-4" weight="bold" />
               </TooltipIconButton>

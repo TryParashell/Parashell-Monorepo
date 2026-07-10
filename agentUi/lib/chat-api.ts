@@ -6,6 +6,10 @@ import type {
   ChatSessionInput,
   ChatSessionPatch,
 } from "@/lib/chat-types";
+import {
+  uiRepositoryToExported,
+  type StoredUiRepository,
+} from "@/lib/ui-message-to-thread";
 
 function authHeaders(): Record<string, string> {
   const headers: Record<string, string> = {
@@ -31,23 +35,6 @@ async function readError(
     return fallback;
   }
   return fallback;
-}
-
-function reviveRepository(
-  repository: ExportedMessageRepository,
-): ExportedMessageRepository {
-  return {
-    headId: repository.headId ?? null,
-    messages: repository.messages.map((item) => {
-      const message = item.message;
-      const createdAt = (message as { createdAt?: unknown }).createdAt;
-      const revived =
-        typeof createdAt === "string"
-          ? { ...message, createdAt: new Date(createdAt) }
-          : message;
-      return { ...item, message: revived };
-    }),
-  };
 }
 
 export async function apiListChats(): Promise<ChatSession[]> {
@@ -124,25 +111,9 @@ export async function apiGetMessages(
   if (!response.ok) {
     throw new Error(await readError(response, "Failed to load messages."));
   }
-  const body = (await response.json()) as {
-    repository?: ExportedMessageRepository;
-  };
-  return body.repository ? reviveRepository(body.repository) : null;
-}
-
-export async function apiSaveMessages(
-  id: string,
-  repository: ExportedMessageRepository,
-): Promise<void> {
-  const response = await fetch(
-    `/api/chats/${encodeURIComponent(id)}/messages`,
-    {
-      method: "PUT",
-      headers: authHeaders(),
-      body: JSON.stringify({ repository }),
-    },
-  );
-  if (!response.ok && response.status !== 404) {
-    throw new Error(await readError(response, "Failed to save messages."));
-  }
+  const body = (await response.json()) as StoredUiRepository;
+  return uiRepositoryToExported({
+    headId: body.headId ?? null,
+    messages: Array.isArray(body.messages) ? body.messages : [],
+  });
 }

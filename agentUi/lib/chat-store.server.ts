@@ -1,5 +1,4 @@
 import "server-only";
-import type { ExportedMessageRepository } from "@assistant-ui/react";
 import type { UIMessage } from "ai";
 
 import { getSql } from "@/lib/db";
@@ -17,6 +16,17 @@ export type UiMessageInput = {
   parentId: string | null;
 };
 
+export type StoredUiMessage = {
+  id: string;
+  parentId: string | null;
+  message: UIMessage;
+};
+
+export type StoredUiRepository = {
+  headId: string | null;
+  messages: StoredUiMessage[];
+};
+
 type UiMessageRow = {
   id: string;
   parent_id: string | null;
@@ -32,16 +42,6 @@ type ChatRow = {
   head_id: string | null;
   created_at: Date;
   updated_at: Date;
-};
-
-type CompletionRow = {
-  id: string;
-  parent_id: string | null;
-  role: string;
-  payload: {
-    message: ExportedMessageRepository["messages"][number]["message"];
-    runConfig?: ExportedMessageRepository["messages"][number]["runConfig"];
-  };
 };
 
 function toSession(row: ChatRow): ChatSession {
@@ -130,7 +130,7 @@ export async function deleteChat(userId: string, id: string): Promise<void> {
 export async function getMessages(
   userId: string,
   id: string,
-): Promise<ExportedMessageRepository | null> {
+): Promise<StoredUiRepository | null> {
   const sql = await getSql();
   const chatRows = await sql<{ head_id: string | null }[]>`
     SELECT "head_id" FROM "chats"
@@ -140,8 +140,8 @@ export async function getMessages(
     return null;
   }
 
-  const rows = await sql<CompletionRow[]>`
-    SELECT "id", "parent_id", "role", "payload"
+  const rows = await sql<UiMessageRow[]>`
+    SELECT "id", "parent_id", "payload"
     FROM "chat_completions"
     WHERE "chat_id" = ${id}
     ORDER BY "position" ASC
@@ -150,63 +150,11 @@ export async function getMessages(
   return {
     headId: chatRows[0].head_id,
     messages: rows.map((row) => ({
-      message: row.payload.message,
+      id: row.id,
       parentId: row.parent_id,
-      ...(row.payload.runConfig ? { runConfig: row.payload.runConfig } : {}),
+      message: row.payload,
     })),
   };
-}
-
-export async function saveMessages(
-  userId: string,
-  id: string,
-  repository: ExportedMessageRepository,
-): Promise<boolean> {
-  const sql = await getSql();
-  return sql.begin(async (tx) => {
-    const owned = await tx<{ id: string }[]>`
-      SELECT "id" FROM "chats"
-      WHERE "id" = ${id} AND "user_id" = ${userId}
-      FOR UPDATE
-    `;
-    if (owned.length === 0) {
-      return false;
-    }
-
-    await tx`DELETE FROM "chat_completions" WHERE "chat_id" = ${id}`;
-
-    let position = 0;
-    for (const item of repository.messages) {
-      const role =
-        typeof item.message.role === "string" ? item.message.role : "assistant";
-      const payload = tx.json({
-        message: item.message,
-        ...(item.runConfig ? { runConfig: item.runConfig } : {}),
-      } as unknown as Parameters<typeof tx.json>[0]);
-      await tx`
-        INSERT INTO "chat_completions"
-          ("chat_id", "id", "parent_id", "position", "role", "payload")
-        VALUES (
-          ${id},
-          ${item.message.id},
-          ${item.parentId},
-          ${position},
-          ${role},
-          ${payload}
-        )
-      `;
-      position += 1;
-    }
-
-    await tx`
-      UPDATE "chats" SET
-        "head_id" = ${repository.headId ?? null},
-        "updated_at" = now()
-      WHERE "id" = ${id}
-    `;
-
-    return true;
-  });
 }
 
 export async function ensureChat(userId: string, id: string): Promise<boolean> {
@@ -236,7 +184,7 @@ export async function getBranchUiMessages(
 
   const rows = await sql<UiMessageRow[]>`
     SELECT "id", "parent_id", "payload"
-    FROM "chat_messages"
+    FROM "chat_completions"
     WHERE "chat_id" = ${id}
   `;
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -273,7 +221,7 @@ export async function saveUiMessages(
     }
 
     const maxRows = await tx<{ max: number | null }[]>`
-      SELECT MAX("position") AS max FROM "chat_messages" WHERE "chat_id" = ${id}
+      SELECT MAX("position") AS max FROM "chat_completions" WHERE "chat_id" = ${id}
     `;
     let position = (maxRows[0]?.max ?? -1) + 1;
 
@@ -282,7 +230,7 @@ export async function saveUiMessages(
         item.message as unknown as Parameters<typeof tx.json>[0],
       );
       await tx`
-        INSERT INTO "chat_messages"
+        INSERT INTO "chat_completions"
           ("chat_id", "id", "parent_id", "position", "role", "payload")
         VALUES (
           ${id},
@@ -300,8 +248,10 @@ export async function saveUiMessages(
       position += 1;
     }
 
+    const headId = items[items.length - 1].message.id;
     await tx`
-      UPDATE "chats" SET "updated_at" = now() WHERE "id" = ${id}
+      UPDATE "chats" SET "head_id" = ${headId}, "updated_at" = now()
+      WHERE "id" = ${id}
     `;
 
     return true;

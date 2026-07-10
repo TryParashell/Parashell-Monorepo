@@ -51,6 +51,21 @@ async function ensureSchema(sql: Sql): Promise<void> {
       ON "chats" ("user_id", "updated_at" DESC)
   `;
   await sql`
+    DO $migrate_chat_store$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'public' AND table_name = 'chat_messages'
+      ) THEN
+        DROP TABLE IF EXISTS "chat_completions" CASCADE;
+        ALTER TABLE "chat_messages" RENAME TO "chat_completions";
+        ALTER INDEX IF EXISTS "chat_messages_chat_id_position_idx"
+          RENAME TO "chat_completions_chat_id_position_idx";
+      END IF;
+    END
+    $migrate_chat_store$;
+  `;
+  await sql`
     CREATE TABLE IF NOT EXISTS "chat_completions" (
       "chat_id" varchar(255) NOT NULL REFERENCES "chats"("id") ON DELETE CASCADE,
       "id" varchar(255) NOT NULL,
@@ -65,22 +80,6 @@ async function ensureSchema(sql: Sql): Promise<void> {
   await sql`
     CREATE INDEX IF NOT EXISTS "chat_completions_chat_id_position_idx"
       ON "chat_completions" ("chat_id", "position")
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS "chat_messages" (
-      "chat_id" varchar(255) NOT NULL REFERENCES "chats"("id") ON DELETE CASCADE,
-      "id" varchar(255) NOT NULL,
-      "parent_id" varchar(255),
-      "position" integer NOT NULL,
-      "role" varchar(32) NOT NULL,
-      "payload" jsonb NOT NULL,
-      "created_at" timestamp with time zone NOT NULL DEFAULT now(),
-      PRIMARY KEY ("chat_id", "id")
-    )
-  `;
-  await sql`
-    CREATE INDEX IF NOT EXISTS "chat_messages_chat_id_position_idx"
-      ON "chat_messages" ("chat_id", "position")
   `;
 }
 
