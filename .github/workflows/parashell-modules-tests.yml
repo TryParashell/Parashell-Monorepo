@@ -5,6 +5,8 @@ on:
     branches:
       - main
     paths:
+      - "modules/src/auth/**"
+      - "modules/cyt/auth/**"
       - "modules/src/agent/**"
       - "tests/**"
       - ".github/workflows/parashell-modules-tests.yml"
@@ -12,6 +14,8 @@ on:
     branches:
       - main
     paths:
+      - "modules/src/auth/**"
+      - "modules/cyt/auth/**"
       - "modules/src/agent/**"
       - "tests/**"
       - ".github/workflows/parashell-modules-tests.yml"
