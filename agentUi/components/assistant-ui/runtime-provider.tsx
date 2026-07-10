@@ -12,6 +12,7 @@ import { lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import { FileUploadAttachmentAdapter } from "@/lib/attachment-adapter";
 import { useModelStore } from "@/lib/model-store";
 import { useAuthStore } from "@/lib/auth/auth-store";
+import { useChatSessionStore } from "@/lib/chat-session-store";
 import { useMcp } from "@/lib/mcp/use-mcp";
 import { useSelectionContext } from "@/lib/use-selection-context";
 import { useChatTitleTool } from "@/lib/chat-title-tool";
@@ -79,28 +80,36 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
         }) => {
           const model = selectedModelRef.current;
           const token = useAuthStore.getState().getAccessToken();
+          const chatId = useChatSessionStore.getState().ensureActiveSession();
           const headers: Record<string, string> = {};
           if (token) {
             headers.Authorization = `Bearer ${token}`;
           }
-          return {
-            headers,
-            body: {
-              ...body,
-              id,
-              messages,
-              trigger,
-              messageId,
-              metadata: requestMetadata,
-              ...(model ? { model } : {}),
-              ...(reasoningRef.current
-                ? {
-                    reasoning: true,
-                    reasoningEffort: reasoningEffortRef.current,
-                  }
-                : {}),
-            },
+          const common = {
+            ...body,
+            id,
+            chatId,
+            trigger,
+            messageId,
+            metadata: requestMetadata,
+            ...(model ? { model } : {}),
+            ...(reasoningRef.current
+              ? {
+                  reasoning: true,
+                  reasoningEffort: reasoningEffortRef.current,
+                }
+              : {}),
           };
+          if (trigger === "submit-message" && messages.length > 0) {
+            const last = messages[messages.length - 1];
+            const parentId =
+              messages.length >= 2 ? messages[messages.length - 2].id : null;
+            return {
+              headers,
+              body: { ...common, mode: "append", message: last, parentId },
+            };
+          }
+          return { headers, body: { ...common, mode: "full", messages } };
         },
       }),
     [],

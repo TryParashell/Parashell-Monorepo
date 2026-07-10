@@ -1,5 +1,6 @@
 import "server-only";
 import type { ExportedMessageRepository } from "@assistant-ui/react";
+import type { UIMessage } from "ai";
 
 import { getSql } from "@/lib/db";
 import type {
@@ -7,6 +8,20 @@ import type {
   ChatSessionInput,
   ChatSessionPatch,
 } from "@/lib/chat-types";
+
+const DEFAULT_CHAT_NAME = "New chat";
+const DEFAULT_CHAT_ICON = "Chat";
+
+export type UiMessageInput = {
+  message: UIMessage;
+  parentId: string | null;
+};
+
+type UiMessageRow = {
+  id: string;
+  parent_id: string | null;
+  payload: UIMessage;
+};
 
 type ChatRow = {
   id: string;
@@ -192,4 +207,110 @@ export async function saveMessages(
 
     return true;
   });
+}
+
+export async function ensureChat(userId: string, id: string): Promise<boolean> {
+  const sql = await getSql();
+  await sql`
+    INSERT INTO "chats" ("id", "user_id", "name", "icon")
+    VALUES (${id}, ${userId}, ${DEFAULT_CHAT_NAME}, ${DEFAULT_CHAT_ICON})
+    ON CONFLICT ("id") DO NOTHING
+  `;
+  const rows = await sql<{ user_id: string }[]>`
+    SELECT "user_id" FROM "chats" WHERE "id" = ${id}
+  `;
+  return rows.length > 0 && rows[0].user_id === userId;
+}
+
+export async function getBranchUiMessages(
+  userId: string,
+  id: string,
+  parentId: string | null,
+): Promise<UIMessage[]> {
+  if (!parentId) return [];
+  const sql = await getSql();
+  const owned = await sql<{ id: string }[]>`
+    SELECT "id" FROM "chats" WHERE "id" = ${id} AND "user_id" = ${userId}
+  `;
+  if (owned.length === 0) return [];
+
+  const rows = await sql<UiMessageRow[]>`
+    SELECT "id", "parent_id", "payload"
+    FROM "chat_messages"
+    WHERE "chat_id" = ${id}
+  `;
+  const byId = new Map(rows.map((row) => [row.id, row]));
+
+  const chain: UIMessage[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = parentId;
+  while (cursor !== null && !seen.has(cursor)) {
+    const row = byId.get(cursor);
+    if (!row) break;
+    seen.add(cursor);
+    chain.push(row.payload);
+    cursor = row.parent_id;
+  }
+  chain.reverse();
+  return chain;
+}
+
+export async function saveUiMessages(
+  userId: string,
+  id: string,
+  items: UiMessageInput[],
+): Promise<boolean> {
+  if (items.length === 0) return true;
+  const sql = await getSql();
+  return sql.begin(async (tx) => {
+    const owned = await tx<{ id: string }[]>`
+      SELECT "id" FROM "chats"
+      WHERE "id" = ${id} AND "user_id" = ${userId}
+      FOR UPDATE
+    `;
+    if (owned.length === 0) {
+      return false;
+    }
+
+    const maxRows = await tx<{ max: number | null }[]>`
+      SELECT MAX("position") AS max FROM "chat_messages" WHERE "chat_id" = ${id}
+    `;
+    let position = (maxRows[0]?.max ?? -1) + 1;
+
+    for (const item of items) {
+      const payload = tx.json(
+        item.message as unknown as Parameters<typeof tx.json>[0],
+      );
+      await tx`
+        INSERT INTO "chat_messages"
+          ("chat_id", "id", "parent_id", "position", "role", "payload")
+        VALUES (
+          ${id},
+          ${item.message.id},
+          ${item.parentId},
+          ${position},
+          ${item.message.role},
+          ${payload}
+        )
+        ON CONFLICT ("chat_id", "id") DO UPDATE SET
+          "parent_id" = EXCLUDED."parent_id",
+          "role" = EXCLUDED."role",
+          "payload" = EXCLUDED."payload"
+      `;
+      position += 1;
+    }
+
+    await tx`
+      UPDATE "chats" SET "updated_at" = now() WHERE "id" = ${id}
+    `;
+
+    return true;
+  });
+}
+
+export function toUiBranchInputs(messages: UIMessage[]): UiMessageInput[] {
+  return messages.map((message, index) => ({
+    message,
+    parentId: index > 0 ? messages[index - 1].id : null,
+  }));
 }

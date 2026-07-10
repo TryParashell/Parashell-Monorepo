@@ -19,6 +19,12 @@ import { RESUMABLE_STREAM_ID_HEADER } from "assistant-stream/resumable";
 
 import { extractReadableError } from "@/lib/error-message";
 import { authenticateRequest } from "@/lib/auth/access-token";
+import {
+  ensureChat,
+  getBranchUiMessages,
+  saveUiMessages,
+  toUiBranchInputs,
+} from "@/lib/chat-store.server";
 import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
 import {
   createOwnedStreamId,
@@ -59,13 +65,21 @@ export async function POST(req: Request) {
 
   const {
     messages,
+    message,
+    chatId,
+    mode,
+    parentId,
     system,
     tools,
     model,
     reasoning,
     reasoningEffort,
   }: {
-    messages: UIMessage[];
+    messages?: UIMessage[];
+    message?: UIMessage;
+    chatId?: string;
+    mode?: "append" | "full";
+    parentId?: string | null;
     system?: string;
     tools?: Parameters<typeof frontendTools>[0];
     model?: string;
@@ -88,6 +102,44 @@ export async function POST(req: Request) {
   }
 
   const reasoningEnabled = reasoning === true;
+
+  let uiMessages: UIMessage[];
+  if (typeof chatId === "string" && chatId.length > 0) {
+    const owned = await ensureChat(userId, chatId);
+    if (!owned) {
+      return new Response(
+        JSON.stringify({ error: "You do not have access to this chat." }),
+        { status: 403, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (mode === "append" && message) {
+      const ancestors = await getBranchUiMessages(
+        userId,
+        chatId,
+        parentId ?? null,
+      );
+      uiMessages = [...ancestors, message];
+      await saveUiMessages(userId, chatId, [
+        { message, parentId: parentId ?? null },
+      ]);
+    } else {
+      uiMessages = messages ?? [];
+      await saveUiMessages(userId, chatId, toUiBranchInputs(uiMessages));
+    }
+  } else {
+    uiMessages = messages ?? (message ? [message] : []);
+  }
+
+  if (uiMessages.length === 0) {
+    return new Response(JSON.stringify({ error: "No messages to process." }), {
+      status: 400,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  const lastMessageId = uiMessages[uiMessages.length - 1].id;
+  const previousMessageId =
+    uiMessages.length >= 2 ? uiMessages[uiMessages.length - 2].id : null;
 
   let openAiBaseUrl: string;
   try {
@@ -123,7 +175,7 @@ export async function POST(req: Request) {
     : baseModel;
 
   const modelMessages = await offloadImagesInMessages(
-    applyImageContextWindow(await convertToModelMessages(messages), {
+    applyImageContextWindow(await convertToModelMessages(uiMessages), {
       openAiDetail: isOpenAiModel(selectedModel),
     }),
     { sub: userId, accessToken: auth.token },
@@ -159,6 +211,21 @@ export async function POST(req: Request) {
   const uiResponse = result.toUIMessageStreamResponse({
     sendReasoning: true,
     onError: extractReadableError,
+    originalMessages: uiMessages,
+    onFinish: async ({ responseMessage }) => {
+      if (typeof chatId !== "string" || chatId.length === 0) return;
+      const responseParentId =
+        responseMessage.id === lastMessageId
+          ? previousMessageId
+          : lastMessageId;
+      try {
+        await saveUiMessages(userId, chatId, [
+          { message: responseMessage, parentId: responseParentId },
+        ]);
+      } catch (err) {
+        console.error("[chat] failed to persist response message", err);
+      }
+    },
     messageMetadata: ({ part }) => {
       if (part.type === "finish-step") {
         responseModelId = part.response.modelId;
