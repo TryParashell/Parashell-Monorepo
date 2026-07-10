@@ -21,19 +21,71 @@ def _agent_url_cases() -> list[tuple[str, bool, str]]:
     for port in range(40):
         cases.extend(
             [
-                (f"localhost:{4000 + port}/agent/{port}/", True, f"http://localhost:{4000 + port}/agent/{port}"),
-                (f"LOCALHOST:{5000 + port}/Agent/{port}", True, f"http://LOCALHOST:{5000 + port}/Agent/{port}"),
-                (f"127.{port % 256}.{(port * 3) % 256}.{(port * 7) % 256}:{6000 + port}", True, f"http://127.{port % 256}.{(port * 3) % 256}.{(port * 7) % 256}:{6000 + port}"),
-                (f"http://127.0.{port % 256}.{(port + 10) % 256}:{7000 + port}/app/", True, f"http://127.0.{port % 256}.{(port + 10) % 256}:{7000 + port}/app"),
-                (f"[::1]:{8000 + port}/agent", True, f"http://[::1]:{8000 + port}/agent"),
-                (f"https://localhost:{9000 + port}/secure/", True, f"https://localhost:{9000 + port}/secure"),
-                (f"10.{port % 256}.{(port * 5) % 256}.{(port * 11) % 256}:{3000 + port}/agent/", False, f"https://10.{port % 256}.{(port * 5) % 256}.{(port * 11) % 256}:{3000 + port}/agent"),
-                (f"172.16.{port % 256}.{(port * 13) % 256}:{3100 + port}", False, f"https://172.16.{port % 256}.{(port * 13) % 256}:{3100 + port}"),
-                (f"app-{port}.parashell.cloud/agent/", False, f"https://app-{port}.parashell.cloud/agent"),
-                (f"agent-{port}.example.test:443/path/{port}/", False, f"https://agent-{port}.example.test:443/path/{port}"),
-                (f"https://agent-{port}.parashell.cloud/path/{port}/", False, f"https://agent-{port}.parashell.cloud/path/{port}"),
-                (f"http://dev-{port}.parashell.test:5173/", False, f"http://dev-{port}.parashell.test:5173"),
-                (f"0.0.0.{port % 256}:{3200 + port}", False, f"https://0.0.0.{port % 256}:{3200 + port}"),
+                (
+                    f"localhost:{4000 + port}/agent/{port}/",
+                    True,
+                    f"http://localhost:{4000 + port}/agent/{port}",
+                ),
+                (
+                    f"LOCALHOST:{5000 + port}/Agent/{port}",
+                    True,
+                    f"http://LOCALHOST:{5000 + port}/Agent/{port}",
+                ),
+                (
+                    f"127.{port % 256}.{(port * 3) % 256}.{(port * 7) % 256}:{6000 + port}",
+                    True,
+                    f"http://127.{port % 256}.{(port * 3) % 256}.{(port * 7) % 256}:{6000 + port}",
+                ),
+                (
+                    f"http://127.0.{port % 256}.{(port + 10) % 256}:{7000 + port}/app/",
+                    True,
+                    f"http://127.0.{port % 256}.{(port + 10) % 256}:{7000 + port}/app",
+                ),
+                (
+                    f"[::1]:{8000 + port}/agent",
+                    True,
+                    f"http://[::1]:{8000 + port}/agent",
+                ),
+                (
+                    f"https://localhost:{9000 + port}/secure/",
+                    True,
+                    f"https://localhost:{9000 + port}/secure",
+                ),
+                (
+                    f"10.{port % 256}.{(port * 5) % 256}.{(port * 11) % 256}:{3000 + port}/agent/",
+                    False,
+                    f"https://10.{port % 256}.{(port * 5) % 256}.{(port * 11) % 256}:{3000 + port}/agent",
+                ),
+                (
+                    f"172.16.{port % 256}.{(port * 13) % 256}:{3100 + port}",
+                    False,
+                    f"https://172.16.{port % 256}.{(port * 13) % 256}:{3100 + port}",
+                ),
+                (
+                    f"app-{port}.parashell.cloud/agent/",
+                    False,
+                    f"https://app-{port}.parashell.cloud/agent",
+                ),
+                (
+                    f"agent-{port}.example.test:443/path/{port}/",
+                    False,
+                    f"https://agent-{port}.example.test:443/path/{port}",
+                ),
+                (
+                    f"https://agent-{port}.parashell.cloud/path/{port}/",
+                    False,
+                    f"https://agent-{port}.parashell.cloud/path/{port}",
+                ),
+                (
+                    f"http://dev-{port}.parashell.test:5173/",
+                    False,
+                    f"http://dev-{port}.parashell.test:5173",
+                ),
+                (
+                    f"0.0.0.{port % 256}:{3200 + port}",
+                    False,
+                    f"https://0.0.0.{port % 256}:{3200 + port}",
+                ),
             ]
         )
     assert len(cases) == 520
@@ -46,7 +98,9 @@ def _agent_url_cases() -> list[tuple[str, bool, str]]:
     _agent_url_cases(),
     ids=lambda value: str(value).replace("/", "_")[:80],
 )
-def test_agent_config_url_pipeline_matrix(host, expected_loopback, expected_service_url):
+def test_agent_config_url_pipeline_matrix(
+    host, expected_loopback, expected_service_url
+):
     agent_config = load_agent_module("agent_config")
 
     assert agent_config.is_loopback_url(host) is expected_loopback
@@ -87,10 +141,16 @@ def test_agent_config_discovers_caches_and_forces_service_urls(
     ]
 
 
-@pytest.mark.parametrize("service_payload", [{}, {"host": ""}, {"host": None}, {"host": 443}])
-def test_agent_config_rejects_malformed_hostcontrol_service(monkeypatch, service_payload):
+@pytest.mark.parametrize(
+    "service_payload", [{}, {"host": ""}, {"host": None}, {"host": 443}]
+)
+def test_agent_config_rejects_malformed_hostcontrol_service(
+    monkeypatch, service_payload
+):
     agent_config = load_agent_module("agent_config")
-    monkeypatch.setattr(agent_config.hostcontrol, "fetch_service", lambda *_: service_payload)
+    monkeypatch.setattr(
+        agent_config.hostcontrol, "fetch_service", lambda *_: service_payload
+    )
 
     with pytest.raises(ValueError, match="has no host"):
         agent_config.discover_eloader_url(force=True)
@@ -100,7 +160,9 @@ def test_hostcontrol_device_id_is_sha256_and_cached(monkeypatch):
     hostcontrol = load_agent_module("hostcontrol")
     calls = []
     monkeypatch.setattr(
-        hostcontrol, "_machine_identifier", lambda: calls.append("called") or "machine-a"
+        hostcontrol,
+        "_machine_identifier",
+        lambda: calls.append("called") or "machine-a",
     )
 
     first = hostcontrol.device_id()
@@ -189,7 +251,9 @@ def test_hostcontrol_fetch_document_status_code_gate(monkeypatch, status):
         (b'{"schema": 2}', "unexpected HostControl schema"),
     ],
 )
-def test_hostcontrol_fetch_document_invalid_documents_kill_access(monkeypatch, body, message):
+def test_hostcontrol_fetch_document_invalid_documents_kill_access(
+    monkeypatch, body, message
+):
     hostcontrol = load_agent_module("hostcontrol")
     monkeypatch.setattr(hostcontrol, "device_id", lambda: "device-123")
 
@@ -205,7 +269,9 @@ def test_hostcontrol_fetch_document_invalid_documents_kill_access(monkeypatch, b
         def read(self):
             return body
 
-    monkeypatch.setattr(hostcontrol.urllib.request, "urlopen", lambda *_, **__: Response())
+    monkeypatch.setattr(
+        hostcontrol.urllib.request, "urlopen", lambda *_, **__: Response()
+    )
 
     with pytest.raises(hostcontrol.HostControlError, match=message):
         hostcontrol.fetch_document("UA/1")
@@ -222,7 +288,9 @@ def test_hostcontrol_fetch_document_invalid_documents_kill_access(monkeypatch, b
         ),
     ],
 )
-def test_hostcontrol_fetch_document_network_failures_kill_access(monkeypatch, error, message):
+def test_hostcontrol_fetch_document_network_failures_kill_access(
+    monkeypatch, error, message
+):
     hostcontrol = load_agent_module("hostcontrol")
     monkeypatch.setattr(hostcontrol, "device_id", lambda: "device-123")
 
@@ -305,6 +373,7 @@ def test_ags_auth_poller_serializes_payload_and_handles_bad_payloads():
             {"bad": object()},
         ]
     )
+
     def _stop_wait(seconds):
         raise StopIteration
 
@@ -320,7 +389,9 @@ def test_ags_auth_poller_serializes_payload_and_handles_bad_payloads():
     assert json.loads(bridge.current()) == {"user": {"email": "user@example.test"}}
 
 
-def test_initgui_resolves_bridge_from_sibling_or_freecad_mod_paths(monkeypatch, tmp_path):
+def test_initgui_resolves_bridge_from_sibling_or_freecad_mod_paths(
+    monkeypatch, tmp_path
+):
     init_gui = load_agent_module("InitGui")
     sibling_root = tmp_path / "modules" / "src"
     sibling_bridge = sibling_root / "Bridge"
@@ -334,7 +405,9 @@ def test_initgui_resolves_bridge_from_sibling_or_freecad_mod_paths(monkeypatch, 
     app_data_bridge = tmp_path / "app-data" / "Mod" / "bridge"
     app_data_bridge.mkdir(parents=True)
     (app_data_bridge / "bridge.cpython-311-x86_64-linux-gnu.so").write_bytes(b"")
-    monkeypatch.setattr(init_gui.FreeCAD, "getUserAppDataDir", lambda: str(tmp_path / "app-data"))
+    monkeypatch.setattr(
+        init_gui.FreeCAD, "getUserAppDataDir", lambda: str(tmp_path / "app-data")
+    )
 
     assert Path(init_gui._resolve_bridge_dir()) == app_data_bridge
 
@@ -368,8 +441,14 @@ def test_initgui_auth_provider_returns_session_shape_and_captures_failures(monke
     }
 
     captured = []
-    monkeypatch.setattr(init_gui, "_resolve_auth_core", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
-    monkeypatch.setattr(init_gui.parashell_telemetry, "capture_exception", captured.append)
+    monkeypatch.setattr(
+        init_gui,
+        "_resolve_auth_core",
+        lambda: (_ for _ in ()).throw(RuntimeError("boom")),
+    )
+    monkeypatch.setattr(
+        init_gui.parashell_telemetry, "capture_exception", captured.append
+    )
 
     assert init_gui._build_auth_provider()() is None
     assert isinstance(captured[0], RuntimeError)
@@ -379,9 +458,15 @@ def test_initgui_account_url_provider_logs_and_falls_back_on_failure(monkeypatch
     init_gui = load_agent_module("InitGui")
     errors = []
     captured = []
-    monkeypatch.setattr(init_gui.agent_config, "webapp_url", lambda: (_ for _ in ()).throw(RuntimeError("down")))
+    monkeypatch.setattr(
+        init_gui.agent_config,
+        "webapp_url",
+        lambda: (_ for _ in ()).throw(RuntimeError("down")),
+    )
     monkeypatch.setattr(init_gui.FreeCAD.Console, "PrintError", errors.append)
-    monkeypatch.setattr(init_gui.parashell_telemetry, "capture_exception", captured.append)
+    monkeypatch.setattr(
+        init_gui.parashell_telemetry, "capture_exception", captured.append
+    )
 
     assert init_gui._build_account_url_provider()() == ""
     assert "failed to resolve webapp URL" in errors[0]
@@ -429,7 +514,9 @@ def test_telemetry_emit_tags_are_isolated(monkeypatch):
 
     sentry = types.SimpleNamespace(
         push_scope=lambda: Scope(),
-        capture_message=lambda message, level="error": captured.append((message, level)),
+        capture_message=lambda message, level="error": captured.append(
+            (message, level)
+        ),
     )
     monkeypatch.setitem(sys.modules, "sentry_sdk", sentry)
 
@@ -453,9 +540,9 @@ def test_agent_core_static_javascript_contracts():
 
 
 def test_agent_workflow_runs_pipeline_only_for_agent_related_changes():
-    workflow = (REPO_ROOT / ".github" / "workflows" / "parashell-modules-tests.yml").read_text(
-        encoding="utf-8"
-    )
+    workflow = (
+        REPO_ROOT / ".github" / "workflows" / "parashell-modules-tests.yml"
+    ).read_text(encoding="utf-8")
 
     assert "pull_request:" in workflow
     assert "push:" in workflow
