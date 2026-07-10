@@ -157,8 +157,10 @@ export function OnboardingFlow({
 
   useEffect(() => {
     if (profileState.errors.captcha || profileState.errors.form) {
-      setCaptchaToken("");
-      setCaptchaReset((n) => n + 1);
+      queueMicrotask(() => {
+        setCaptchaToken("");
+        setCaptchaReset((n) => n + 1);
+      });
     }
   }, [profileState]);
 

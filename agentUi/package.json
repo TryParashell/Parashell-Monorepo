@@ -9,7 +9,9 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "doctor": "npx react-doctor@latest"
+    "doctor": "npx react-doctor@latest",
+    "test": "rm -rf .test-build && tsc -p tsconfig.tests.json && node --test .test-build/tests/**/*.test.js tests/**/*.test.mjs",
+    "test:pipeline": "pnpm typecheck && pnpm test && pnpm build"
   },
   "dependencies": {
     "@ai-sdk/openai": "3.0.84",

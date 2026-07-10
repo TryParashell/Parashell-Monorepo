@@ -88,7 +88,7 @@ function collectMessages(value: unknown, depth: number, out: string[]): void {
   }
 }
 
-const PREFIX_NOISE = /^(litellm\.\w+:\s*|\w+Exception\s*-\s*)/i;
+const PREFIX_NOISE = /^(litellm\.\w+:\s*|\w+(?:Exception|Error)\s*-\s*)/i;
 
 function scoreMessage(message: string): number {
   let score = message.length;

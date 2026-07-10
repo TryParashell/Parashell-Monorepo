@@ -1,0 +1,58 @@
+name: Cortex Tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "backend/Cortex/**"
+      - ".github/workflows/cortex-tests.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/Cortex/**"
+      - ".github/workflows/cortex-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CORTEX_REQUIRE_REAL_DEPS: "1"
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }} Cortex suite
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+
+    defaults:
+      run:
+        working-directory: backend/Cortex
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest ruff
+
+      - name: Compile Cortex source and tests
+        run: python -m compileall -q .
+
+      - name: Run Cortex pytest suite
+        run: python -m pytest
+
+      - name: Run Ruff syntax checks
+        run: ruff check --select E9,F63,F7 .
