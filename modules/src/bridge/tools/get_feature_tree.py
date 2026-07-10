@@ -11,34 +11,7 @@ def get_feature_tree(
     body_name: str | None = None,
     include_orphans: bool = True,
 ) -> list[TextContent]:
-    """Return PartDesign body feature dependency graphs for a document.
-
-    For each PartDesign::Body in the document (or only the named one), returns:
-      - name, label, type_id, tip (the body's current tip feature)
-      - feature_chain: ordered list of PartDesign features (Pad, Pocket, Boolean,
-        Fillet, Chamfer, Mirrored, ...). Each entry has:
-          name, label, type_id, category, state, must_execute, is_tip,
-          base_features (the BaseFeature predecessor names — the linear chain),
-          links (every link property and target plus subelement when present, e.g.
-            Profile -> Sketch001, ReferenceAxis -> Origin#X_Axis, UpToFace -> Pad.Face3),
-          shape_summary (type, is_null, is_valid, volume).
-      - sketches_and_datums: every sketch / datum / shape binder that lives inside
-        the body's Group. Sketches include 'consumed_by' listing every PartDesign
-        feature whose Profile/Sketch references them, so you can see which Pocket
-        owns which sketch without piecing it together yourself.
-      - feature_count, sketch_count, datum_count
-
-    Outside the bodies, when include_orphans is True the response also lists any
-    PartDesign / Part / Sketcher objects that are not inside a body, with the same
-    node format. This catches Part::Box/Cut/Fuse trees and dangling sketches.
-
-    Args:
-        doc_name: Document to inspect.
-        body_name: Optional PartDesign::Body name. If omitted, every body in the
-                   document is returned.
-        include_orphans: When True, also report PartDesign/Part/Sketcher objects
-                         that are not inside a body. Default True.
-    """
+    """get feature tree"""
     try:
         res = get_parashell_connection().get_feature_tree(
             doc_name, body_name, include_orphans

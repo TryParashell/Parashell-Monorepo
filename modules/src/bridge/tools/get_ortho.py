@@ -30,42 +30,7 @@ def get_ortho(
     highlight_color: list[float] | None = None,
     camera_mode: Literal["Perspective", "Orthographic"] | None = None,
 ) -> list[ImageContent | TextContent]:
-    """Get all orthographic views composited into a single labeled grid image.
-
-    Captures the requested standard views and stitches them into a grid with
-    dark-themed labeled tiles. Ortho views are arranged in a 3-column grid
-    (Front/Right/Top, Back/Left/Bottom) with the Isometric view spanning the
-    full width below. Ideal for a spatial overview of a model in a single call.
-
-    Visual overrides (display_mode, hide, show_only, highlight) follow the same
-    rules as get_view — applied per tile, restored after each capture, and
-    accept either object names or take_snapshot uids.
-
-    Each tile is fully settled before it is captured, so no tile shows a
-    mid-transition camera. Camera animation is disabled during the capture and
-    re-enabled afterward.
-
-    Args:
-        views: List of view names to include. Defaults to all six orthographic views
-               plus Isometric: ["Front", "Right", "Top", "Back", "Left", "Bottom", "Isometric"].
-               Any subset of these can be requested.
-        tile_width: Width in pixels of each individual view tile. Default 480.
-        tile_height: Height in pixels of each individual view tile. Default 360.
-        focus_object: Name or uid of an object to focus each view on. Fits all if omitted.
-        include_isometric: Whether to append the Isometric view spanning full width
-                           at the bottom of the composite. Default True.
-        display_mode: Force every visible ViewObject into a specific display mode for
-                      every tile (Wireframe / Hidden line is great for verifying
-                      internal cuts).
-        hide: Objects to hide while capturing.
-        show_only: Objects to isolate; everything else is hidden.
-        highlight: Objects or subelement refs to outline + select for the capture.
-        highlight_color: Optional RGB triple in [0,1].
-        camera_mode: Force the camera projection to "Perspective" or "Orthographic"
-                     for every tile. The viewport reverts to the user's original
-                     projection once the capture finishes. Defaults to the current
-                     projection if omitted.
-    """
+    """capture orthographic views"""
     if views is None:
         views = ["Front", "Right", "Top", "Back", "Left", "Bottom"]
         if include_isometric:

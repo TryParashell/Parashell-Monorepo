@@ -23,35 +23,7 @@ def make_sketch_extrude(
     placement: dict[str, Any] | None = None,
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """Build a 2D profile from line/arc segments and extrude it into a solid.
-
-    The profile is a list of geometry dicts using the same schema as
-    edit_sketch_geometry. Edges must form a closed loop. Common entries:
-
-      LineSegment:
-        {"type": "LineSegment", "start": [x, y], "end": [x, y]}
-
-      ArcOfCircle:
-        {"type": "ArcOfCircle", "center": [x, y], "radius": r,
-         "start_angle": deg_or_rad, "end_angle": deg_or_rad,
-         "angle_unit": "deg" | "rad"}
-
-      Other supported types: Circle (closed-loop only), Point, Ellipse.
-
-    Use this for arrow slits, pointed-arch windows, gothic shapes, custom
-    door cutouts, irregular plate outlines — anything that's hard to express
-    as a chain of boolean primitives.
-
-    Args:
-        doc_name: Document to add the extrusion to.
-        name: Name for the new Part::Feature.
-        profile: List of geometry dicts forming a closed wire on the XY plane.
-        depth: Extrusion depth in mm. Positive = +Z when 'direction' is omitted.
-        direction: Optional [dx, dy, dz] extrusion direction. Defaults to +Z.
-        placement: Optional placement applied after extrusion (translate/rotate
-                   the whole solid).
-        recompute: Whether to recompute after creation. Default True.
-    """
+    """make sketch extrude"""
     params: dict[str, Any] = {
         "profile": profile,
         "depth": depth,

@@ -14,17 +14,7 @@ from bridge import (
 def delete_object(
     ctx: Context, doc_name: str, obj_name: str, transaction_id: str
 ) -> list[TextContent | ImageContent]:
-    """Delete an object from a Parashell document.
-
-    Every model edit must run inside an open transaction. Pass the id from
-    transaction_create; deletion is reversible via transaction_cancel until
-    transaction_apply persists it.
-
-    Args:
-        doc_name: The name of the document containing the object.
-        obj_name: The name of the object to delete.
-        transaction_id: Id of the open transaction returned by transaction_create.
-    """
+    """delete object"""
     try:
         parashell = get_parashell_connection()
         res = parashell.delete_object(doc_name, obj_name, transaction_id)

@@ -25,22 +25,7 @@ def make_hollow_cylinder(
     placement: dict[str, Any] | None = None,
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """Create a hollow cylinder (outer cylinder minus inner cylinder) in one call.
-
-    Replaces the manual outer-cylinder-minus-inner-cylinder pattern for wells,
-    pipes, towers, silos. Inner radius = outer_radius - thickness.
-
-    Args:
-        doc_name: Document to add the cylinder to.
-        name: Name for the new Part::Feature.
-        outer_radius: Outer radius in mm.
-        height: Height in mm.
-        thickness: Wall thickness in mm. Must be < outer_radius.
-        open_top: When True, the top is open. Default True (well-style).
-        open_bottom: When True, the bottom is open.
-        placement: Optional placement dict.
-        recompute: Whether to recompute after creation. Default True.
-    """
+    """make hollow cylinder"""
     params = {
         "outer_radius": outer_radius,
         "height": height,

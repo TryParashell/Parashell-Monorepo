@@ -13,16 +13,7 @@ def merge_spreadsheet_cells(
     action: Literal["merge", "split"] = "merge",
     recompute: bool = True,
 ) -> list[TextContent]:
-    """Merge a rectangular range into one logical cell, or split a merged cell.
-
-    Args:
-        doc_name: Document containing the spreadsheet.
-        sheet_name: Spreadsheet object name.
-        ranges: For "merge", one or more ranges like "A1:C1". For "split", the
-            top-left cell (or range) of each merged block to split.
-        action: "merge" to combine cells, "split" to undo a merge. Default "merge".
-        recompute: Recompute the document afterward. Default True.
-    """
+    """merge spreadsheet cells"""
     try:
         res = get_parashell_connection().merge_spreadsheet_cells(
             doc_name, sheet_name, ranges, action, recompute

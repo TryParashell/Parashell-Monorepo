@@ -138,55 +138,7 @@ def get_world_state(
     delta: bool = False,
     fmt: str = "table",
 ) -> list[TextContent]:
-    """Capture a complete structured digest of the current Parashell scene as text.
-
-    This is the authoritative, image-free description of the model. Use it to refresh
-    your understanding of spatial state without spending a screenshot, and to record
-    durable facts (positions, sizes, volumes, feature order, health) that survive once
-    older screenshots scroll out of the conversation. Call it after a batch of edits,
-    whenever you are unsure what currently exists, or before reasoning about geometry
-    you last saw several turns ago.
-
-    For each open document (or only doc_name) the digest reports:
-      - document metadata: name, label, file_name, is_active, modified, object_count
-      - category_counts: how many objects per category — Body, Sketch,
-        PartDesignFeature, PartFeature, Assembly, Arch (BIM), TechDraw,
-        Spreadsheet, Mesh, Draft, Datum, and Other
-      - model_bbox: the axis-aligned bounding box enclosing every object's geometry,
-        with min/max corners and x/y/z side lengths — the overall extent of the model
-      - unhealthy_count plus, per object: name, label, type_id, category, visibility,
-        placement (position, rotation axis, rotation angle in degrees), and the
-        'issues' tokens from the health scan (state:Invalid, must_execute, shape:null,
-        shape:invalid, shape:empty, shape:zero_volume)
-      - geometry per object (when include_geometry): volume, area, solid/face/edge
-        counts, and per-object bounding box
-      - bodies (when include_feature_tree): each PartDesign::Body's tip and ordered
-        feature_chain with sketch consumption links
-
-    To keep context small, prefer delta=True on repeat calls (returns only what
-    changed since the last snapshot) and fmt="table" (the default compact layout). For
-    reading only a few specific fields across many objects, prefer execute_code with a
-    filtered query over dumping the whole scene.
-
-    Args:
-        doc_name: Limit the digest to a single document. Omit to digest every open document.
-        include_feature_tree: Include PartDesign body feature chains. Default True.
-        include_geometry: Include per-object volume/area/counts/bbox and the model bbox. Default True.
-        max_objects: Cap the number of objects detailed per document (newest beyond the
-                     cap are summarized in counts only). Default 400.
-        no_vp: When True, skip all viewport/shape introspection (per-object shape health,
-               geometry, and feature-node shape summaries) so the digest never touches
-               the 3D view or blocks it. Returns lightweight object entries (name, label,
-               type_id, category, visibility, state-based issues) plus the feature tree
-               structure. Use for cheap, non-blocking scans. Default False.
-        delta: When True, return only the objects added, modified, or removed since the
-               previous get_world_state call for the same document (with an unchanged
-               count), instead of the full object list. The first call for a document,
-               or a call with different include_geometry/no_vp options, seeds a full
-               baseline and returns the full snapshot. Default False.
-        fmt: Output layout for the object list: "table" (compact, token-efficient,
-             default) or "json" (full nested JSON payload). Both carry the same fields.
-    """
+    """summarize the scene"""
     try:
         res = get_parashell_connection().get_world_state(
             doc_name, include_feature_tree, include_geometry, max_objects, no_vp, delta

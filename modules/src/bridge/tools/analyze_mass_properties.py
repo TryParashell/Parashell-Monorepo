@@ -11,34 +11,7 @@ def analyze_mass_properties(
     target: str,
     density: float | None = None,
 ) -> list[TextContent]:
-    """Compute mass/inertia properties of a solid for engineering validation.
-
-    Answers the mathematical "does this part have the physical properties I
-    expect?" question. For the target shape it reports:
-      - volume (mm^3), area (mm^2), length (mm, for wire/edge targets)
-      - center_of_mass (x, y, z)
-      - matrix_of_inertia: the full 4x4 inertia matrix as nested lists
-      - principal_properties: Parashell's PrincipalProperties — symmetry point,
-        principal moments of inertia, principal axes (first/second/third),
-        radius of gyration, and moments about the center of mass — serialized
-        as plain numbers and vectors
-      - bbox: full bounding box with center and diagonal
-
-    When density (kg/mm^3 or any consistent unit) is supplied, also returns mass
-    (volume * density) and density-scaled principal moments, so you can sanity
-    check weight and balance.
-
-    Use to verify a created part is solid (non-zero volume), centered where you
-    intended, or symmetric about the expected axis.
-
-    Args:
-        doc_name: Document containing the object.
-        target: Object name, 'Object#Face3'/'Object#Edge2' subelement reference,
-                or a snapshot uid.
-        density: Optional material density. When provided, mass and density-scaled
-                 moments are included. Keep units consistent with the model
-                 (mm-based volume).
-    """
+    """analyze mass properties"""
     try:
         res = get_parashell_connection().analyze_mass_properties(
             doc_name, target, density

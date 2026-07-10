@@ -37,18 +37,7 @@ def capture_view_baseline(
     hide: list[str] | None = None,
     show_only: list[str] | None = None,
 ) -> list[TextContent | ImageContent]:
-    """Capture a screenshot and store it under 'label' as a baseline for compare_views.
-
-    Useful as the "before" snapshot before applying a change so a later
-    compare_views(label, view_name=...) can show exactly what moved.
-
-    Args:
-        label: Identifier for the stored baseline (e.g. "before_chimney").
-        view_name: Standard view preset.
-        width / height: Screenshot pixel dimensions.
-        focus_object: Object to focus on. Fits all if omitted.
-        display_mode / hide / show_only: Same semantics as get_view.
-    """
+    """save view baseline"""
     try:
         parashell = get_parashell_connection()
         screenshot = parashell.get_active_screenshot(

@@ -5,11 +5,7 @@ from bridge import get_parashell_connection, json_response, logger, mcp, text_re
 
 @mcp.tool()
 def list_spreadsheets(ctx: Context, doc_name: str) -> list[TextContent]:
-    """List every Spreadsheet::Sheet in a document with its used-cell count.
-
-    Args:
-        doc_name: Document to inspect.
-    """
+    """list spreadsheets"""
     try:
         res = get_parashell_connection().list_spreadsheets(doc_name)
         if not res.get("success"):

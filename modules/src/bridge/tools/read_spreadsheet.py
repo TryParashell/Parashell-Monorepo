@@ -10,18 +10,7 @@ def read_spreadsheet(
     sheet_name: str,
     cell_range: list[str] | str | None = None,
 ) -> list[TextContent]:
-    """Read cells from a spreadsheet, returning content, computed value, alias, and styling.
-
-    For each cell this returns the stored content (the literal or formula text),
-    the evaluated value, and any alias, display unit, style, alignment, and
-    foreground/background colors that are set.
-
-    Args:
-        doc_name: Document containing the spreadsheet.
-        sheet_name: Spreadsheet object name.
-        cell_range: A single cell ("B3"), a range ("A1:C10"), or a list of cells
-            and ranges. If omitted, every used cell in the sheet is returned.
-    """
+    """read spreadsheet"""
     try:
         res = get_parashell_connection().get_spreadsheet(
             doc_name, sheet_name, cell_range

@@ -13,14 +13,7 @@ def calc_limit(
     point: Any = "0",
     direction: str = "+",
 ) -> list[TextContent]:
-    """Compute the limit of an expression as a variable approaches a point.
-
-    Args:
-        expression: The expression, e.g. 'sin(x)/x'.
-        variable: The variable that approaches the point. Default 'x'.
-        point: Target value; accepts numbers or 'oo'/'-oo' for infinity. Default '0'.
-        direction: Approach side, one of '+', '-', or '+-'. Default '+'.
-    """
+    """calculate limit"""
     return json_response(
         calcinator.limit_expression(expression, variable, point, direction)
     )

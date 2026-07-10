@@ -18,13 +18,7 @@ def remove_from_group(
     group: str,
     members: list[str],
 ) -> list[TextContent | ImageContent]:
-    """Remove objects from a group without deleting them.
-
-    Args:
-        doc_name: Document containing the objects.
-        group: Group name or uid.
-        members: List of object names / uids to remove from the group.
-    """
+    """remove from group"""
     try:
         parashell = get_parashell_connection()
         res = parashell.remove_from_group(doc_name, group, members)

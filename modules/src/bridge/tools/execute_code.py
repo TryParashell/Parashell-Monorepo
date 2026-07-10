@@ -29,34 +29,7 @@ def _workos_access_token() -> str | None:
 def execute_code(
     ctx: Context, code: str, reason: str, expected_action: str, transaction_id: str
 ) -> list[TextContent | ImageContent]:
-    """Execute arbitrary Python code in Parashell.
-
-    Parashell is a fork of FreeCAD with an identical Python API. Import the API
-    under its original module names inside the snippet — use 'import FreeCAD' and
-    'import FreeCADGui' exactly as you would in FreeCAD. Object TypeIds (e.g.
-    'Part::Box', 'PartDesign::Body') are identical to FreeCAD as well.
-
-    Every model edit must run inside an open transaction. Open one with
-    transaction_create, pass its id here, then transaction_apply to persist the
-    changes or transaction_cancel to roll them back.
-
-    Prefer this for targeted, filtered reads instead of dumping whole objects: when
-    you only need a few fields across many objects (e.g. the volume of every Pad, or
-    the names of objects with errors), run a read-only snippet that computes and
-    print()s just those values, then transaction_cancel. The captured stdout is
-    returned to you, so a filtered query costs far fewer tokens than get_objects or a
-    full get_world_state. Use get_world_state(delta=True) / get_sketch for their
-    dedicated purposes and reserve broad get_objects dumps for when you truly need
-    every property.
-
-    Args:
-        code: The Python code to execute inside Parashell's interpreter.
-        reason: A non-technical, straight-to-the-point explanation of why you
-            are running this code. Must be between 10 and 25 words.
-        expected_action: A non-technical, straight-to-the-point description of
-            the expected output and logic. Must be between 5 and 15 words.
-        transaction_id: Id of the open transaction returned by transaction_create.
-    """
+    """run approved python code"""
     reason_error = _validate_word_count(reason, "reason", 10, 25)
     if reason_error:
         return text_response(reason_error)

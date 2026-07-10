@@ -39,22 +39,7 @@ def compare_views(
     show_only: list[str] | None = None,
     title: str | None = None,
 ) -> list[TextContent | ImageContent]:
-    """Capture a current screenshot and diff it against a stored baseline.
-
-    Returns a single composited image with three panels (baseline, current,
-    pixel-level diff highlighted in red), plus a summary of how many pixels
-    changed and the percentage of the frame that differs. Use this to
-    programmatically confirm a stage moved exactly the geometry you expected
-    instead of eyeballing two separate screenshots.
-
-    Args:
-        baseline_label: Label previously passed to capture_view_baseline.
-        view_name: Standard view preset for the current capture.
-        width / height: Screenshot pixel dimensions.
-        focus_object: Object to focus on. Fits all if omitted.
-        display_mode / hide / show_only: Same semantics as get_view.
-        title: Optional title bar text drawn at the top of the diff image.
-    """
+    """compare view baselines"""
     try:
         if baseline_label not in state.view_baselines:
             available = list(state.view_baselines.keys())

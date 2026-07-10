@@ -42,35 +42,7 @@ def get_view_with_overlays(
     show_only: list[str] | None = None,
     highlight: list[str] | None = None,
 ) -> list[ImageContent | TextContent]:
-    """Get a viewport screenshot with axis legend, bounding-box dimensions, and distance overlays drawn on top.
-
-    The base capture goes through the same pipeline as get_view (so display_mode,
-    hide, show_only, highlight all work). Pillow then overlays:
-      - An optional title bar at the top (handy for build-stage labels).
-      - An XYZ axis legend in the corner (toggleable via show_axis_legend).
-      - A bounding-box dimensions panel listing each requested object's
-        x_length / y_length / z_length / center.
-      - A measurements panel listing each requested distance with its label
-        and per-axis components.
-
-    measurements entries take the same form as measure_distance, plus an
-    optional 'label':
-      [
-        {"a": "Tier1", "b": "Tier2", "label": "tier_gap"},
-        {"a": [0, 0, 0], "b": "Sun#Vertex1", "label": "core_radius"}
-      ]
-
-    Args:
-        doc_name: Document containing referenced objects.
-        view_name: Standard view preset.
-        bbox_objects: Object names / uids whose bbox dimensions should be drawn.
-        measurements: List of distance entries (see above).
-        title: Optional title shown across the top of the image.
-        show_axis_legend: Whether to draw the XYZ axis legend. Default True.
-        width / height: Screenshot pixel dimensions.
-        focus_object: Object to focus on. Fits all if omitted.
-        display_mode / hide / show_only / highlight: Same semantics as get_view.
-    """
+    """capture view with overlays"""
     try:
         parashell = get_parashell_connection()
         screenshot = parashell.get_active_screenshot(

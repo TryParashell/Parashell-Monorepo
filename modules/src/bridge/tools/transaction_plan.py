@@ -8,14 +8,7 @@ def transaction_plan(
     ctx: Context,
     transaction_id: str,
 ) -> list[TextContent]:
-    """Preview the pending changes of a transaction without persisting them.
-
-    Returns a Terraform-style plan of what would change on apply: objects to add,
-    change, and destroy, plus the recorded operation log. Safe to call repeatedly.
-
-    Args:
-        transaction_id: Id of the transaction returned by transaction_create.
-    """
+    """transaction plan"""
     try:
         res = get_parashell_connection().transaction_plan(transaction_id)
         if not res.get("success"):

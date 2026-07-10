@@ -8,11 +8,7 @@ def is_file_saved(
     ctx: Context,
     doc_name: str | None = None,
 ) -> list[TextContent]:
-    """Report whether a document is saved to a file on disk.
-
-    Args:
-        doc_name: Document to check. If omitted, the active document is used.
-    """
+    """check file save status"""
     try:
         res = get_parashell_connection().is_file_saved(doc_name)
         if not res.get("success"):

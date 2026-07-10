@@ -27,34 +27,7 @@ def make_gear(
     placement: dict[str, Any] | None = None,
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """Create an involute spur (or helical) gear in one call.
-
-    Generates a true involute tooth profile, extrudes it to the requested
-    thickness, optionally fuses an axial hub, and optionally cuts a central bore.
-    Replaces hand-built gears made from boxes-as-teeth fused to a disc.
-
-    Geometry:
-      pitch_radius = module * tooth_count / 2
-      addendum     = module
-      dedendum     = 1.25 * module
-      base_radius  = pitch_radius * cos(pressure_angle)
-
-    Helical gears (helix_angle_deg != 0) are produced by lofting twisted copies
-    of the tooth profile.
-
-    Args:
-        doc_name: Document to add the gear to.
-        name: Name for the new Part::Feature.
-        module: Gear module in mm. Pitch diameter = module * tooth_count.
-        tooth_count: Number of teeth (>= 4).
-        thickness: Axial gear thickness in mm.
-        pressure_angle_deg: Standard 20° unless you need a custom value.
-        hub_radius: Optional cylindrical hub fused to the gear face. 0 = no hub.
-        bore_radius: Optional cylindrical bore through the center. 0 = no bore.
-        helix_angle_deg: Helical twist angle. 0 = spur gear.
-        placement: Optional placement dict.
-        recompute: Whether to recompute after creation. Default True.
-    """
+    """make gear"""
     params = {
         "module": module,
         "tooth_count": tooth_count,

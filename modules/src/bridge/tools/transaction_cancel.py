@@ -16,16 +16,7 @@ def transaction_cancel(
     ctx: Context,
     transaction_id: str,
 ) -> list[TextContent | ImageContent]:
-    """Cancel a transaction and roll back its changes.
-
-    For an open transaction this aborts and undoes every change made under it.
-    For an already-applied transaction it undoes the committed change (only
-    possible if no newer transaction sits on top of it). The transaction becomes
-    'cancelled' and can then be removed with transaction_delete.
-
-    Args:
-        transaction_id: Id of the transaction to cancel.
-    """
+    """transaction cancel"""
     try:
         parashell = get_parashell_connection()
         res = parashell.transaction_cancel(transaction_id)

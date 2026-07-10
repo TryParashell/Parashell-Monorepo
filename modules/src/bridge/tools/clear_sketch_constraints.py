@@ -19,18 +19,7 @@ def clear_sketch_constraints(
     indices: list[int] | None = None,
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """Remove constraints from a Sketcher::SketchObject.
-
-    If `indices` is omitted or None, every constraint on the sketch is removed.
-    Otherwise only the constraints at the listed indices are removed. Indices
-    refer to the constraint list as returned by get_sketch (Constraints[i].index).
-
-    Args:
-        doc_name: Document containing the sketch.
-        sketch_name: Sketcher::SketchObject name.
-        indices: Specific constraint indices to remove. None / omitted clears all.
-        recompute: Whether to recompute the sketch and document after deletion.
-    """
+    """clear sketch constraints"""
     try:
         parashell = get_parashell_connection()
         res = parashell.clear_sketch_constraints(

@@ -12,15 +12,7 @@ def set_spreadsheet_dimensions(
     row_heights: dict[str, int] | None = None,
     recompute: bool = True,
 ) -> list[TextContent]:
-    """Set column widths and row heights in pixels.
-
-    Args:
-        doc_name: Document containing the spreadsheet.
-        sheet_name: Spreadsheet object name.
-        column_widths: Mapping of column letter to width in pixels, e.g. {"A": 120}.
-        row_heights: Mapping of row number to height in pixels, e.g. {"1": 30}.
-        recompute: Recompute the document afterward. Default True.
-    """
+    """set spreadsheet dimensions"""
     try:
         res = get_parashell_connection().set_spreadsheet_dimensions(
             doc_name, sheet_name, column_widths, row_heights, recompute

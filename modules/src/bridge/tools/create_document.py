@@ -5,11 +5,7 @@ from bridge import get_parashell_connection, logger, mcp, text_response
 
 @mcp.tool()
 def create_document(ctx: Context, name: str) -> list[TextContent]:
-    """Create a new document in Parashell.
-
-    Args:
-        name: The name of the document to create.
-    """
+    """create document"""
     try:
         res = get_parashell_connection().create_document(name)
         if res["success"]:

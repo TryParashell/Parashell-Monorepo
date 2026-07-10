@@ -18,22 +18,7 @@ def style_spreadsheet_cells(
     style_options: Literal["replace", "add", "remove"] = "replace",
     recompute: bool = True,
 ) -> list[TextContent]:
-    """Apply text styling, colors, alignment, and display units to cells.
-
-    Args:
-        doc_name: Document containing the spreadsheet.
-        sheet_name: Spreadsheet object name.
-        targets: A cell, a range ("A1:C1"), or a list of cells/ranges to style.
-        style: Font styles to apply, any of "bold", "italic", "underline".
-        foreground: Text color as [r, g, b] or [r, g, b, a] floats in 0..1.
-        background: Cell fill color as [r, g, b] or [r, g, b, a] floats in 0..1.
-        alignment: Alignment keywords, e.g. ["left"], ["center"], ["right"],
-            ["top"], ["vcenter"], ["bottom"].
-        display_unit: Display unit string applied to the cells, e.g. "mm".
-        style_options: How to apply style/alignment — "replace" (default),
-            "add", or "remove".
-        recompute: Recompute the document afterward. Default True.
-    """
+    """style spreadsheet cells"""
     try:
         res = get_parashell_connection().style_spreadsheet_cells(
             doc_name,

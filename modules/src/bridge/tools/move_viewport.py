@@ -29,38 +29,7 @@ def move_viewport(
     width: int | None = None,
     height: int | None = None,
 ) -> list[ImageContent | TextContent]:
-    """Interact with the Parashell 3D viewport — navigate, zoom, orient the camera, and optionally get a screenshot.
-
-    Supported actions and their params:
-
-    - "fit_all": Zoom to fit all objects. No params needed.
-
-    - "zoom_in": Zoom in. Params: {"factor": 1.25}
-
-    - "zoom_out": Zoom out. Params: {"factor": 1.25}
-
-    - "zoom_to_object": Zoom to a specific object. Params: {"object_name": "MyBox"}
-
-    - "navicube": Set a named camera orientation (like clicking the NaviCube).
-      Params: {"preset": "Front"} — preset can be any of: Isometric, Front, Back,
-      Top, Bottom, Right, Left, Dimetric, Trimetric.
-
-    - "pan": Pan the camera. Params: {"dx": 50, "dy": 0} — dx/dy in screen units.
-
-    - "rotate": Rotate camera around an axis by degrees.
-      Params: {"axis": [0, 0, 1], "angle_deg": 45}
-
-    - "set_camera": Set camera orientation directly.
-      Params: {"orientation": {"axis_x": 0, "axis_y": 0, "axis_z": 1, "angle_deg": 45},
-               "type": "Orthographic", "fit": true}
-
-    Args:
-        action: The viewport action to perform.
-        params: Action-specific parameters dict.
-        get_screenshot: Whether to return a screenshot after the action. Default True.
-        width: Screenshot width in pixels.
-        height: Screenshot height in pixels.
-    """
+    """move viewport"""
     try:
         parashell = get_parashell_connection()
         result = parashell.move_viewport(

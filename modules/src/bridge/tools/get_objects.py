@@ -14,16 +14,7 @@ from bridge import (
 
 @mcp.tool()
 def get_objects(ctx: Context, doc_name: str) -> list[TextContent | ImageContent]:
-    """Get all objects in a Parashell document.
-
-    Returns each object with its properties; sketches are summarized (geometry and
-    constraint counts) — call get_sketch for full sketch detail. For a spatial digest
-    of the whole scene prefer get_world_state; to read only specific fields across many
-    objects, prefer execute_code with a filtered query rather than dumping everything.
-
-    Args:
-        doc_name: The name of the document.
-    """
+    """get objects"""
     try:
         parashell = get_parashell_connection()
         screenshot = parashell.get_active_screenshot()

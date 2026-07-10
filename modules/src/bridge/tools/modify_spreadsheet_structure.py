@@ -16,18 +16,7 @@ def modify_spreadsheet_structure(
     count: int = 1,
     recompute: bool = True,
 ) -> list[TextContent]:
-    """Insert or remove rows and columns, shifting existing cells accordingly.
-
-    Args:
-        doc_name: Document containing the spreadsheet.
-        sheet_name: Spreadsheet object name.
-        operation: One of insert_rows, remove_rows, insert_columns, remove_columns.
-        index: For row operations, the row number as a string (e.g. "3"). For
-            column operations, the column letter (e.g. "B"). Inserts happen
-            before this index.
-        count: How many rows or columns to insert or remove. Default 1.
-        recompute: Recompute the document afterward. Default True.
-    """
+    """modify spreadsheet structure"""
     try:
         res = get_parashell_connection().modify_spreadsheet_structure(
             doc_name, sheet_name, operation, index, count, recompute

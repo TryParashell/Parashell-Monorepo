@@ -8,15 +8,7 @@ def transaction_delete(
     ctx: Context,
     transaction_id: str,
 ) -> list[TextContent]:
-    """Permanently remove a transaction record.
-
-    Only cancelled transactions can be deleted; cancel an open or applied
-    transaction first. This purges the bookkeeping record only — the document is
-    not modified.
-
-    Args:
-        transaction_id: Id of the cancelled transaction to delete.
-    """
+    """transaction delete"""
     try:
         res = get_parashell_connection().transaction_delete(transaction_id)
         if not res.get("success"):

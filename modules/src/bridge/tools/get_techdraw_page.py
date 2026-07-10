@@ -17,23 +17,7 @@ def get_techdraw_page(
     width: int | None = None,
     height: int | None = None,
 ) -> list[ImageContent | TextContent]:
-    """Render a TechDraw drawing page to a PNG image.
-
-    TechDraw pages cannot be captured with the 3D viewport screenshot tools
-    (get_view / get_ortho) because the drawing view has no offscreen 3D renderer.
-    This tool exports the page to SVG via TechDraw and rasterizes it to a PNG so
-    the drawing — its projected views, dimensions, annotations, and title block —
-    can be seen directly. The page does not need to be the foreground tab.
-
-    Args:
-        page_name: Name or label of the TechDraw page to render. Defaults to the
-                   first page in the document. Use list_techdraw_pages to discover names.
-        doc_name: Name of the document. Defaults to the active document.
-        width: Output width in pixels. If only one of width/height is given, the
-               other is derived from the page aspect ratio. If both are omitted,
-               the page is rendered at a legible resolution preserving its aspect ratio.
-        height: Output height in pixels. See width.
-    """
+    """render techdraw page"""
     result = get_parashell_connection().render_techdraw_page(
         page_name, doc_name, width, height
     )

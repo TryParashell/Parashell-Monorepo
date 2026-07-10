@@ -8,12 +8,7 @@ def transaction_list(
     ctx: Context,
     doc_name: str | None = None,
 ) -> list[TextContent]:
-    """List tracked transactions and their status.
-
-    Args:
-        doc_name: Optional document to filter by. If omitted, lists all
-            transactions across every document.
-    """
+    """transaction list"""
     try:
         res = get_parashell_connection().transaction_list(doc_name)
         if not res.get("success"):

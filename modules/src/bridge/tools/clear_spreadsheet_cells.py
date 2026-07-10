@@ -11,15 +11,7 @@ def clear_spreadsheet_cells(
     ranges: list[str] | str,
     recompute: bool = True,
 ) -> list[TextContent]:
-    """Clear the content and style of cells (delete).
-
-    Args:
-        doc_name: Document containing the spreadsheet.
-        sheet_name: Spreadsheet object name.
-        ranges: A single cell ("B3"), a range ("A1:C10"), or a list of cells and
-            ranges to clear.
-        recompute: Recompute the document after clearing. Default True.
-    """
+    """clear spreadsheet cells"""
     try:
         res = get_parashell_connection().clear_spreadsheet_cells(
             doc_name, sheet_name, ranges, recompute

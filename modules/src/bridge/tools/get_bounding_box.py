@@ -9,16 +9,7 @@ def get_bounding_box(
     doc_name: str,
     target: str,
 ) -> list[TextContent]:
-    """Return the bounding box of an object or subelement.
-
-    Target accepts a plain object name, a take_snapshot uid (obj_/sub_), or a
-    subelement reference like "Pad001#Face3". Reports min/max in each axis,
-    side lengths (x_length / y_length / z_length), center, and 3D diagonal.
-
-    Args:
-        doc_name: Document containing the target.
-        target: Object name, uid, or "Object#Face3"-style reference.
-    """
+    """get bounding box"""
     try:
         res = get_parashell_connection().get_bounding_box(doc_name, target)
         if not res.get("success"):

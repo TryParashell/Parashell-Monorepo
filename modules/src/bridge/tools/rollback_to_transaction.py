@@ -16,18 +16,7 @@ def rollback_to_transaction(
     ctx: Context,
     transaction_id: str,
 ) -> list[TextContent | ImageContent]:
-    """Hard-reset a document to the exact state of an applied transaction.
-
-    Like 'git reset --hard <commit>': restores the document to the checkpoint
-    captured when the given transaction was applied and discards every change
-    made after it, no matter how many transactions sit on top. Transactions
-    newer than the target are marked cancelled. Only applied transactions have a
-    checkpoint to roll back to. This destroys later work — confirm with the user
-    before using it when applied changes would be lost.
-
-    Args:
-        transaction_id: Id of the applied transaction to roll back to.
-    """
+    """rollback to transaction"""
     try:
         parashell = get_parashell_connection()
         res = parashell.rollback_to_transaction(transaction_id)

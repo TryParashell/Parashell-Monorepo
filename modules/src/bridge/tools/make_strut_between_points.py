@@ -23,20 +23,7 @@ def make_strut_between_points(
     end_caps: Literal["flat", "round"] = "flat",
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """Create a cylindrical strut between two world-space points.
-
-    Computes the direction vector and rotation automatically — replaces manual
-    Vector / Rotation math for diagonal supports, frame elements, gantry struts.
-
-    Args:
-        doc_name: Document to add the strut to.
-        name: Name for the new Part::Feature.
-        p1: Start point [x, y, z] in mm.
-        p2: End point [x, y, z] in mm.
-        radius: Strut radius in mm.
-        end_caps: "flat" (default) or "round" (hemispherical caps fused on each end).
-        recompute: Whether to recompute after creation. Default True.
-    """
+    """make strut between points"""
     params = {"p1": p1, "p2": p2, "radius": radius, "end_caps": end_caps}
     try:
         parashell = get_parashell_connection()

@@ -25,31 +25,7 @@ def make_arch_opening(
     placement: dict[str, Any] | None = None,
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """Create an arched opening solid (rectangular base + arched top) in one call.
-
-    The shape is positioned with the bottom of the rectangular section at z=0,
-    centered on x=0, and extending along Y by 'depth'. Subtract this from a
-    wall (boolean_op operation="cut") to punch a doorway, gateway, or window.
-
-    Arch kinds:
-      - "round": semicircular arch — arch_height is fixed at width/2 and
-        'arch_height' is ignored. Total opening height must exceed width/2.
-      - "pointed": gothic-style isosceles triangle arch — arch_height defaults
-        to width when omitted.
-      - "flat": shallow segmental arch above a rectangle — arch_height defaults
-        to width/4 when omitted.
-
-    Args:
-        doc_name: Document to add the opening solid to.
-        name: Name for the new Part::Feature.
-        width: Opening width in mm.
-        height: Total opening height in mm (rectangle + arch combined).
-        depth: Wall thickness the opening must pass through in mm.
-        arch_kind: "round", "pointed", or "flat".
-        arch_height: Override arch height. Ignored for round arches.
-        placement: Optional placement dict.
-        recompute: Whether to recompute after creation. Default True.
-    """
+    """make arch opening"""
     params: dict[str, Any] = {
         "width": width,
         "height": height,

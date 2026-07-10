@@ -14,16 +14,7 @@ from bridge import (
 def insert_part_from_library(
     ctx: Context, relative_path: str, transaction_id: str
 ) -> list[TextContent | ImageContent]:
-    """Insert a part from the Parashell parts library addon.
-
-    Every model edit must run inside an open transaction. Pass the id from
-    transaction_create; persist with transaction_apply or roll back with
-    transaction_cancel.
-
-    Args:
-        relative_path: Relative path of the part within the parts library directory.
-        transaction_id: Id of the open transaction returned by transaction_create.
-    """
+    """insert part from library"""
     try:
         parashell = get_parashell_connection()
         res = parashell.insert_part_from_library(relative_path, transaction_id)

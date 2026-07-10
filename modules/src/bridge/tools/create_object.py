@@ -21,20 +21,7 @@ def create_object(
     analysis_name: str | None = None,
     obj_properties: dict[str, Any] = None,
 ) -> list[TextContent | ImageContent]:
-    """Create a new object in Parashell. Object type starts with 'Part::', 'Draft::', 'PartDesign::', or 'Fem::'.
-
-    Every model edit must run inside an open transaction. Open one with
-    transaction_create first, pass its id here, then transaction_apply to persist
-    or transaction_cancel to roll back.
-
-    Args:
-        doc_name: The name of the document to create the object in.
-        obj_type: The type of the object to create (e.g. 'Part::Box', 'Part::Cylinder', 'Draft::Circle').
-        obj_name: The name of the object to create.
-        transaction_id: Id of the open transaction returned by transaction_create.
-        analysis_name: Optional FEM analysis container name to add the object to.
-        obj_properties: The properties of the object to create.
-    """
+    """create object"""
     try:
         obj_data = {
             "Name": obj_name,

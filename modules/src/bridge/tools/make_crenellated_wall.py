@@ -27,27 +27,7 @@ def make_crenellated_wall(
     placement: dict[str, Any] | None = None,
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """Create a crenellated wall — base wall with merlons on top — in one call.
-
-    Replaces hand-placed merlon loops for castle walls, fortifications, garden
-    walls, parapets. The base wall has height (height - merlon_height); the
-    merlons sit on top and step along the wall length with width 'merlon_width'
-    separated by gaps of 'gap_width'.
-
-    Args:
-        doc_name: Document to add the wall to.
-        name: Name for the new Part::Feature.
-        length: Total wall length in mm.
-        thickness: Wall thickness in mm.
-        height: Total height including merlons in mm.
-        merlon_width: Width of each merlon along the wall in mm.
-        gap_width: Crenel (gap) width in mm.
-        merlon_height: Height of merlons above the base wall in mm.
-        start_with_merlon: When True, the wall begins with a merlon at x=0.
-                           When False, it begins with a gap.
-        placement: Optional placement dict.
-        recompute: Whether to recompute after creation. Default True.
-    """
+    """make crenellated wall"""
     params = {
         "length": length,
         "thickness": thickness,

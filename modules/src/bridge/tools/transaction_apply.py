@@ -16,16 +16,7 @@ def transaction_apply(
     ctx: Context,
     transaction_id: str,
 ) -> list[TextContent | ImageContent]:
-    """Apply an open transaction: commit its changes, recompute, and save.
-
-    Finalizes every edit made under the transaction as a single atomic change,
-    recomputes the document, and autosaves it (to its existing path, or to your
-    home directory as <Name>.FCStd if it has none). The transaction becomes
-    'applied'.
-
-    Args:
-        transaction_id: Id of the open transaction to apply.
-    """
+    """transaction apply"""
     try:
         parashell = get_parashell_connection()
         res = parashell.transaction_apply(transaction_id)

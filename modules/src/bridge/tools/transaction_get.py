@@ -8,11 +8,7 @@ def transaction_get(
     ctx: Context,
     transaction_id: str,
 ) -> list[TextContent]:
-    """Get the full record of a single transaction, including its operation log.
-
-    Args:
-        transaction_id: Id of the transaction to inspect.
-    """
+    """transaction get"""
     try:
         res = get_parashell_connection().transaction_get(transaction_id)
         if not res.get("success"):

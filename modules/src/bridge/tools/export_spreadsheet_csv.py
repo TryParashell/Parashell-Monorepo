@@ -11,14 +11,7 @@ def export_spreadsheet_csv(
     file_path: str,
     delimiter: str = "\t",
 ) -> list[TextContent]:
-    """Export a spreadsheet's cells to a delimited text file.
-
-    Args:
-        doc_name: Document containing the spreadsheet.
-        sheet_name: Spreadsheet object name.
-        file_path: Absolute path of the file to write. Parent directories are created.
-        delimiter: Single-character field delimiter. Default is a tab.
-    """
+    """export spreadsheet csv"""
     try:
         res = get_parashell_connection().export_spreadsheet_csv(
             doc_name, sheet_name, file_path, delimiter

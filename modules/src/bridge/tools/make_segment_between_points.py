@@ -26,30 +26,7 @@ def make_segment_between_points(
     end_caps: Literal["flat", "round"] = "flat",
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """Create a segment (cylinder or box) between two world-space points.
-
-    The required cross-section dimensions depend on 'cross_section':
-      - "circular": pass 'radius'. Optional 'end_caps="round"' fuses
-        hemispherical caps on each tip.
-      - "box": pass 'width' (and optional 'height'; defaults to width for square cross-section).
-        The box is centered on the segment axis.
-
-    Direction vector and rotation are computed automatically — replaces manual
-    Vector / Rotation cross-product math for diagonals like gatehouse chains,
-    diagonal struts, frame elements, support cables, gantry rails.
-
-    Args:
-        doc_name: Document to add the segment to.
-        name: Name for the new Part::Feature.
-        p1: Start point [x, y, z] in mm.
-        p2: End point [x, y, z] in mm.
-        cross_section: "circular" or "box". Default circular.
-        radius: Segment radius for circular cross-section.
-        width: Box width for box cross-section.
-        height: Box height for box cross-section. Defaults to width.
-        end_caps: For circular cross-section only — "flat" or "round".
-        recompute: Whether to recompute after creation. Default True.
-    """
+    """make segment between points"""
     params: dict[str, Any] = {
         "p1": p1,
         "p2": p2,

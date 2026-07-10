@@ -19,18 +19,7 @@ def edit_object(
     obj_properties: dict[str, Any],
     transaction_id: str,
 ) -> list[TextContent | ImageContent]:
-    """Edit an object in Parashell.
-
-    Every model edit must run inside an open transaction. Pass the id from
-    transaction_create; the change is rolled back by transaction_cancel or
-    persisted by transaction_apply.
-
-    Args:
-        doc_name: The name of the document containing the object.
-        obj_name: The name of the object to edit.
-        obj_properties: The properties to update on the object.
-        transaction_id: Id of the open transaction returned by transaction_create.
-    """
+    """edit object"""
     try:
         parashell = get_parashell_connection()
         res = parashell.edit_object(

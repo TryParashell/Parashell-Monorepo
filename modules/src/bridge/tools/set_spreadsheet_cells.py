@@ -12,20 +12,7 @@ def set_spreadsheet_cells(
     cells: dict[str, Any],
     recompute: bool = True,
 ) -> list[TextContent]:
-    """Write content to one or more spreadsheet cells (create or update).
-
-    Each value is stored as cell content: plain text stays text, a numeric
-    string becomes a number, and a string starting with '=' becomes a formula
-    (e.g. "=A1*B1" or "=Box.Length"). Setting a value to an empty string clears
-    that cell's content.
-
-    Args:
-        doc_name: Document containing the spreadsheet.
-        sheet_name: Spreadsheet object name.
-        cells: Mapping of cell address to content, e.g.
-            {"A1": "Width", "B1": "100", "B2": "=B1*2"}.
-        recompute: Recompute the document after writing. Default True.
-    """
+    """set spreadsheet cells"""
     try:
         res = get_parashell_connection().set_spreadsheet_cells(
             doc_name, sheet_name, cells, recompute

@@ -11,18 +11,7 @@ def set_spreadsheet_aliases(
     aliases: dict[str, str],
     recompute: bool = True,
 ) -> list[TextContent]:
-    """Assign or remove cell aliases so model expressions can reference them by name.
-
-    Once cell B1 has the alias "width", expressions elsewhere can use
-    "Spreadsheet.width" and object properties can bind to it. Pass an empty
-    string as the alias to remove an existing alias from a cell.
-
-    Args:
-        doc_name: Document containing the spreadsheet.
-        sheet_name: Spreadsheet object name.
-        aliases: Mapping of cell address to alias, e.g. {"B1": "width", "B2": "height"}.
-        recompute: Recompute the document afterward. Default True.
-    """
+    """set spreadsheet aliases"""
     try:
         res = get_parashell_connection().set_spreadsheet_aliases(
             doc_name, sheet_name, aliases, recompute

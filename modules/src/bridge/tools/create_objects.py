@@ -19,31 +19,7 @@ def create_objects(
     items: list[dict[str, Any]],
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """Batch-create many objects in a single call.
-
-    Each entry in 'items' has the same shape as create_object's parameters:
-        {
-          "Name": "Tier1",                  optional, auto-generated when omitted
-          "Type": "Part::Box",              required, Parashell TypeId
-          "Properties": {                   optional, applied via the same setter
-              "Length": 50,
-              "Width": 50,
-              "Height": 10,
-              "Placement": {"Base": {"x": 0, "y": 0, "z": 100}}
-          },
-          "Analysis": "MyFEMAnalysis"       optional FEM container
-        }
-
-    The whole list is processed inside a single GUI task, so the recompute happens
-    once at the end (set recompute=False to defer entirely). Errors on individual
-    items don't abort the batch — they are reported in the 'errors' array with the
-    item index, attempted name, and message.
-
-    Args:
-        doc_name: Document to create objects in.
-        items: List of object specs.
-        recompute: Whether to recompute the document at the end. Default True.
-    """
+    """create objects"""
     try:
         parashell = get_parashell_connection()
         res = parashell.create_objects(doc_name, items, recompute)

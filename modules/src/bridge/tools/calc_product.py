@@ -13,14 +13,7 @@ def calc_product(
     lower: Any = 1,
     upper: Any = 10,
 ) -> list[TextContent]:
-    """Evaluate the product of an expression over an index range.
-
-    Args:
-        expression: The factor, e.g. 'x'.
-        variable: The index variable. Default 'x'.
-        lower: Lower index bound. Default 1.
-        upper: Upper index bound. Default 10.
-    """
+    """calculate product"""
     return json_response(
         calcinator.product_sequence(expression, variable, lower, upper)
     )

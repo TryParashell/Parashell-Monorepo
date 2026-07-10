@@ -18,15 +18,7 @@ def add_to_group(
     group: str,
     members: list[str],
 ) -> list[TextContent | ImageContent]:
-    """Move existing objects into a group.
-
-    Group and members accept either object names or take_snapshot uids.
-
-    Args:
-        doc_name: Document containing the objects.
-        group: Group name or uid.
-        members: List of object names / uids to move into the group.
-    """
+    """add to group"""
     try:
         parashell = get_parashell_connection()
         res = parashell.add_to_group(doc_name, group, members)

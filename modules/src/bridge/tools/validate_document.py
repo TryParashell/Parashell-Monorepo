@@ -11,33 +11,7 @@ def validate_document(
     deep_geometry: bool = False,
     run_bop_check: bool = False,
 ) -> list[TextContent]:
-    """Run a whole-document introspective validation and return a single verdict.
-
-    Aggregates every other diagnostic into one pass so the model can ask "is the
-    document I just built internally consistent?". It reports:
-      - valid: overall boolean — true only when no problems are found
-      - problem_summary: human-readable list of every problem category hit
-      - unhealthy_objects: per-object health (state flags, must_execute, shape
-        diagnostics) for objects that fail the health scan
-      - dangling_links: link properties that point at objects which no longer
-        exist (object, property, target)
-      - dependency_cycles: cycles in the recompute dependency graph (each cycle
-        as an ordered list of object names) — these break recompute
-      - touched_objects: objects still flagged Touched (a recompute is pending)
-      - geometry_problems: when deep_geometry is True, per-object OCC geometry
-        diagnostics for any object whose BRep is invalid
-
-    Use as a final gate after a build sequence, or whenever a recompute behaves
-    unexpectedly, to locate the root cause without running each checker by hand.
-
-    Args:
-        doc_name: Document to validate.
-        deep_geometry: When True, also run the OCC geometry validity scan
-                       (check_geometry) on every shaped object and include any
-                       failures. Slower; off by default.
-        run_bop_check: Only relevant when deep_geometry is True. Runs the
-                       Boolean Operation self-intersection check on each shape.
-    """
+    """validate document"""
     try:
         res = get_parashell_connection().validate_document(
             doc_name, deep_geometry, run_bop_check

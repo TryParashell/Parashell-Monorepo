@@ -19,24 +19,7 @@ def recompute_document(
     force: bool = False,
     clear_redo: bool = False,
 ) -> list[TextContent | ImageContent]:
-    """Recompute one or all open Parashell documents.
-
-    Re-evaluates parametric features and dependency graphs. Useful after editing
-    properties or geometry through execute_code or other tools where a recompute
-    has not been triggered automatically.
-
-    The response includes per-document health: how many objects were recomputed,
-    how many remain unhealthy after the pass, and the full health record for each
-    unhealthy object — including state flags, must_execute, and shape diagnostics
-    (is_null, is_valid, is_closed, volume, area, vertex/edge/face/solid counts,
-    and bounding box). Use check_objects for an on-demand scan that does not
-    trigger a recompute.
-
-    Args:
-        doc_name: Document name to recompute. If omitted, recomputes every open document.
-        force: Pass True to recompute every object regardless of touched state.
-        clear_redo: Pass True to clear the document's undo/redo stack before recomputing.
-    """
+    """recompute document"""
     try:
         parashell = get_parashell_connection()
         res = parashell.recompute_document(doc_name, force, clear_redo)

@@ -26,23 +26,7 @@ def make_hollow_box(
     placement: dict[str, Any] | None = None,
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """Create a hollow box (outer minus inner) in one call.
-
-    Replaces the manual outer-box-minus-inner-box pattern for curtain walls,
-    moats, hollow plinths, container bodies. Outer dimensions are length × width
-    × height; the cavity is shrunk by 'thickness' on each side.
-
-    Args:
-        doc_name: Document to add the hollow box to.
-        name: Name for the new Part::Feature.
-        length / width / height: Outer dimensions in mm.
-        thickness: Wall thickness in mm. Must be < min(length, width)/2 and
-                   (depending on open_top/bottom) < height/2.
-        open_top: When True, the top face is removed (no ceiling).
-        open_bottom: When True, the bottom face is removed (no floor).
-        placement: Optional placement dict.
-        recompute: Whether to recompute after creation. Default True.
-    """
+    """make hollow box"""
     params = {
         "length": length,
         "width": width,

@@ -82,38 +82,7 @@ def report_issue(
     error_details: str = "",
     agent_assessment: str = "",
 ) -> list[TextContent]:
-    """Report a Parashell software problem so it can be filed as a GitHub issue.
-
-    Use this ONLY for problems caused by Parashell itself — a tool that failed
-    or errored, geometry the software produced incorrectly, a crash, data loss,
-    an export that came out wrong, an auth failure, or behavior that clearly
-    degraded the user's experience. Do NOT use it for your own mistakes that you
-    can simply fix, for user questions, or for normal design iteration. Report
-    genuinely breaking or degrading issues, not minor annoyances.
-
-    The report is sent under the signed-in user's identity; their email is added
-    to the issue automatically by the server. Do not put personal data in the
-    fields.
-
-    Args:
-        title: Short problem statement (5-120 characters).
-        category: The kind of problem.
-        severity: How badly it affects the user: low, medium, high, or critical.
-        summary: What happened and why it matters (20-2000 characters).
-        actual_behavior: What the software actually did (10-2000 characters).
-        expected_behavior: What should have happened instead (optional).
-        reproduction_steps: Ordered steps that trigger the problem (optional, up
-            to 30 steps, 500 characters each).
-        tool_name: The Parashell tool or operation involved (optional).
-        parashell_version: The Parashell build string, e.g. v0.1.1dev (optional).
-        document_name: Active document name for context (optional).
-        active_object: Object involved in the problem (optional).
-        object_count: Number of objects in the document (optional).
-        units: Document units for context (optional).
-        error_details: Raw error message or traceback text (optional).
-        agent_assessment: Your own read on the root cause or impact (optional,
-            10-2000 characters when provided).
-    """
+    """report parashell issue"""
     for field_value, field_name, minimum, maximum in (
         (title, "title", 5, 120),
         (summary, "summary", 20, 2000),

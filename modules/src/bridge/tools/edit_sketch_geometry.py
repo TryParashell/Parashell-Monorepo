@@ -22,42 +22,7 @@ def edit_sketch_geometry(
     delete_indices: list[int] | None = None,
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """Add, replace, or delete geometry entries in a Sketcher::SketchObject.
-
-    Operations:
-      - "append": add `geometry` entries to the sketch (default).
-      - "replace": delete all existing geometry, then add `geometry` entries.
-      - "delete": remove geometry entries listed in `delete_indices`.
-
-    Geometry entry schema (each item in `geometry`):
-      Common: { "type": <one of below>, "construction": bool (optional, default false) }
-
-      - LineSegment / Line:
-          { "type": "LineSegment", "start": [x, y] | {"x":..,"y":..,"z":..},
-            "end":   [x, y] | {...} }
-      - Circle:
-          { "type": "Circle", "center": [x, y] | {...}, "radius": float,
-            "normal": [x, y, z] (optional, default [0,0,1]) }
-      - ArcOfCircle / Arc:
-          { "type": "ArcOfCircle", "center": [...], "radius": float,
-            "start_angle": float, "end_angle": float,
-            "angle_unit": "deg" | "rad" (default "deg"),
-            "normal": [...] (optional) }
-      - Point:
-          { "type": "Point", "position": [x, y] | {...} }
-      - Ellipse:
-          { "type": "Ellipse", "center": [...], "major_radius": float,
-            "minor_radius": float,
-            "major_axis_direction": [...] (optional, default [1,0,0]) }
-
-    Args:
-        doc_name: Document containing the sketch.
-        sketch_name: Sketcher::SketchObject name to edit.
-        operation: "append", "replace", or "delete".
-        geometry: List of geometry entries to add (used by append/replace).
-        delete_indices: Indices to remove (required for "delete").
-        recompute: Whether to recompute the sketch and document after editing.
-    """
+    """edit sketch geometry"""
     try:
         parashell = get_parashell_connection()
         res = parashell.edit_sketch_geometry(
