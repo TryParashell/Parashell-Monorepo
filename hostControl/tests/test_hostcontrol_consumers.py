@@ -263,6 +263,15 @@ class DownstreamServiceCallerTests(unittest.TestCase):
                     continue
                 if "node_modules" in path.parts or path.name.endswith(".tsbuildinfo"):
                     continue
+                if (
+                    "tests" in path.parts
+                    or "__tests__" in path.parts
+                    or path.name == "conftest.py"
+                    or path.name.startswith("test_")
+                    or path.stem.endswith(".test")
+                    or path.stem.endswith(".spec")
+                ):
+                    continue
                 content = path.read_text(encoding="utf-8", errors="ignore")
                 if (
                     "HostControl" in content

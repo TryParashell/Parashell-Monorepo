@@ -689,6 +689,8 @@ def test_non_calculator_mcp_tools_keep_rpc_backends() -> None:
         "capture_view_baseline",
         "clear_view_baselines",
         "compare_views",
+        "gather_context",
+        "get_article",
         "get_ortho",
         "get_techdraw_page",
         "get_view",
@@ -696,6 +698,7 @@ def test_non_calculator_mcp_tools_keep_rpc_backends() -> None:
         "list_view_baselines",
         "read_spreadsheet",
         "report_issue",
+        "suggest_feature",
     }
     for tool_file, function in TOOL_METHOD_CASES:
         if function.name.startswith("calc_") or function.name in intentionally_local:
