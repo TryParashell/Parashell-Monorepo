@@ -6,7 +6,7 @@ import type {
   ExportedMessageRepository,
 } from "@assistant-ui/react";
 
-import { useChatSessionStore } from "./chat-session-store";
+import { useChatSessionStore, whenChatPersisted } from "./chat-session-store";
 import { apiGetMessages, apiSaveMessages } from "./chat-api";
 import { useErrorToastStore } from "./error-toast-store";
 import { useAuthStore } from "./auth/auth-store";
@@ -38,10 +38,16 @@ async function flushActive(runtime: AssistantRuntime): Promise<void> {
   if (!repository) return;
   touchSession(activeId);
   try {
+    await whenChatPersisted(activeId);
     await apiSaveMessages(activeId, repository);
   } catch (err) {
     reportError(err);
   }
+}
+
+function hasPersistableContent(runtime: AssistantRuntime): boolean {
+  const repository = exportRepository(runtime);
+  return repository !== null && repository.messages.length > 0;
 }
 
 function withRestore(action: () => void): void {
@@ -102,6 +108,12 @@ export function useChatSessionSaver(runtime: AssistantRuntime): void {
 
       if (running !== wasRunning) {
         clearIdleTimer();
+        if (running) {
+          const store = useChatSessionStore.getState();
+          if (store.activeId === null && hasPersistableContent(runtime)) {
+            store.ensureActiveSession();
+          }
+        }
         flush();
         return;
       }

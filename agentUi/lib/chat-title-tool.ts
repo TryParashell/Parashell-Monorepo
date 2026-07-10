@@ -48,14 +48,6 @@ function createSetChatNameTool(): Tool {
     execute: async (rawArgs: SetChatNameArgs): Promise<SetChatNameResult> => {
       const store = useChatSessionStore.getState();
 
-      if (store.activeId !== null) {
-        return {
-          success: false,
-          error:
-            "The chat name has already been set and cannot be changed again.",
-        };
-      }
-
       const rawName =
         typeof rawArgs?.name === "string" ? rawArgs.name.trim() : "";
       const rawIcon =
@@ -67,7 +59,16 @@ function createSetChatNameTool(): Tool {
           ? rawIcon
           : DEFAULT_ICON_NAME;
 
-      store.createSession({ name, icon });
+      const id = store.ensureActiveSession();
+      const applied = store.setSessionTitle(id, name, icon);
+
+      if (!applied) {
+        return {
+          success: false,
+          error:
+            "The chat name has already been set and cannot be changed again.",
+        };
+      }
 
       return { success: true, name, icon };
     },
