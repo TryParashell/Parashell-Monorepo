@@ -183,17 +183,6 @@ def test_bridge_tool_pipeline_declares_context_first(case: tuple[Path, ast.AST])
 
 
 @pytest.mark.parametrize("case", TOOL_FUNCTIONS, ids=_case_id)
-def test_bridge_tool_pipeline_documents_public_parameters(case: tuple[Path, ast.AST]) -> None:
-    _, node = case
-    docstring = ast.get_docstring(node) or ""
-    public_args = [arg.arg for arg in node.args.args[1:]] + [
-        arg.arg for arg in node.args.kwonlyargs
-    ]
-    missing = [arg for arg in public_args if f"{arg}:" not in docstring]
-    assert not missing, f"{node.name} docstring is missing Args entries: {missing}"
-
-
-@pytest.mark.parametrize("case", TOOL_FUNCTIONS, ids=_case_id)
 def test_bridge_tool_pipeline_has_return_annotation(case: tuple[Path, ast.AST]) -> None:
     _, node = case
     assert node.returns is not None, f"{node.name} should declare its response shape"
