@@ -215,8 +215,6 @@ export function ChatTitle({ className }: { className?: string }) {
     }
   };
 
-  const editingMode = hasSession && phase === "idle";
-
   return (
     <div
       className={cn("flex min-w-0 items-center gap-1", className)}
@@ -288,50 +286,63 @@ export function ChatTitle({ className }: { className?: string }) {
         ) : null}
       </DropdownMenu>
 
-      {editingMode ? (
-        <input
-          ref={inputRef}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onFocus={() => setFocused(true)}
-          onBlur={commit}
-          onKeyDown={handleKeyDown}
-          onWheel={handleWheel}
-          aria-label="Chat title"
-          spellCheck={false}
-          size={Math.min(Math.max(draft.length, 1), MAX_VISIBLE_CHARS)}
-          className={cn(
-            TEXT_CLASS,
-            "shrink-0 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-foreground outline-none transition-colors",
-            "overflow-x-auto text-ellipsis whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-            "hover:border-input focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
-            "selection:bg-primary selection:text-primary-foreground",
-          )}
-          style={{
-            width: `${Math.min(draft.length, MAX_VISIBLE_CHARS) + 2}ch`,
-          }}
-        />
+      {hasSession ? (
+        <span className="relative inline-flex min-w-0 shrink-0">
+          <input
+            ref={inputRef}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onFocus={() => {
+              setFocused(true);
+              clearTimer();
+              setPhase("idle");
+            }}
+            onBlur={commit}
+            onKeyDown={handleKeyDown}
+            onWheel={handleWheel}
+            aria-label="Chat title"
+            spellCheck={false}
+            size={Math.min(Math.max(draft.length, 1), MAX_VISIBLE_CHARS)}
+            className={cn(
+              TEXT_CLASS,
+              "shrink-0 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-foreground outline-none transition-colors",
+              "overflow-x-auto text-ellipsis whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+              "hover:border-input focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              "selection:bg-primary selection:text-primary-foreground",
+              phase === "animating" && "text-transparent caret-transparent",
+            )}
+            style={{
+              width: `${Math.min(draft.length, MAX_VISIBLE_CHARS) + 2}ch`,
+            }}
+          />
+          {phase === "animating" ? (
+            <span
+              aria-hidden
+              className={cn(
+                TEXT_CLASS,
+                "pointer-events-none absolute inset-0 flex items-center border border-transparent px-1.5 py-0.5 whitespace-nowrap",
+              )}
+            >
+              <DiaTextReveal
+                key={`${activeId ?? "none"}-${displayText}`}
+                text={displayText}
+                colors={REVEAL_COLORS}
+                duration={REVEAL_DURATION}
+                delay={REVEAL_DELAY}
+                className={TEXT_CLASS}
+              />
+            </span>
+          ) : null}
+        </span>
       ) : (
         <span
           aria-label={displayText}
           className={cn(
             TEXT_CLASS,
-            "flex shrink-0 items-center px-1.5 py-0.5 whitespace-nowrap",
-            hasSession ? "text-foreground" : "text-muted-foreground",
+            "flex shrink-0 items-center px-1.5 py-0.5 whitespace-nowrap text-muted-foreground",
           )}
         >
-          {phase === "animating" ? (
-            <DiaTextReveal
-              key={`${activeId ?? "none"}-${displayText}`}
-              text={displayText}
-              colors={REVEAL_COLORS}
-              duration={REVEAL_DURATION}
-              delay={REVEAL_DELAY}
-              className={TEXT_CLASS}
-            />
-          ) : (
-            displayText
-          )}
+          {displayText}
         </span>
       )}
     </div>

@@ -21,8 +21,12 @@ type StatsCustomMetadata = {
 const STAT_BUTTON_CLASS =
   "flex size-6 items-center justify-center rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
 
-function roundUpToCents(value: number): number {
-  return Math.ceil(value * 100) / 100;
+function formatCost(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) {
+    return "$0.00";
+  }
+  const decimals = value >= 1 ? 2 : value >= 0.01 ? 4 : 6;
+  return `$${value.toFixed(decimals)}`;
 }
 
 function formatDuration(ms: number): string {
@@ -65,17 +69,16 @@ function MessageCost() {
 
   const inputTokens = usage.inputTokens ?? 0;
   const outputTokens = usage.outputTokens ?? 0;
-  const rawCost =
-    (inputTokens / 1_000_000) * inputRate +
-    (outputTokens / 1_000_000) * outputRate;
-  const cost = roundUpToCents(rawCost);
+  const inputCost = (inputTokens / 1_000_000) * inputRate;
+  const outputCost = (outputTokens / 1_000_000) * outputRate;
+  const totalCost = inputCost + outputCost;
 
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <span
           role="img"
-          aria-label={`Estimated cost $${cost.toFixed(2)}`}
+          aria-label={`Estimated cost ${formatCost(totalCost)}`}
           tabIndex={0}
           className={STAT_BUTTON_CLASS}
         >
@@ -83,7 +86,16 @@ function MessageCost() {
         </span>
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={8}>
-        {`$${cost.toFixed(2)}`}
+        <div className="flex flex-col gap-0.5 text-left">
+          <span>
+            Input: {inputTokens.toLocaleString()} tok · {formatCost(inputCost)}
+          </span>
+          <span>
+            Output: {outputTokens.toLocaleString()} tok ·{" "}
+            {formatCost(outputCost)}
+          </span>
+          <span>Total: {formatCost(totalCost)}</span>
+        </div>
       </TooltipContent>
     </Tooltip>
   );
