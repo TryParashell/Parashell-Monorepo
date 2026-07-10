@@ -1,5 +1,6 @@
 import {
   ExportedMessageRepository,
+  bindExternalStoreMessage,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
 import type { UIMessage } from "ai";
@@ -143,11 +144,21 @@ export function uiMessageToThreadMessageLike(
 export function uiRepositoryToExported(
   repository: StoredUiRepository,
 ): ExportedMessageRepository {
+  const originalById = new Map(
+    repository.messages.map((stored) => [stored.id, stored.message]),
+  );
   const items = repository.messages.map((stored) => ({
     message: uiMessageToThreadMessageLike(stored),
     parentId: stored.parentId,
   }));
-  return ExportedMessageRepository.fromBranchableArray(items, {
+  const exported = ExportedMessageRepository.fromBranchableArray(items, {
     headId: repository.headId,
   });
+  for (const item of exported.messages) {
+    const original = originalById.get(item.message.id);
+    if (original) {
+      bindExternalStoreMessage(item.message, [original]);
+    }
+  }
+  return exported;
 }
