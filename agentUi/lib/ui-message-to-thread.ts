@@ -141,18 +141,42 @@ export function uiMessageToThreadMessageLike(
   };
 }
 
+function generateId(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  return `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function uiRepositoryToExported(
   repository: StoredUiRepository,
 ): ExportedMessageRepository {
-  const originalById = new Map(
-    repository.messages.map((stored) => [stored.id, stored.message]),
-  );
-  const items = repository.messages.map((stored) => ({
+  const idRemap = new Map<string, string>();
+  const resolved = repository.messages.map((stored) => {
+    const rawId = typeof stored.id === "string" ? stored.id : "";
+    let id = rawId;
+    if (id.length === 0) {
+      id = generateId();
+      idRemap.set(rawId, id);
+    }
+    const message: UIMessage =
+      id === stored.message.id ? stored.message : { ...stored.message, id };
+    return { id, parentId: stored.parentId, message };
+  });
+
+  const remapId = (value: string | null): string | null =>
+    value === null ? null : (idRemap.get(value) ?? value);
+
+  const originalById = new Map(resolved.map((s) => [s.id, s.message]));
+  const items = resolved.map((stored) => ({
     message: uiMessageToThreadMessageLike(stored),
-    parentId: stored.parentId,
+    parentId: remapId(stored.parentId),
   }));
   const exported = ExportedMessageRepository.fromBranchableArray(items, {
-    headId: repository.headId,
+    headId: remapId(repository.headId),
   });
   for (const item of exported.messages) {
     const original = originalById.get(item.message.id);

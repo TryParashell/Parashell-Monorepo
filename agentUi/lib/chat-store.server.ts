@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import type { UIMessage } from "ai";
 
 import { getSql } from "@/lib/db";
@@ -225,19 +226,28 @@ export async function saveUiMessages(
     `;
     let position = (maxRows[0]?.max ?? -1) + 1;
 
+    let headId: string | null = null;
     for (const item of items) {
+      const messageId =
+        typeof item.message.id === "string" && item.message.id.length > 0
+          ? item.message.id
+          : randomUUID();
+      const message =
+        messageId === item.message.id
+          ? item.message
+          : { ...item.message, id: messageId };
       const payload = tx.json(
-        item.message as unknown as Parameters<typeof tx.json>[0],
+        message as unknown as Parameters<typeof tx.json>[0],
       );
       await tx`
         INSERT INTO "chat_completions"
           ("chat_id", "id", "parent_id", "position", "role", "payload")
         VALUES (
           ${id},
-          ${item.message.id},
+          ${messageId},
           ${item.parentId},
           ${position},
-          ${item.message.role},
+          ${message.role},
           ${payload}
         )
         ON CONFLICT ("chat_id", "id") DO UPDATE SET
@@ -245,10 +255,10 @@ export async function saveUiMessages(
           "role" = EXCLUDED."role",
           "payload" = EXCLUDED."payload"
       `;
+      headId = messageId;
       position += 1;
     }
 
-    const headId = items[items.length - 1].message.id;
     await tx`
       UPDATE "chats" SET "head_id" = ${headId}, "updated_at" = now()
       WHERE "id" = ${id}

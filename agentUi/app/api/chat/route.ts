@@ -5,6 +5,7 @@ import {
   stepCountIs,
   wrapLanguageModel,
   extractReasoningMiddleware,
+  generateId,
 } from "ai";
 import type { UIMessage } from "ai";
 import { frontendTools } from "@assistant-ui/react-ai-sdk";
@@ -212,6 +213,7 @@ export async function POST(req: Request) {
     sendReasoning: true,
     onError: extractReadableError,
     originalMessages: uiMessages,
+    generateMessageId: generateId,
     onFinish: async ({ responseMessage }) => {
       if (typeof chatId !== "string" || chatId.length === 0) return;
       const responseParentId =

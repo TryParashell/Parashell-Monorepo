@@ -81,6 +81,26 @@ async function ensureSchema(sql: Sql): Promise<void> {
     CREATE INDEX IF NOT EXISTS "chat_completions_chat_id_position_idx"
       ON "chat_completions" ("chat_id", "position")
   `;
+  await sql`
+    DO $heal_empty_ids$
+    DECLARE
+      r RECORD;
+      new_id text;
+    BEGIN
+      FOR r IN SELECT "chat_id" FROM "chat_completions" WHERE "id" = '' LOOP
+        new_id := md5(random()::text || clock_timestamp()::text || r."chat_id");
+        UPDATE "chat_completions" SET "parent_id" = new_id
+          WHERE "chat_id" = r."chat_id" AND "parent_id" = '';
+        UPDATE "chats" SET "head_id" = new_id
+          WHERE "id" = r."chat_id" AND "head_id" = '';
+        UPDATE "chat_completions"
+          SET "id" = new_id,
+              "payload" = jsonb_set("payload", '{id}', to_jsonb(new_id))
+          WHERE "chat_id" = r."chat_id" AND "id" = '';
+      END LOOP;
+    END
+    $heal_empty_ids$;
+  `;
 }
 
 export async function getSql(): Promise<Sql> {
