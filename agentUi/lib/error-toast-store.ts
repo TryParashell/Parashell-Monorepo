@@ -1,14 +1,25 @@
 import { create } from "zustand";
 
 import { extractReadableError } from "@/lib/error-message";
+import {
+  extractCreditMessage,
+  isInsufficientCreditsError,
+} from "@/lib/billing-error";
 
 export const ERROR_TOAST_MESSAGE_LIMIT = 100;
 export const ERROR_TOAST_DURATION_MS = 5000;
+
+export type ErrorToastAction = {
+  label: string;
+  kind: "upgrade";
+};
 
 export type ErrorToast = {
   id: string;
   title: string;
   message: string;
+  action?: ErrorToastAction;
+  persistent?: boolean;
 };
 
 type ErrorToastStore = {
@@ -74,11 +85,28 @@ export const useErrorToastStore = create<ErrorToastStore>((set) => ({
   toasts: [],
 
   pushError: (error) => {
+    const extracted = extractReadableError(error);
+    if (
+      isInsufficientCreditsError(error) ||
+      isInsufficientCreditsError(extracted)
+    ) {
+      const id = createId();
+      const toast: ErrorToast = {
+        id,
+        title: "Out of credits",
+        message: extractCreditMessage(error).replace(/\s+/gu, " ").trim(),
+        action: { label: "Upgrade plan", kind: "upgrade" },
+        persistent: true,
+      };
+      set((state) => ({ toasts: [...state.toasts, toast] }));
+      return id;
+    }
+
     const id = createId();
     const toast: ErrorToast = {
       id,
       title: deriveTitle(error),
-      message: normalizeMessage(extractReadableError(error)),
+      message: normalizeMessage(extracted),
     };
     set((state) => ({ toasts: [...state.toasts, toast] }));
     return id;

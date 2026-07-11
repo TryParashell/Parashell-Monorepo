@@ -45,12 +45,55 @@ Configure these on the Account Dashboard Vercel project Production environment:
 - `STRIPE_PRO_PRICE_ID`
 - `STRIPE_POWER_PRICE_ID`
 - `STRIPE_ULTRA_PRICE_ID`
+- `STRIPE_OVERAGE_PRICE_ID`
+- `INTERNAL_BILLING_SECRET`
+- `UPSTASH_REDIS_REST_URL`
+- `UPSTASH_REDIS_REST_TOKEN`
 - `HCAPTCHA_SECRET`
 
 Optional:
 
 - `NEXT_PUBLIC_WORKOS_REDIRECT_URI`
-- `STRIPE_OVERAGE_PRICE_ID`
+- `STRIPE_OVERAGE_METER_EVENT_NAME`
+- `STRIPE_CREDIT_MARKUP` (default `1.25`)
+- `STRIPE_OVERAGE_MARKUP` (default `1.5`)
+- `STRIPE_METER_UNITS_PER_USD` (default `1000000`)
+- `BILLING_RESERVATION_TTL_SECONDS` (default `60`)
+
+`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` back a per-customer usage
+reservation used by `/api/internal/billing/usage`. An atomic Lua script tracks
+billed usage reported in the last `BILLING_RESERVATION_TTL_SECONDS` and subtracts
+it from the live Stripe balance, so concurrent completions for the same customer
+cannot both draw against the same credits and over-report metered usage while
+Stripe's meter aggregation catches up. Redis is a transient coordination layer
+only — Stripe remains the billing source of truth. When Upstash is not
+configured the endpoint falls back to a point-in-time balance (no concurrency
+guarantee).
+
+`STRIPE_OVERAGE_PRICE_ID` must reference a **recurring, usage-based (metered)**
+monthly price backed by a Stripe Billing Meter — not a one-off price, with sum
+aggregation. Usage is reported as an integer count of meter units, where
+`STRIPE_METER_UNITS_PER_USD` units equal one US dollar of billed cost. At the
+default (`1000000`, i.e. micro-dollars) set the price to
+`unit_amount_decimal: "0.0001"` (cents per unit) so metered cost tracks billed
+cost one-to-one and monetary credit grants draw down exactly. If you change
+`STRIPE_METER_UNITS_PER_USD` to `N`, set the price to `unit_amount_decimal`
+`= 100 / N` cents. Reporting sub-cent usage at this granularity avoids the
+rounding loss a whole-cent unit would incur for cheap models. The markups are
+applied in code to the reported value, so the unit price is independent of
+markup. `STRIPE_OVERAGE_METER_EVENT_NAME` overrides the meter event name; when
+unset it is resolved from the price's attached meter.
+
+`STRIPE_CREDIT_MARKUP` marks up usage drawn against the included monthly credit
+grant (a `$20` plan buys `$20 / 1.25 = $16` of raw model cost). Once the grant
+is exhausted, further usage bills at `STRIPE_OVERAGE_MARKUP`. Usage that
+straddles the boundary is split so each portion bills at its correct rate. Both
+must be `>= 1`; the displayed credit balance stays equal to the plan price.
+
+`INTERNAL_BILLING_SECRET` is a shared secret the backend LiteLLM proxy sends as
+the `X-Internal-Billing-Secret` header to `/api/internal/billing/authorize` and
+`/api/internal/billing/usage`. It must match the value configured on the
+backend `API` service.
 
 If `NEXT_PUBLIC_WORKOS_REDIRECT_URI` is not set, the app derives it from
 `APP_URL` as `<APP_URL>/callback`.

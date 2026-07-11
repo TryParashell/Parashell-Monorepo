@@ -16,6 +16,7 @@
     "lib/error-message.ts",
     "lib/openrouter-reasoning.ts",
     "lib/tool-display.ts",
+    "lib/billing-error.ts",
     "tests/**/*.test.ts"
   ]
 }

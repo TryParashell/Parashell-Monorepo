@@ -10,6 +10,7 @@ export const users = pgTable("users", {
     withTimezone: true,
   }),
   stripeCustomerId: varchar("stripe_customer_id", { length: 255 }).unique(),
+  overagesEnabled: boolean("overages_enabled").default(false).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

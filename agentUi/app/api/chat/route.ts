@@ -19,6 +19,11 @@ import { offloadImagesInMessages } from "@/lib/ephemeral-offload";
 import { RESUMABLE_STREAM_ID_HEADER } from "assistant-stream/resumable";
 
 import { extractReadableError } from "@/lib/error-message";
+import {
+  INSUFFICIENT_CREDITS_MARKER,
+  extractCreditMessage,
+  isInsufficientCreditsError,
+} from "@/lib/billing-error";
 import { authenticateRequest } from "@/lib/auth/access-token";
 import {
   ensureChat,
@@ -243,7 +248,10 @@ export async function POST(req: Request) {
 
   const uiResponse = result.toUIMessageStreamResponse({
     sendReasoning: true,
-    onError: extractReadableError,
+    onError: (error) =>
+      isInsufficientCreditsError(error)
+        ? `${INSUFFICIENT_CREDITS_MARKER}${extractCreditMessage(error)}`
+        : extractReadableError(error),
     originalMessages: uiMessages,
     generateMessageId: generateId,
     onFinish: async ({ responseMessage }) => {

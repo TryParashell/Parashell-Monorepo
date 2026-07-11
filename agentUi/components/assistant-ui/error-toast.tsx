@@ -9,6 +9,7 @@ import {
   useErrorToastStore,
   type ErrorToast,
 } from "@/lib/error-toast-store";
+import { manageAccount } from "@/lib/account-bridge";
 import { cn } from "@/lib/utils";
 
 const EXIT_ANIMATION_MS = 320;
@@ -39,6 +40,11 @@ function ErrorToastItem({
   }, [onDismiss, toast.id]);
 
   React.useEffect(() => {
+    if (toast.persistent) {
+      return () => {
+        if (exitTimerRef.current !== null) clearTimeout(exitTimerRef.current);
+      };
+    }
     rafRef.current = requestAnimationFrame(() => setCountingDown(true));
     autoTimerRef.current = setTimeout(beginLeave, ERROR_TOAST_DURATION_MS);
     return () => {
@@ -46,7 +52,14 @@ function ErrorToastItem({
       if (autoTimerRef.current !== null) clearTimeout(autoTimerRef.current);
       if (exitTimerRef.current !== null) clearTimeout(exitTimerRef.current);
     };
-  }, [beginLeave]);
+  }, [beginLeave, toast.persistent]);
+
+  const handleAction = React.useCallback(() => {
+    if (toast.action?.kind === "upgrade") {
+      manageAccount();
+    }
+    beginLeave();
+  }, [beginLeave, toast.action]);
 
   return (
     <div
@@ -67,6 +80,15 @@ function ErrorToastItem({
           <span className="text-xs break-words text-destructive/90 dark:text-red-200/80">
             {toast.message}
           </span>
+          {toast.action && (
+            <button
+              type="button"
+              onClick={handleAction}
+              className="mt-1.5 self-start rounded-sm border border-destructive/40 px-2 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/15 focus-visible:ring-2 focus-visible:ring-destructive/40 focus-visible:outline-none dark:text-red-200 dark:hover:text-red-200"
+            >
+              {toast.action.label}
+            </button>
+          )}
         </div>
         <button
           type="button"
@@ -77,15 +99,17 @@ function ErrorToastItem({
           <X className="size-3.5" weight="bold" />
         </button>
       </div>
-      <div className="h-1 w-full bg-destructive/15">
-        <div
-          className="h-full bg-destructive transition-[width] ease-linear dark:bg-red-300"
-          style={{
-            width: countingDown ? "0%" : "100%",
-            transitionDuration: `${ERROR_TOAST_DURATION_MS}ms`,
-          }}
-        />
-      </div>
+      {!toast.persistent && (
+        <div className="h-1 w-full bg-destructive/15">
+          <div
+            className="h-full bg-destructive transition-[width] ease-linear dark:bg-red-300"
+            style={{
+              width: countingDown ? "0%" : "100%",
+              transitionDuration: `${ERROR_TOAST_DURATION_MS}ms`,
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }
