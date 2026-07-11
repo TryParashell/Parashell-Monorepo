@@ -94,7 +94,10 @@ export function OveragesCard({
                 Pay-as-you-go overages are available on paid plans. Upgrade to
                 keep working past your included credits.
               </span>
-              <Button size="sm" render={<Link href="/dashboard/billing" />}>
+              <Button
+                className="no-underline hover:text-primary-foreground"
+                render={<Link href="/dashboard/billing" />}
+              >
                 View plans
               </Button>
             </AlertDescription>
