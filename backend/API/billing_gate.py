@@ -1,3 +1,4 @@
+import logging
 import os
 from functools import lru_cache
 
@@ -6,6 +7,8 @@ from litellm.integrations.custom_logger import CustomLogger
 
 import billing_client
 import billing_math
+
+_logger = logging.getLogger("parashell.billing")
 
 _CONFIG_PATH = os.environ.get("LITELLM_CONFIG_PATH", "/app/generated_config.yaml")
 _INSUFFICIENT_CREDITS_MESSAGE = (
@@ -111,7 +114,14 @@ class BillingGate(CustomLogger):
         decision = await billing_client.authorize(user_id)
         if decision is None:
             if billing_client.fail_open():
+                _logger.warning(
+                    "billing authorize unavailable for %s; failing open", user_id
+                )
                 return data
+            _logger.error(
+                "billing authorize unavailable for %s; failing closed with 503",
+                user_id,
+            )
             raise _billing_unavailable()
 
         if not decision.get("allowed", False):

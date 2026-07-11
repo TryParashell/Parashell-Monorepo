@@ -1,11 +1,14 @@
 import asyncio
 import json
+import logging
 import os
 from functools import lru_cache
 from urllib.error import HTTPError, URLError
 from urllib.request import Request as UrlRequest, urlopen
 
 import httpx
+
+_logger = logging.getLogger("parashell.billing")
 
 _DEFAULT_HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 _HOSTCONTROL_SCHEMA = 1
@@ -103,13 +106,15 @@ async def _resolve_target() -> tuple[str, str] | None:
     try:
         base_url = await asyncio.to_thread(_dashboard_base_url)
         secret = _internal_secret()
-    except BillingConfigError:
+    except BillingConfigError as exc:
+        _logger.error("billing target resolution failed: %s", exc)
         return None
     return base_url, secret
 
 
 async def authorize(user_id: str) -> dict | None:
     if not user_id:
+        _logger.warning("billing authorize skipped: empty user_id")
         return None
     target = await _resolve_target()
     if target is None:
@@ -127,14 +132,34 @@ async def authorize(user_id: str) -> dict | None:
                 },
                 json={"userId": user_id},
             )
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
+        _logger.error(
+            "billing authorize request failed for %s at %s: %s: %s",
+            user_id,
+            url,
+            type(exc).__name__,
+            exc,
+        )
         return None
 
     if response.status_code != 200:
+        _logger.error(
+            "billing authorize returned %s for %s at %s: %s",
+            response.status_code,
+            user_id,
+            url,
+            response.text[:512],
+        )
         return None
     try:
         return response.json()
-    except ValueError:
+    except ValueError as exc:
+        _logger.error(
+            "billing authorize returned non-JSON body for %s at %s: %s",
+            user_id,
+            url,
+            exc,
+        )
         return None
 
 
@@ -167,11 +192,40 @@ async def report_usage(user_id: str, amount_usd: float, idempotency_key: str) ->
             if response.status_code == 200:
                 return True
             if response.status_code < 500:
+                _logger.error(
+                    "billing usage report rejected with %s for %s (key %s): %s",
+                    response.status_code,
+                    user_id,
+                    idempotency_key,
+                    response.text[:512],
+                )
                 return False
-        except httpx.HTTPError:
-            pass
+            _logger.warning(
+                "billing usage report attempt %s/%s got %s for %s (key %s)",
+                attempt + 1,
+                _MAX_REPORT_ATTEMPTS,
+                response.status_code,
+                user_id,
+                idempotency_key,
+            )
+        except httpx.HTTPError as exc:
+            _logger.warning(
+                "billing usage report attempt %s/%s failed for %s (key %s): %s: %s",
+                attempt + 1,
+                _MAX_REPORT_ATTEMPTS,
+                user_id,
+                idempotency_key,
+                type(exc).__name__,
+                exc,
+            )
 
         if attempt < _MAX_REPORT_ATTEMPTS - 1:
             await asyncio.sleep(_RETRY_BACKOFF_SECONDS * (attempt + 1))
 
+    _logger.error(
+        "billing usage report exhausted retries for %s (key %s); %.6f usd not metered",
+        user_id,
+        idempotency_key,
+        amount_usd,
+    )
     return False
