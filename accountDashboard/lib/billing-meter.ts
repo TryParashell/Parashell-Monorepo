@@ -3,13 +3,33 @@ import { STRIPE_OVERAGE_PRICE_ID } from "@/lib/plans";
 
 const CUSTOMER_PAYLOAD_KEY = "stripe_customer_id";
 const VALUE_PAYLOAD_KEY = "value";
+const DEFAULT_METER_UNITS_PER_USD = 1_000_000;
 
 let cachedEventName: string | null = null;
 
 export type ReportUsageResult = {
   reported: boolean;
-  cents: number;
+  units: number;
 };
+
+export function getMeterUnitsPerUsd(): number {
+  const raw = process.env.STRIPE_METER_UNITS_PER_USD;
+  if (raw === undefined || raw.trim().length === 0) {
+    return DEFAULT_METER_UNITS_PER_USD;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    return DEFAULT_METER_UNITS_PER_USD;
+  }
+  return Math.floor(parsed);
+}
+
+export function usdToMeterUnits(amountUsd: number): number {
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
+    return 0;
+  }
+  return Math.round(amountUsd * getMeterUnitsPerUsd());
+}
 
 async function resolveOverageMeterEventName(): Promise<string> {
   const explicit = process.env.STRIPE_OVERAGE_METER_EVENT_NAME?.trim();
@@ -46,13 +66,6 @@ async function resolveOverageMeterEventName(): Promise<string> {
   return eventName;
 }
 
-export function usdToCents(amountUsd: number): number {
-  if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
-    return 0;
-  }
-  return Math.round(amountUsd * 100);
-}
-
 export async function reportUsage(params: {
   stripeCustomerId: string;
   amountUsd: number;
@@ -60,9 +73,9 @@ export async function reportUsage(params: {
 }): Promise<ReportUsageResult> {
   const { stripeCustomerId, amountUsd, idempotencyKey } = params;
 
-  const cents = usdToCents(amountUsd);
-  if (cents <= 0) {
-    return { reported: false, cents: 0 };
+  const units = usdToMeterUnits(amountUsd);
+  if (units <= 0) {
+    return { reported: false, units: 0 };
   }
 
   if (!idempotencyKey) {
@@ -77,9 +90,9 @@ export async function reportUsage(params: {
     identifier: idempotencyKey,
     payload: {
       [CUSTOMER_PAYLOAD_KEY]: stripeCustomerId,
-      [VALUE_PAYLOAD_KEY]: String(cents),
+      [VALUE_PAYLOAD_KEY]: String(units),
     },
   });
 
-  return { reported: true, cents };
+  return { reported: true, units };
 }

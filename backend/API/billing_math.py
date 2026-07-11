@@ -6,6 +6,9 @@ import yaml
 CHARS_PER_TOKEN = 4.0
 OUTPUT_SAFETY_FACTOR = 0.95
 MIN_OUTPUT_TOKENS = 16
+IMAGE_INPUT_TOKENS = 1000
+
+_IMAGE_PART_TYPES = {"image_url", "input_image", "image", "image_file"}
 
 
 @dataclass(frozen=True)
@@ -24,8 +27,11 @@ def load_price_map(config_path: str) -> dict[str, ModelPrices]:
     prices: dict[str, ModelPrices] = {}
     try:
         with open(config_path, "r", encoding="utf-8") as handle:
-            config = yaml.safe_load(handle) or {}
+            config = yaml.safe_load(handle)
     except (OSError, yaml.YAMLError):
+        return prices
+
+    if not isinstance(config, dict):
         return prices
 
     for entry in config.get("model_list", []) or []:
@@ -44,32 +50,53 @@ def load_price_map(config_path: str) -> dict[str, ModelPrices]:
     return prices
 
 
-def model_prices(prices: dict[str, ModelPrices], model: str | None) -> ModelPrices:
+def model_prices(
+    prices: dict[str, ModelPrices], model: str | None
+) -> ModelPrices | None:
     if not model:
-        return ModelPrices(input=0.0, output=0.0)
-    return prices.get(model, ModelPrices(input=0.0, output=0.0))
+        return None
+    return prices.get(model)
+
+
+def _walk_content(content, acc: list[int]) -> None:
+    if isinstance(content, str):
+        acc[0] += len(content)
+    elif isinstance(content, list):
+        for part in content:
+            _walk_content(part, acc)
+    elif isinstance(content, dict):
+        text = content.get("text")
+        if isinstance(text, str):
+            acc[0] += len(text)
+        part_type = content.get("type")
+        if (
+            isinstance(part_type, str) and part_type in _IMAGE_PART_TYPES
+        ) or "image_url" in content:
+            acc[1] += 1
+        nested = content.get("content")
+        if nested is not None:
+            _walk_content(nested, acc)
 
 
 def estimate_input_tokens(data: dict) -> int:
-    total_chars = 0
+    acc = [0, 0]
+
     messages = data.get("messages")
     if isinstance(messages, list):
         for message in messages:
-            if not isinstance(message, dict):
-                continue
-            content = message.get("content")
-            if isinstance(content, str):
-                total_chars += len(content)
-            elif isinstance(content, list):
-                for part in content:
-                    if isinstance(part, dict):
-                        text = part.get("text")
-                        if isinstance(text, str):
-                            total_chars += len(text)
+            if isinstance(message, dict):
+                _walk_content(message.get("content"), acc)
+
     prompt = data.get("prompt")
     if isinstance(prompt, str):
-        total_chars += len(prompt)
-    return math.ceil(total_chars / CHARS_PER_TOKEN)
+        acc[0] += len(prompt)
+
+    responses_input = data.get("input")
+    if responses_input is not None:
+        _walk_content(responses_input, acc)
+
+    text_tokens = math.ceil(acc[0] / CHARS_PER_TOKEN)
+    return text_tokens + acc[1] * IMAGE_INPUT_TOKENS
 
 
 def raw_budget_usd(balance_usd: float, credit_markup: float) -> float:

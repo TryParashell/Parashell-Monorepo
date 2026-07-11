@@ -12,20 +12,24 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
   const { user } = await withAuth({ ensureSignedIn: true });
 
-  let body: { enabled?: unknown };
+  let body: unknown;
   try {
-    body = (await request.json()) as { enabled?: unknown };
+    body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  if (typeof body.enabled !== "boolean") {
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    typeof (body as { enabled?: unknown }).enabled !== "boolean"
+  ) {
     return NextResponse.json(
       { error: "enabled must be a boolean" },
       { status: 400 },
     );
   }
-  const enabled = body.enabled;
+  const enabled = (body as { enabled: boolean }).enabled;
 
   const dbUser = await getUserByWorkosId(user.id);
   if (!dbUser) {

@@ -4,6 +4,7 @@ import { loadTsModule } from "./support/load-ts-module.mjs";
 
 const markup = loadTsModule("accountDashboard/lib/pricing-markup.ts");
 const internalAuth = loadTsModule("accountDashboard/lib/internal-auth.ts");
+const meter = loadTsModule("accountDashboard/lib/billing-meter.ts");
 
 describe("computeBilledUsd edge cases", () => {
   it("treats a negative balance as fully exhausted", () => {
@@ -109,6 +110,41 @@ describe("markup env parsing", () => {
     assert.equal(markup.getCreditMarkup(), 1.25);
     process.env.STRIPE_CREDIT_MARKUP = "   ";
     assert.equal(markup.getCreditMarkup(), 1.25);
+  });
+});
+
+describe("usdToMeterUnits", () => {
+  const original = process.env.STRIPE_METER_UNITS_PER_USD;
+
+  afterEach(() => {
+    if (original === undefined) delete process.env.STRIPE_METER_UNITS_PER_USD;
+    else process.env.STRIPE_METER_UNITS_PER_USD = original;
+  });
+
+  it("preserves sub-cent usage at micro-dollar granularity by default", () => {
+    delete process.env.STRIPE_METER_UNITS_PER_USD;
+    assert.equal(meter.usdToMeterUnits(0.001), 1000);
+    assert.equal(meter.usdToMeterUnits(0.0000004), 0);
+    assert.equal(meter.usdToMeterUnits(0.0000006), 1);
+  });
+
+  it("returns zero for non-positive or non-finite amounts", () => {
+    assert.equal(meter.usdToMeterUnits(0), 0);
+    assert.equal(meter.usdToMeterUnits(-1), 0);
+    assert.equal(meter.usdToMeterUnits(Number.NaN), 0);
+  });
+
+  it("honors a configured units-per-usd scale", () => {
+    process.env.STRIPE_METER_UNITS_PER_USD = "100";
+    assert.equal(meter.getMeterUnitsPerUsd(), 100);
+    assert.equal(meter.usdToMeterUnits(0.25), 25);
+  });
+
+  it("falls back to the default for invalid scale values", () => {
+    process.env.STRIPE_METER_UNITS_PER_USD = "abc";
+    assert.equal(meter.getMeterUnitsPerUsd(), 1_000_000);
+    process.env.STRIPE_METER_UNITS_PER_USD = "0";
+    assert.equal(meter.getMeterUnitsPerUsd(), 1_000_000);
   });
 });
 

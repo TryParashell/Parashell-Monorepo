@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 from functools import lru_cache
@@ -14,6 +15,8 @@ _HOSTCONTROL_DEVICE_ID = "backend-api"
 _APP_SERVICE_ID = "app"
 _INTERNAL_SECRET_HEADER = "X-Internal-Billing-Secret"
 _REQUEST_TIMEOUT_SECONDS = 8.0
+_MAX_REPORT_ATTEMPTS = 3
+_RETRY_BACKOFF_SECONDS = 0.5
 
 _LOOPBACK_PREFIXES = ("localhost", "127.", "[::1]", "::1")
 
@@ -92,14 +95,22 @@ def billing_enabled() -> bool:
     return bool(_env("INTERNAL_BILLING_SECRET"))
 
 
-async def authorize(user_id: str) -> dict | None:
-    if not user_id:
-        return None
+async def _resolve_target() -> tuple[str, str] | None:
     try:
-        base_url = _dashboard_base_url()
+        base_url = await asyncio.to_thread(_dashboard_base_url)
         secret = _internal_secret()
     except BillingConfigError:
         return None
+    return base_url, secret
+
+
+async def authorize(user_id: str) -> dict | None:
+    if not user_id:
+        return None
+    target = await _resolve_target()
+    if target is None:
+        return None
+    base_url, secret = target
 
     url = f"{base_url}/api/internal/billing/authorize"
     try:
@@ -126,28 +137,37 @@ async def authorize(user_id: str) -> dict | None:
 async def report_usage(user_id: str, amount_usd: float, idempotency_key: str) -> bool:
     if not user_id or amount_usd <= 0 or not idempotency_key:
         return False
-    try:
-        base_url = _dashboard_base_url()
-        secret = _internal_secret()
-    except BillingConfigError:
+    target = await _resolve_target()
+    if target is None:
         return False
+    base_url, secret = target
 
     url = f"{base_url}/api/internal/billing/usage"
-    try:
-        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_SECONDS) as client:
-            response = await client.post(
-                url,
-                headers={
-                    "Content-Type": "application/json",
-                    _INTERNAL_SECRET_HEADER: secret,
-                },
-                json={
-                    "userId": user_id,
-                    "amountUsd": amount_usd,
-                    "idempotencyKey": idempotency_key,
-                },
-            )
-    except httpx.HTTPError:
-        return False
+    payload = {
+        "userId": user_id,
+        "amountUsd": amount_usd,
+        "idempotencyKey": idempotency_key,
+    }
 
-    return response.status_code == 200
+    for attempt in range(_MAX_REPORT_ATTEMPTS):
+        try:
+            async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_SECONDS) as client:
+                response = await client.post(
+                    url,
+                    headers={
+                        "Content-Type": "application/json",
+                        _INTERNAL_SECRET_HEADER: secret,
+                    },
+                    json=payload,
+                )
+            if response.status_code == 200:
+                return True
+            if response.status_code < 500:
+                return False
+        except httpx.HTTPError:
+            pass
+
+        if attempt < _MAX_REPORT_ATTEMPTS - 1:
+            await asyncio.sleep(_RETRY_BACKOFF_SECONDS * (attempt + 1))
+
+    return False

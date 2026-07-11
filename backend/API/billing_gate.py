@@ -23,6 +23,8 @@ _COMPLETION_CALL_TYPES = {
     "aresponses",
 }
 
+_RESPONSES_CALL_TYPES = {"responses", "aresponses"}
+
 
 @lru_cache(maxsize=1)
 def _price_map() -> dict[str, billing_math.ModelPrices]:
@@ -37,6 +39,22 @@ def _insufficient_credits() -> HTTPException:
                 "message": _INSUFFICIENT_CREDITS_MESSAGE,
                 "type": "insufficient_credits",
                 "code": "insufficient_credits",
+            }
+        },
+    )
+
+
+def _model_not_priced() -> HTTPException:
+    return HTTPException(
+        status_code=502,
+        detail={
+            "error": {
+                "message": (
+                    "This model is not available for billing right now. "
+                    "Please try a different model."
+                ),
+                "type": "model_not_priced",
+                "code": "model_not_priced",
             }
         },
     )
@@ -88,6 +106,9 @@ class BillingGate(CustomLogger):
         balance_usd = float(decision.get("balanceUsd", 0.0) or 0.0)
         credit_markup = float(decision.get("creditMarkup", 1.0) or 1.0)
         prices = billing_math.model_prices(_price_map(), data.get("model"))
+        if prices is None:
+            raise _model_not_priced()
+
         input_tokens = billing_math.estimate_input_tokens(data)
         input_cost = input_tokens * prices.input
 
@@ -98,11 +119,16 @@ class BillingGate(CustomLogger):
             raise _insufficient_credits()
 
         if budget.max_output_tokens is not None:
-            existing_max = data.get("max_tokens")
+            cap_field = (
+                "max_output_tokens"
+                if call_type in _RESPONSES_CALL_TYPES
+                else "max_tokens"
+            )
+            existing_max = data.get(cap_field)
             if isinstance(existing_max, int) and existing_max > 0:
-                data["max_tokens"] = min(existing_max, budget.max_output_tokens)
+                data[cap_field] = min(existing_max, budget.max_output_tokens)
             else:
-                data["max_tokens"] = budget.max_output_tokens
+                data[cap_field] = budget.max_output_tokens
 
         data["ps_billing"] = {
             "user_id": user_id,

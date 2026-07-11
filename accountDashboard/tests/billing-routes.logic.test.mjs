@@ -59,7 +59,7 @@ const usageRoute = loadTsModule(
     "@/lib/billing-meter": {
       reportUsage: async ({ amountUsd }) => {
         usageState.reportCalls.push(amountUsd);
-        return { reported: true, cents: Math.round(amountUsd * 100) };
+        return { reported: true, units: Math.round(amountUsd * 1_000_000) };
       },
     },
   },
@@ -126,6 +126,14 @@ describe("settings/overages route", () => {
     const res = await overagesRoute.POST(jsonRequest({ enabled: false }));
     assert.equal(res.status, 200);
     assert.deepEqual(overagesState.setCalls, [false]);
+  });
+
+  it("rejects a null JSON body with 400 instead of crashing", async () => {
+    overagesState.subscription = activePro;
+    overagesState.ensured = true;
+    const res = await overagesRoute.POST(jsonRequest(null));
+    assert.equal(res.status, 400);
+    assert.deepEqual(overagesState.setCalls, []);
   });
 });
 

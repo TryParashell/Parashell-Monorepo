@@ -2,9 +2,8 @@ import { create } from "zustand";
 
 import { extractReadableError } from "@/lib/error-message";
 import {
-  DEFAULT_CREDIT_MESSAGE,
+  extractCreditMessage,
   isInsufficientCreditsError,
-  stripCreditMarker,
 } from "@/lib/billing-error";
 
 export const ERROR_TOAST_MESSAGE_LIMIT = 100;
@@ -91,12 +90,11 @@ export const useErrorToastStore = create<ErrorToastStore>((set) => ({
       isInsufficientCreditsError(error) ||
       isInsufficientCreditsError(extracted)
     ) {
-      const cleaned = stripCreditMarker(extracted).replace(/\s+/gu, " ").trim();
       const id = createId();
       const toast: ErrorToast = {
         id,
         title: "Out of credits",
-        message: cleaned.length > 0 ? cleaned : DEFAULT_CREDIT_MESSAGE,
+        message: extractCreditMessage(error).replace(/\s+/gu, " ").trim(),
         action: { label: "Upgrade plan", kind: "upgrade" },
         persistent: true,
       };

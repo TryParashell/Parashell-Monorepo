@@ -290,11 +290,50 @@ def test_estimate_input_tokens_ignores_malformed_messages():
             "not-a-dict",
             {"role": "user"},
             {"role": "user", "content": None},
-            {"role": "user", "content": [{"type": "image"}, {"text": "abcd"}]},
+            {"role": "user", "content": [{"type": "text", "text": "abcd"}]},
             {"role": "user", "content": 12345},
         ]
     }
     assert billing_math.estimate_input_tokens(data) == 1
+
+
+def test_estimate_input_tokens_counts_images():
+    data = {
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "abcd"},
+                    {"type": "image_url", "image_url": {"url": "http://x/y.png"}},
+                ],
+            }
+        ]
+    }
+    assert (
+        billing_math.estimate_input_tokens(data) == 1 + billing_math.IMAGE_INPUT_TOKENS
+    )
+
+
+def test_estimate_input_tokens_responses_input_string():
+    assert billing_math.estimate_input_tokens({"input": "a" * 40}) == 10
+
+
+def test_estimate_input_tokens_responses_input_list():
+    data = {
+        "input": [
+            {"role": "user", "content": [{"type": "input_text", "text": "abcd"}]},
+            {"role": "user", "content": [{"type": "input_image"}]},
+        ]
+    }
+    assert (
+        billing_math.estimate_input_tokens(data) == 1 + billing_math.IMAGE_INPUT_TOKENS
+    )
+
+
+def test_load_price_map_non_dict_root(tmp_path):
+    config = tmp_path / "scalar.yaml"
+    config.write_text("just a string", encoding="utf-8")
+    assert billing_math.load_price_map(str(config)) == {}
 
 
 def test_estimate_input_tokens_empty():
@@ -333,10 +372,11 @@ def test_load_price_map_skips_bad_entries(tmp_path):
     assert prices["openrouter/ok"].output == 0.0
 
 
-def test_model_prices_unknown_model_defaults_zero():
+def test_model_prices_unknown_returns_none():
     prices = {"openrouter/x": ModelPrices(input=1.0, output=2.0)}
-    assert billing_math.model_prices(prices, "missing") == ModelPrices(0.0, 0.0)
-    assert billing_math.model_prices(prices, None) == ModelPrices(0.0, 0.0)
+    assert billing_math.model_prices(prices, "missing") is None
+    assert billing_math.model_prices(prices, None) is None
+    assert billing_math.model_prices(prices, "openrouter/x") == ModelPrices(1.0, 2.0)
 
 
 def test_plan_request_budget_zero_balance_rejected():
@@ -626,3 +666,117 @@ def test_scheme_for_host_variants():
     assert billing_client._scheme_for_host("127.0.0.1:3000") == "http://"
     assert billing_client._scheme_for_host("dash.parashell.cloud") == "https://"
     assert billing_client._scheme_for_host("https://dash.parashell.cloud") == ""
+
+
+def test_pre_call_hook_rejects_unpriced_model(monkeypatch):
+    _patch_authorize(
+        monkeypatch,
+        {"allowed": True, "overagesEnabled": False, "balanceUsd": 5.0},
+    )
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {})
+    gate = billing_gate.BillingGate()
+    key = SimpleNamespace(user_id="user_1")
+    data = {"model": "openrouter/unknown", "messages": []}
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
+    assert excinfo.value.status_code == 502
+    assert excinfo.value.detail["error"]["code"] == "model_not_priced"
+
+
+def test_pre_call_hook_unpriced_model_allowed_with_overages(monkeypatch):
+    _patch_authorize(
+        monkeypatch,
+        {"allowed": True, "overagesEnabled": True, "balanceUsd": 0.0},
+    )
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {})
+    gate = billing_gate.BillingGate()
+    key = SimpleNamespace(user_id="user_1")
+    data = {"model": "openrouter/unknown", "messages": []}
+
+    result = asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
+    assert "max_tokens" not in result
+    assert "ps_billing" not in result
+
+
+def test_pre_call_hook_responses_uses_max_output_tokens(monkeypatch):
+    _patch_authorize(
+        monkeypatch,
+        {"allowed": True, "overagesEnabled": False, "balanceUsd": 1.0},
+    )
+    prices = ModelPrices(input=0.0, output=0.001)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {"openrouter/x": prices})
+    gate = billing_gate.BillingGate()
+    key = SimpleNamespace(user_id="user_1")
+    data = {"model": "openrouter/x", "input": "hello"}
+
+    result = asyncio.run(gate.async_pre_call_hook(key, None, data, "aresponses"))
+    assert "max_output_tokens" in result
+    assert "max_tokens" not in result
+
+
+class _SequenceAsyncClient:
+    statuses = []
+    calls = 0
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def post(self, *args, **kwargs):
+        idx = _SequenceAsyncClient.calls
+        _SequenceAsyncClient.calls += 1
+        status = _SequenceAsyncClient.statuses[
+            min(idx, len(_SequenceAsyncClient.statuses) - 1)
+        ]
+        if isinstance(status, Exception):
+            raise status
+        return _FakeResponse(status, {})
+
+
+def test_report_usage_retries_then_succeeds(monkeypatch):
+    _configure_billing(monkeypatch)
+    monkeypatch.setattr(billing_client.httpx, "AsyncClient", _SequenceAsyncClient)
+
+    async def no_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr(billing_client.asyncio, "sleep", no_sleep)
+    _SequenceAsyncClient.calls = 0
+    _SequenceAsyncClient.statuses = [500, 200]
+
+    ok = asyncio.run(billing_client.report_usage("user_1", 0.5, "k"))
+    assert ok is True
+    assert _SequenceAsyncClient.calls == 2
+
+
+def test_report_usage_gives_up_after_max_attempts(monkeypatch):
+    _configure_billing(monkeypatch)
+    monkeypatch.setattr(billing_client.httpx, "AsyncClient", _SequenceAsyncClient)
+
+    async def no_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr(billing_client.asyncio, "sleep", no_sleep)
+    _SequenceAsyncClient.calls = 0
+    _SequenceAsyncClient.statuses = [500]
+
+    ok = asyncio.run(billing_client.report_usage("user_1", 0.5, "k"))
+    assert ok is False
+    assert _SequenceAsyncClient.calls == billing_client._MAX_REPORT_ATTEMPTS
+
+
+def test_report_usage_no_retry_on_client_error(monkeypatch):
+    _configure_billing(monkeypatch)
+    monkeypatch.setattr(billing_client.httpx, "AsyncClient", _SequenceAsyncClient)
+    _SequenceAsyncClient.calls = 0
+    _SequenceAsyncClient.statuses = [400]
+
+    ok = asyncio.run(billing_client.report_usage("user_1", 0.5, "k"))
+    assert ok is False
+    assert _SequenceAsyncClient.calls == 1

@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         reported: result.reported,
-        cents: result.cents,
+        units: result.units,
         rawUsd: amountUsd,
         billedUsd,
         overagesEnabled: decision.overagesEnabled,

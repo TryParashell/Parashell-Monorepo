@@ -55,14 +55,21 @@ Optional:
 - `STRIPE_OVERAGE_METER_EVENT_NAME`
 - `STRIPE_CREDIT_MARKUP` (default `1.25`)
 - `STRIPE_OVERAGE_MARKUP` (default `1.5`)
+- `STRIPE_METER_UNITS_PER_USD` (default `1000000`)
 
 `STRIPE_OVERAGE_PRICE_ID` must reference a **recurring, usage-based (metered)**
-monthly price backed by a Stripe Billing Meter — not a one-off price. Configure
-it at one cent per unit (`unit_amount_decimal: "1"`) with sum aggregation. The
-markups are applied in code to the reported meter value, so the Stripe unit
-price stays at one cent regardless of markup. `STRIPE_OVERAGE_METER_EVENT_NAME`
-overrides the meter event name; when unset it is resolved from the price's
-attached meter.
+monthly price backed by a Stripe Billing Meter — not a one-off price, with sum
+aggregation. Usage is reported as an integer count of meter units, where
+`STRIPE_METER_UNITS_PER_USD` units equal one US dollar of billed cost. At the
+default (`1000000`, i.e. micro-dollars) set the price to
+`unit_amount_decimal: "0.0001"` (cents per unit) so metered cost tracks billed
+cost one-to-one and monetary credit grants draw down exactly. If you change
+`STRIPE_METER_UNITS_PER_USD` to `N`, set the price to `unit_amount_decimal`
+`= 100 / N` cents. Reporting sub-cent usage at this granularity avoids the
+rounding loss a whole-cent unit would incur for cheap models. The markups are
+applied in code to the reported value, so the unit price is independent of
+markup. `STRIPE_OVERAGE_METER_EVENT_NAME` overrides the meter event name; when
+unset it is resolved from the price's attached meter.
 
 `STRIPE_CREDIT_MARKUP` marks up usage drawn against the included monthly credit
 grant (a `$20` plan buys `$20 / 1.25 = $16` of raw model cost). Once the grant
