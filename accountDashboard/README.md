@@ -53,13 +53,22 @@ Optional:
 
 - `NEXT_PUBLIC_WORKOS_REDIRECT_URI`
 - `STRIPE_OVERAGE_METER_EVENT_NAME`
+- `STRIPE_CREDIT_MARKUP` (default `1.25`)
+- `STRIPE_OVERAGE_MARKUP` (default `1.5`)
 
-`STRIPE_OVERAGE_PRICE_ID` must reference a metered price backed by a Stripe
-Billing Meter. Usage is reported as meter events valued in cents, so configure
-the overage price at one cent per unit (`unit_amount: 1`) with sum aggregation
-so metered cost tracks actual model cost one-to-one and monetary credit grants
-draw down exactly. `STRIPE_OVERAGE_METER_EVENT_NAME` overrides the meter event
-name; when unset it is resolved from the price's attached meter.
+`STRIPE_OVERAGE_PRICE_ID` must reference a **recurring, usage-based (metered)**
+monthly price backed by a Stripe Billing Meter — not a one-off price. Configure
+it at one cent per unit (`unit_amount_decimal: "1"`) with sum aggregation. The
+markups are applied in code to the reported meter value, so the Stripe unit
+price stays at one cent regardless of markup. `STRIPE_OVERAGE_METER_EVENT_NAME`
+overrides the meter event name; when unset it is resolved from the price's
+attached meter.
+
+`STRIPE_CREDIT_MARKUP` marks up usage drawn against the included monthly credit
+grant (a `$20` plan buys `$20 / 1.25 = $16` of raw model cost). Once the grant
+is exhausted, further usage bills at `STRIPE_OVERAGE_MARKUP`. Usage that
+straddles the boundary is split so each portion bills at its correct rate. Both
+must be `>= 1`; the displayed credit balance stays equal to the plan price.
 
 `INTERNAL_BILLING_SECRET` is a shared secret the backend LiteLLM proxy sends as
 the `X-Internal-Billing-Secret` header to `/api/internal/billing/authorize` and

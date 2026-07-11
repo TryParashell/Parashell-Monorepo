@@ -72,21 +72,28 @@ def estimate_input_tokens(data: dict) -> int:
     return math.ceil(total_chars / CHARS_PER_TOKEN)
 
 
+def raw_budget_usd(balance_usd: float, credit_markup: float) -> float:
+    markup = credit_markup if credit_markup and credit_markup > 0 else 1.0
+    return balance_usd / markup
+
+
 def plan_request_budget(
     balance_usd: float,
     input_tokens: int,
     prices: ModelPrices,
+    credit_markup: float = 1.0,
 ) -> RequestBudget:
+    budget = raw_budget_usd(balance_usd, credit_markup)
     input_cost = input_tokens * prices.input
 
-    if prices.input > 0 and input_cost >= balance_usd:
+    if prices.input > 0 and input_cost >= budget:
         return RequestBudget(can_afford=False, max_output_tokens=None)
 
     if prices.output <= 0:
         return RequestBudget(can_afford=True, max_output_tokens=None)
 
     affordable = math.floor(
-        ((balance_usd - input_cost) * OUTPUT_SAFETY_FACTOR) / prices.output
+        ((budget - input_cost) * OUTPUT_SAFETY_FACTOR) / prices.output
     )
     affordable = max(affordable, 0)
 

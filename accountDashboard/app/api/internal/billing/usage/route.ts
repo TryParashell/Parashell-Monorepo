@@ -4,6 +4,11 @@ import { verifyInternalSecret } from "@/lib/internal-auth";
 import { getUserByWorkosId } from "@/lib/user";
 import { getCreditBalance } from "@/lib/credits";
 import { reportUsage } from "@/lib/billing-meter";
+import {
+  computeBilledUsd,
+  getCreditMarkup,
+  getOverageMarkup,
+} from "@/lib/pricing-markup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -57,14 +62,28 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const balanceBefore = await getCreditBalance(stripeCustomerId);
+    const billedUsd = computeBilledUsd({
+      rawUsd: amountUsd,
+      balanceUsd: balanceBefore,
+      creditMarkup: getCreditMarkup(),
+      overageMarkup: getOverageMarkup(),
+    });
+
     const result = await reportUsage({
       stripeCustomerId,
-      amountUsd,
+      amountUsd: billedUsd,
       idempotencyKey,
     });
     const balanceUsd = await getCreditBalance(stripeCustomerId);
     return NextResponse.json(
-      { reported: result.reported, cents: result.cents, balanceUsd },
+      {
+        reported: result.reported,
+        cents: result.cents,
+        rawUsd: amountUsd,
+        billedUsd,
+        balanceUsd,
+      },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (err) {

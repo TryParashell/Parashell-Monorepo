@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const nativeRequire = createRequire(import.meta.url);
-const repoRoot = resolve(new URL('../../..', import.meta.url).pathname);
+const repoRoot = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const moduleCache = new Map();
 
 function defaultMocks(request) {

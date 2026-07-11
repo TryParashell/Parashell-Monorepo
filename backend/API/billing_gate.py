@@ -86,11 +86,14 @@ class BillingGate(CustomLogger):
             return data
 
         balance_usd = float(decision.get("balanceUsd", 0.0) or 0.0)
+        credit_markup = float(decision.get("creditMarkup", 1.0) or 1.0)
         prices = billing_math.model_prices(_price_map(), data.get("model"))
         input_tokens = billing_math.estimate_input_tokens(data)
         input_cost = input_tokens * prices.input
 
-        budget = billing_math.plan_request_budget(balance_usd, input_tokens, prices)
+        budget = billing_math.plan_request_budget(
+            balance_usd, input_tokens, prices, credit_markup
+        )
         if not budget.can_afford:
             raise _insufficient_credits()
 
@@ -103,7 +106,7 @@ class BillingGate(CustomLogger):
 
         data["ps_billing"] = {
             "user_id": user_id,
-            "balance_usd": balance_usd,
+            "raw_budget_usd": billing_math.raw_budget_usd(balance_usd, credit_markup),
             "overages_enabled": False,
             "input_cost": input_cost,
             "output_cost_per_token": prices.output,
@@ -122,10 +125,10 @@ class BillingGate(CustomLogger):
                 yield item
             return
 
-        balance_usd = float(billing.get("balance_usd", 0.0) or 0.0)
+        raw_budget = float(billing.get("raw_budget_usd", 0.0) or 0.0)
         input_cost = float(billing.get("input_cost", 0.0) or 0.0)
         output_cost = float(billing.get("output_cost_per_token", 0.0) or 0.0)
-        budget = balance_usd * billing_math.OUTPUT_SAFETY_FACTOR
+        budget = raw_budget * billing_math.OUTPUT_SAFETY_FACTOR
 
         output_chars = 0
         async for item in response:

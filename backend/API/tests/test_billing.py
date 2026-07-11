@@ -66,6 +66,20 @@ def test_running_cost():
     assert billing_math.running_cost(0.1, 40, 0.001) == pytest.approx(0.11)
 
 
+def test_raw_budget_applies_markup():
+    assert billing_math.raw_budget_usd(1.0, 1.25) == pytest.approx(0.8)
+    assert billing_math.raw_budget_usd(1.0, 0) == 1.0
+    assert billing_math.raw_budget_usd(1.0, 1.0) == 1.0
+
+
+def test_plan_request_budget_markup_reduces_cap():
+    prices = ModelPrices(input=0.0, output=0.001)
+    no_markup = billing_math.plan_request_budget(1.0, 0, prices, 1.0)
+    with_markup = billing_math.plan_request_budget(1.0, 0, prices, 1.25)
+    assert with_markup.can_afford is True
+    assert with_markup.max_output_tokens < no_markup.max_output_tokens
+
+
 class _FakeResponse:
     def __init__(self, status_code, payload):
         self.status_code = status_code
@@ -184,6 +198,29 @@ def test_pre_call_hook_caps_max_tokens_when_overages_off(monkeypatch):
 
     assert result["max_tokens"] == 949
     assert result["ps_billing"]["overages_enabled"] is False
+
+
+def test_pre_call_hook_applies_credit_markup(monkeypatch):
+    _patch_authorize(
+        monkeypatch,
+        {
+            "allowed": True,
+            "overagesEnabled": False,
+            "balanceUsd": 1.0,
+            "creditMarkup": 1.25,
+        },
+    )
+    prices = ModelPrices(input=0.0, output=0.001)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {"openrouter/x": prices})
+    gate = billing_gate.BillingGate()
+    key = SimpleNamespace(user_id="user_1")
+    data = {"model": "openrouter/x", "messages": []}
+
+    result = asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
+
+    expected = billing_math.plan_request_budget(1.0, 0, prices, 1.25).max_output_tokens
+    assert result["max_tokens"] == expected
+    assert result["ps_billing"]["raw_budget_usd"] == pytest.approx(0.8)
 
 
 def test_pre_call_hook_respects_smaller_existing_max_tokens(monkeypatch):

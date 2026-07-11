@@ -2,6 +2,7 @@ import { getUserByWorkosId } from "@/lib/user";
 import { getSubscriptionState } from "@/lib/subscription";
 import { getCreditBalance } from "@/lib/credits";
 import { getPlanBySlug, planAllowsOverages } from "@/lib/plans";
+import { getCreditMarkup } from "@/lib/pricing-markup";
 
 const BALANCE_EPSILON_USD = 0.000001;
 
@@ -10,6 +11,7 @@ export type BillingDecision = {
   reason: "credits" | "overage" | "exhausted" | "no_account";
   balanceUsd: number;
   overagesEnabled: boolean;
+  creditMarkup: number;
   planSlug: string;
   planName: string;
   isActive: boolean;
@@ -56,6 +58,7 @@ export async function authorizeUsage(
     reason,
     balanceUsd,
     overagesEnabled,
+    creditMarkup: getCreditMarkup(),
     planSlug: subscription.planSlug,
     planName: plan?.name ?? "Hobby",
     isActive: subscription.isActive,
