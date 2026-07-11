@@ -78,7 +78,26 @@ def _model_not_priced() -> HTTPException:
     )
 
 
+def _extract_response_cost(kwargs: dict) -> float | None:
+    standard = kwargs.get("standard_logging_object")
+    if isinstance(standard, dict):
+        cost = standard.get("response_cost")
+        if isinstance(cost, (int, float)):
+            return float(cost)
+    cost = kwargs.get("response_cost")
+    if isinstance(cost, (int, float)):
+        return float(cost)
+    return None
+
+
 def _extract_user_id(kwargs: dict) -> str | None:
+    standard = kwargs.get("standard_logging_object")
+    if isinstance(standard, dict):
+        standard_metadata = standard.get("metadata")
+        if isinstance(standard_metadata, dict):
+            value = standard_metadata.get("user_api_key_user_id")
+            if isinstance(value, str) and value:
+                return value
     litellm_params = kwargs.get("litellm_params") or {}
     metadata = litellm_params.get("metadata") or {}
     for key in ("user_api_key_user_id", "user_id"):
@@ -199,20 +218,36 @@ class BillingGate(CustomLogger):
         if not billing_client.billing_enabled():
             return
 
-        cost = kwargs.get("response_cost")
-        if not isinstance(cost, (int, float)) or cost <= 0:
+        cost = _extract_response_cost(kwargs)
+        if cost is None or cost <= 0:
+            _logger.warning(
+                "billing usage skipped: no positive response_cost (cost=%r)", cost
+            )
             return
 
         user_id = _extract_user_id(kwargs)
         if not user_id:
+            _logger.warning(
+                "billing usage skipped: could not extract user_id from success event"
+            )
             return
 
         call_id = kwargs.get("litellm_call_id") or ""
         idempotency_key = f"usage_{call_id}" if call_id else ""
         if not idempotency_key:
+            _logger.warning(
+                "billing usage skipped for %s: missing litellm_call_id", user_id
+            )
             return
 
-        await billing_client.report_usage(user_id, float(cost), idempotency_key)
+        reported = await billing_client.report_usage(user_id, cost, idempotency_key)
+        if reported:
+            _logger.info(
+                "billing usage reported for %s: %.6f usd (key %s)",
+                user_id,
+                cost,
+                idempotency_key,
+            )
 
 
 def _chunk_output_length(chunk) -> int:
