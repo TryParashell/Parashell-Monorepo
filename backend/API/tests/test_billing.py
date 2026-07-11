@@ -282,3 +282,347 @@ def test_success_event_reports_cost(monkeypatch):
     }
     asyncio.run(gate.async_log_success_event(kwargs, None, None, None))
     assert reported["args"] == ("user_1", 0.42, "usage_call-123")
+
+
+def test_estimate_input_tokens_ignores_malformed_messages():
+    data = {
+        "messages": [
+            "not-a-dict",
+            {"role": "user"},
+            {"role": "user", "content": None},
+            {"role": "user", "content": [{"type": "image"}, {"text": "abcd"}]},
+            {"role": "user", "content": 12345},
+        ]
+    }
+    assert billing_math.estimate_input_tokens(data) == 1
+
+
+def test_estimate_input_tokens_empty():
+    assert billing_math.estimate_input_tokens({}) == 0
+    assert billing_math.estimate_input_tokens({"messages": []}) == 0
+
+
+def test_estimate_input_tokens_prompt_field():
+    assert billing_math.estimate_input_tokens({"prompt": "a" * 8}) == 2
+
+
+def test_load_price_map_missing_file(tmp_path):
+    assert billing_math.load_price_map(str(tmp_path / "nope.yaml")) == {}
+
+
+def test_load_price_map_malformed_yaml(tmp_path):
+    config = tmp_path / "bad.yaml"
+    config.write_text("model_list: [unclosed", encoding="utf-8")
+    assert billing_math.load_price_map(str(config)) == {}
+
+
+def test_load_price_map_skips_bad_entries(tmp_path):
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "model_list:\n"
+        "  - not-a-dict\n"
+        "  - model_name: 123\n"
+        "  - model_name: openrouter/ok\n"
+        "    litellm_params:\n"
+        "      input_cost_per_token: not-a-number\n",
+        encoding="utf-8",
+    )
+    prices = billing_math.load_price_map(str(config))
+    assert list(prices.keys()) == ["openrouter/ok"]
+    assert prices["openrouter/ok"].input == 0.0
+    assert prices["openrouter/ok"].output == 0.0
+
+
+def test_model_prices_unknown_model_defaults_zero():
+    prices = {"openrouter/x": ModelPrices(input=1.0, output=2.0)}
+    assert billing_math.model_prices(prices, "missing") == ModelPrices(0.0, 0.0)
+    assert billing_math.model_prices(prices, None) == ModelPrices(0.0, 0.0)
+
+
+def test_plan_request_budget_zero_balance_rejected():
+    prices = ModelPrices(input=0.0, output=0.001)
+    budget = billing_math.plan_request_budget(0.0, 0, prices, 1.0)
+    assert budget.can_afford is False
+
+
+def test_plan_request_budget_negative_markup_falls_back():
+    prices = ModelPrices(input=0.0, output=0.001)
+    baseline = billing_math.plan_request_budget(1.0, 0, prices, 1.0)
+    negative = billing_math.plan_request_budget(1.0, 0, prices, -3.0)
+    assert negative.max_output_tokens == baseline.max_output_tokens
+
+
+def test_plan_request_budget_exactly_min_tokens_boundary():
+    prices = ModelPrices(input=0.0, output=0.01)
+    balance = billing_math.MIN_OUTPUT_TOKENS * 0.01 / billing_math.OUTPUT_SAFETY_FACTOR
+    budget = billing_math.plan_request_budget(balance + 1e-9, 0, prices, 1.0)
+    assert budget.can_afford is True
+    assert budget.max_output_tokens >= billing_math.MIN_OUTPUT_TOKENS
+
+
+def _chunk(text):
+    return SimpleNamespace(
+        choices=[SimpleNamespace(delta=SimpleNamespace(content=text))]
+    )
+
+
+async def _aiter(items):
+    for item in items:
+        yield item
+
+
+def _drain(async_gen):
+    async def run():
+        collected = []
+        async for item in async_gen:
+            collected.append(item)
+        return collected
+
+    return asyncio.run(run())
+
+
+def test_streaming_hook_passthrough_without_billing_context():
+    gate = billing_gate.BillingGate()
+    chunks = [_chunk("a"), _chunk("b")]
+    result = _drain(
+        gate.async_post_call_streaming_iterator_hook(None, _aiter(chunks), {})
+    )
+    assert result == chunks
+
+
+def test_streaming_hook_passthrough_when_overages_enabled():
+    gate = billing_gate.BillingGate()
+    chunks = [_chunk("a" * 100), _chunk("b" * 100)]
+    request_data = {"ps_billing": {"overages_enabled": True}}
+    result = _drain(
+        gate.async_post_call_streaming_iterator_hook(None, _aiter(chunks), request_data)
+    )
+    assert result == chunks
+
+
+def test_streaming_hook_cuts_off_when_budget_exceeded():
+    gate = billing_gate.BillingGate()
+    chunks = [_chunk("aaaa"), _chunk("bbbb"), _chunk("cccc")]
+    request_data = {
+        "ps_billing": {
+            "overages_enabled": False,
+            "raw_budget_usd": 0.001,
+            "input_cost": 0.0,
+            "output_cost_per_token": 0.001,
+        }
+    }
+    result = _drain(
+        gate.async_post_call_streaming_iterator_hook(None, _aiter(chunks), request_data)
+    )
+    assert len(result) == 1
+
+
+def test_streaming_hook_no_cutoff_without_output_price():
+    gate = billing_gate.BillingGate()
+    chunks = [_chunk("aaaa"), _chunk("bbbb")]
+    request_data = {
+        "ps_billing": {
+            "overages_enabled": False,
+            "raw_budget_usd": 0.0,
+            "input_cost": 0.0,
+            "output_cost_per_token": 0.0,
+        }
+    }
+    result = _drain(
+        gate.async_post_call_streaming_iterator_hook(None, _aiter(chunks), request_data)
+    )
+    assert result == chunks
+
+
+def test_chunk_output_length_handles_missing_fields():
+    assert billing_gate._chunk_output_length(SimpleNamespace(choices=[])) == 0
+    assert billing_gate._chunk_output_length(SimpleNamespace(choices=None)) == 0
+    assert billing_gate._chunk_output_length(object()) == 0
+    assert billing_gate._chunk_output_length(_chunk("hello")) == 5
+
+
+def test_pre_call_hook_skips_non_completion_call_types(monkeypatch):
+    called = {"authorize": False}
+
+    async def fake_authorize(user_id):
+        called["authorize"] = True
+        return {"allowed": False}
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "authorize", fake_authorize)
+    gate = billing_gate.BillingGate()
+    key = SimpleNamespace(user_id="user_1")
+    data = {"model": "openrouter/x", "input": "hi"}
+
+    result = asyncio.run(gate.async_pre_call_hook(key, None, data, "embedding"))
+    assert result is data
+    assert called["authorize"] is False
+
+
+def test_pre_call_hook_passthrough_without_user_id(monkeypatch):
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    gate = billing_gate.BillingGate()
+    key = SimpleNamespace(user_id=None)
+    data = {"model": "openrouter/x", "messages": []}
+    result = asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
+    assert result is data
+
+
+def test_pre_call_hook_fail_open_when_authorize_none(monkeypatch):
+    async def fake_authorize(user_id):
+        return None
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "authorize", fake_authorize)
+    gate = billing_gate.BillingGate()
+    key = SimpleNamespace(user_id="user_1")
+    data = {"model": "openrouter/x", "messages": []}
+    result = asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
+    assert result is data
+    assert "ps_billing" not in result
+
+
+def test_pre_call_hook_rejects_when_input_alone_exceeds_budget(monkeypatch):
+    _patch_authorize(
+        monkeypatch,
+        {
+            "allowed": True,
+            "overagesEnabled": False,
+            "balanceUsd": 0.01,
+            "creditMarkup": 1.0,
+        },
+    )
+    prices = ModelPrices(input=0.001, output=0.001)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {"openrouter/x": prices})
+    gate = billing_gate.BillingGate()
+    key = SimpleNamespace(user_id="user_1")
+    data = {
+        "model": "openrouter/x",
+        "messages": [{"role": "user", "content": "x" * 400}],
+    }
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
+    assert excinfo.value.status_code == 402
+
+
+def test_success_event_skips_zero_and_negative_cost(monkeypatch):
+    calls = []
+
+    async def fake_report(user_id, amount, key):
+        calls.append((user_id, amount, key))
+        return True
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "report_usage", fake_report)
+    gate = billing_gate.BillingGate()
+
+    for cost in (0, -0.5, None, "nan"):
+        kwargs = {
+            "response_cost": cost,
+            "litellm_call_id": "c1",
+            "litellm_params": {"metadata": {"user_api_key_user_id": "user_1"}},
+        }
+        asyncio.run(gate.async_log_success_event(kwargs, None, None, None))
+    assert calls == []
+
+
+def test_success_event_skips_without_user_id(monkeypatch):
+    calls = []
+
+    async def fake_report(user_id, amount, key):
+        calls.append((user_id, amount, key))
+        return True
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "report_usage", fake_report)
+    gate = billing_gate.BillingGate()
+    kwargs = {"response_cost": 0.5, "litellm_call_id": "c1", "litellm_params": {}}
+    asyncio.run(gate.async_log_success_event(kwargs, None, None, None))
+    assert calls == []
+
+
+def test_success_event_extracts_user_from_proxy_body(monkeypatch):
+    calls = []
+
+    async def fake_report(user_id, amount, key):
+        calls.append((user_id, amount, key))
+        return True
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "report_usage", fake_report)
+    gate = billing_gate.BillingGate()
+    kwargs = {
+        "response_cost": 0.5,
+        "litellm_call_id": "c1",
+        "litellm_params": {"proxy_server_request": {"body": {"user": "user_9"}}},
+    }
+    asyncio.run(gate.async_log_success_event(kwargs, None, None, None))
+    assert calls == [("user_9", 0.5, "usage_c1")]
+
+
+class _RaisingAsyncClient:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def post(self, *args, **kwargs):
+        raise billing_client.httpx.ConnectError("boom")
+
+
+def test_authorize_returns_none_on_transport_error(monkeypatch):
+    monkeypatch.setenv("INTERNAL_BILLING_SECRET", "s")
+    monkeypatch.setenv("ACCOUNT_DASHBOARD_URL", "http://localhost:3000")
+    billing_client._dashboard_base_url.cache_clear()
+    monkeypatch.setattr(billing_client.httpx, "AsyncClient", _RaisingAsyncClient)
+    assert asyncio.run(billing_client.authorize("user_1")) is None
+
+
+def test_authorize_returns_none_on_non_200(monkeypatch):
+    _configure_billing(monkeypatch)
+    _FakeAsyncClient.status_code = 500
+    _FakeAsyncClient.payload = {"error": "boom"}
+    assert asyncio.run(billing_client.authorize("user_1")) is None
+
+
+def test_authorize_returns_none_on_invalid_json(monkeypatch):
+    _configure_billing(monkeypatch)
+    _FakeAsyncClient.status_code = 200
+    _FakeAsyncClient.payload = None
+    assert asyncio.run(billing_client.authorize("user_1")) is None
+
+
+def test_authorize_returns_none_for_empty_user(monkeypatch):
+    _configure_billing(monkeypatch)
+    assert asyncio.run(billing_client.authorize("")) is None
+
+
+def test_report_usage_returns_false_on_non_200(monkeypatch):
+    _configure_billing(monkeypatch)
+    _FakeAsyncClient.status_code = 500
+    _FakeAsyncClient.payload = {}
+    assert asyncio.run(billing_client.report_usage("user_1", 0.5, "k")) is False
+
+
+def test_report_usage_returns_false_without_key(monkeypatch):
+    _configure_billing(monkeypatch)
+    assert asyncio.run(billing_client.report_usage("user_1", 0.5, "")) is False
+
+
+def test_billing_enabled_reflects_env(monkeypatch):
+    monkeypatch.delenv("INTERNAL_BILLING_SECRET", raising=False)
+    assert billing_client.billing_enabled() is False
+    monkeypatch.setenv("INTERNAL_BILLING_SECRET", "s")
+    assert billing_client.billing_enabled() is True
+
+
+def test_scheme_for_host_variants():
+    assert billing_client._scheme_for_host("localhost:3000") == "http://"
+    assert billing_client._scheme_for_host("127.0.0.1:3000") == "http://"
+    assert billing_client._scheme_for_host("dash.parashell.cloud") == "https://"
+    assert billing_client._scheme_for_host("https://dash.parashell.cloud") == ""
