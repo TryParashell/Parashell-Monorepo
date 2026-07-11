@@ -32,11 +32,7 @@ const PLACEHOLDER_NAME = "New chat";
 const PLACEHOLDER_ICON = "Chat";
 const REVEAL_DURATION = 1.4;
 const REVEAL_DELAY = 0.12;
-const REVEAL_COLORS = [
-  "var(--ps-accent)",
-  "var(--ps-accent-2)",
-  "var(--ps-link)",
-];
+const REVEAL_COLORS = ["var(--muted-foreground)", "var(--foreground)"];
 const FRESH_SESSION_MS = 4000;
 
 function TitleIconMorph({ iconName }: { iconName: string }) {

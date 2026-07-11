@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import threading
 from contextlib import contextmanager
@@ -8,6 +9,8 @@ from camoufox.sync_api import Camoufox
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from core import HubbleError
+
+logger = logging.getLogger("hubble.browser")
 
 _BROWSER_LOCK = threading.Lock()
 _NAV_TIMEOUT_MS = 60_000
@@ -47,6 +50,7 @@ def _require_browser_installed(target: str) -> None:
 
         camoufox_path(download_if_missing=False)
     except Exception as exc:
+        logger.exception("camoufox browser binary unavailable for %s", target)
         raise HubbleError(503, f"{target} is temporarily unavailable") from exc
 
 
@@ -60,6 +64,7 @@ def session(target: str):
         except HubbleError:
             raise
         except Exception as exc:
+            logger.exception("browser session failed for %s", target)
             raise HubbleError(502, f"couldn't reach {target}") from exc
 
 
@@ -71,6 +76,13 @@ def navigate(page, url: str, content_selector: str) -> str:
             page.wait_for_timeout(_SETTLE_MS)
             return page.content()
         except PlaywrightTimeoutError:
+            logger.warning(
+                "selector %s timed out on %s (attempt %d/%d)",
+                content_selector,
+                url,
+                attempt + 1,
+                _CHALLENGE_ATTEMPTS,
+            )
             page.wait_for_timeout(2_000)
             content = page.content()
             marker = content_selector.lstrip("#.")

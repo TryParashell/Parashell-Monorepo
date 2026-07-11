@@ -1,5 +1,7 @@
 import json
+import logging
 import os
+import sys
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from urllib.error import HTTPError, URLError
@@ -8,6 +10,7 @@ from urllib.request import Request as UrlRequest, urlopen
 import jwt
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 
 import docs as docs_module
 import forum as forum_module
@@ -44,6 +47,27 @@ def _split_csv(value: str | None) -> frozenset[str]:
     if not value:
         return frozenset()
     return frozenset(item.strip() for item in value.split(",") if item.strip())
+
+
+logger = logging.getLogger("hubble")
+
+
+def _configure_logging() -> None:
+    level_name = _env("HUBBLE_LOG_LEVEL", "INFO").upper()
+    logger.setLevel(getattr(logging, level_name, logging.INFO))
+    if not logger.handlers:
+        handler = logging.StreamHandler(sys.stdout)
+        handler.setFormatter(
+            logging.Formatter(
+                "%(asctime)s %(levelname)s %(name)s %(message)s",
+                datefmt="%Y-%m-%dT%H:%M:%S%z",
+            )
+        )
+        logger.addHandler(handler)
+    logger.propagate = False
+
+
+_configure_logging()
 
 
 @lru_cache(maxsize=1)
@@ -232,7 +256,7 @@ def _gather_one(source: Source, keywords: list[str], limit: int) -> SourceResult
 @app.post("/gather-context", response_model=GatherContextResult)
 async def gather_context(payload: GatherContextRequest, request: Request):
     settings: Settings = request.app.state.settings
-    _authorized_user(request, settings)
+    user_id = _authorized_user(request, settings)
 
     try:
         sources = payload.parsed_sources()
@@ -240,14 +264,39 @@ async def gather_context(payload: GatherContextRequest, request: Request):
     except HubbleError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
+    logger.info(
+        "gather_context start user=%s sources=%s keywords=%s limit=%s",
+        user_id,
+        [source.value for source in sources],
+        keywords,
+        payload.limit,
+    )
+
     results: list[SourceResult] = []
-    try:
-        for source in sources:
+    for source in sources:
+        try:
             results.append(
                 await run_in_threadpool(_gather_one, source, keywords, payload.limit)
             )
-    except HubbleError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+        except HubbleError as exc:
+            logger.exception(
+                "gather_context source failed user=%s source=%s status=%s keywords=%s",
+                user_id,
+                source.value,
+                exc.status_code,
+                keywords,
+            )
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+        except Exception as exc:
+            logger.exception(
+                "gather_context source crashed user=%s source=%s keywords=%s",
+                user_id,
+                source.value,
+                keywords,
+            )
+            raise HTTPException(
+                status_code=500, detail="internal error while gathering context"
+            ) from exc
 
     return GatherContextResult(keywords=keywords, limit=payload.limit, results=results)
 
@@ -330,10 +379,33 @@ def _get_article(payload: GetArticleRequest, source: Source) -> GetArticleResult
 @app.post("/get-article", response_model=GetArticleResult)
 async def get_article(payload: GetArticleRequest, request: Request):
     settings: Settings = request.app.state.settings
-    _authorized_user(request, settings)
+    user_id = _authorized_user(request, settings)
 
     try:
         source = payload.parsed_source()
         return await run_in_threadpool(_get_article, payload, source)
     except HubbleError as exc:
+        logger.exception(
+            "get_article failed user=%s source=%s article=%s status=%s",
+            user_id,
+            payload.source,
+            payload.article,
+            exc.status_code,
+        )
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except Exception as exc:
+        logger.exception(
+            "get_article crashed user=%s source=%s article=%s",
+            user_id,
+            payload.source,
+            payload.article,
+        )
+        raise HTTPException(
+            status_code=500, detail="internal error while reading article"
+        ) from exc
+
+
+@app.exception_handler(Exception)
+async def _log_unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=500, content={"detail": "internal server error"})

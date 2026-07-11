@@ -90,9 +90,8 @@ export function DiaTextReveal({
   return (
     <LazyMotion features={domAnimation}>
       <m.span
-        className={cn("align-bottom leading-[100%] text-inherit", className)}
+        className={cn("text-inherit", className)}
         style={{
-          transform: "translateY(-2px)",
           color: "transparent",
           backgroundClip: "text",
           WebkitBackgroundClip: "text",

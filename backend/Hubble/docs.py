@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import ssl
 from urllib.error import HTTPError, URLError
@@ -13,6 +14,8 @@ from core import (
     parse_docs_index,
     rank_summaries,
 )
+
+logger = logging.getLogger("hubble.docs")
 
 _MINTLIFY_SEARCH_BASE = "https://api.mintlify.com/discovery/v1/search/"
 _MINTLIFY_MAX_PAGE_SIZE = 50
@@ -63,9 +66,15 @@ def _get(url: str) -> str:
     except HTTPError as exc:
         if exc.code == 404:
             raise HubbleError(404, "the requested Parashell docs page was not found")
-        raise HubbleError(502, "the Parashell documentation site returned an error")
-    except (URLError, OSError, ValueError):
-        raise HubbleError(502, "failed to reach the Parashell documentation site")
+        logger.exception("parashell docs GET failed url=%s status=%s", url, exc.code)
+        raise HubbleError(
+            502, "the Parashell documentation site returned an error"
+        ) from exc
+    except (URLError, OSError, ValueError) as exc:
+        logger.exception("parashell docs GET errored url=%s", url)
+        raise HubbleError(
+            502, "failed to reach the Parashell documentation site"
+        ) from exc
 
 
 def _derive_title(path: str, metadata: dict) -> str:
@@ -109,12 +118,25 @@ def _search_via_api(keywords: list[str], limit: int) -> list[ArticleSummary]:
             payload = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
         if exc.code in (401, 403):
+            logger.exception(
+                "parashell docs search unauthorized domain=%s status=%s",
+                domain,
+                exc.code,
+            )
             raise HubbleError(
                 502, "not authorized to query the Parashell documentation"
-            )
-        raise HubbleError(502, "the Parashell documentation search returned an error")
-    except (URLError, OSError, ValueError):
-        raise HubbleError(502, "failed to reach the Parashell documentation search")
+            ) from exc
+        logger.exception(
+            "parashell docs search failed domain=%s status=%s", domain, exc.code
+        )
+        raise HubbleError(
+            502, "the Parashell documentation search returned an error"
+        ) from exc
+    except (URLError, OSError, ValueError) as exc:
+        logger.exception("parashell docs search errored domain=%s", domain)
+        raise HubbleError(
+            502, "failed to reach the Parashell documentation search"
+        ) from exc
 
     if not isinstance(payload, list):
         raise HubbleError(502, "the Parashell documentation search was malformed")
