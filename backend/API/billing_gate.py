@@ -224,7 +224,18 @@ class BillingGate(CustomLogger):
             raise
 
     async def _report_success_usage(self, kwargs: dict):
+        _logger.info(
+            "billing success event fired (model=%s, call_id=%s, stream=%s, enabled=%s)",
+            kwargs.get("model"),
+            kwargs.get("litellm_call_id"),
+            kwargs.get("stream"),
+            billing_client.billing_enabled(),
+        )
         if not billing_client.billing_enabled():
+            _logger.warning(
+                "billing usage skipped: billing disabled "
+                "(INTERNAL_BILLING_SECRET not set)"
+            )
             return
 
         cost = _extract_response_cost(kwargs)

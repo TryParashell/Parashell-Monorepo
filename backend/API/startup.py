@@ -156,6 +156,7 @@ config = {
     "general_settings": {
         "master_key": "os.environ/LITELLM_MASTER_KEY",
         "custom_auth": "custom_auth.user_api_key_auth",
+        "always_include_stream_usage": True,
     },
     "litellm_settings": {
         "request_timeout": 600,
