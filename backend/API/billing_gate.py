@@ -44,6 +44,21 @@ def _insufficient_credits() -> HTTPException:
     )
 
 
+def _billing_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail={
+            "error": {
+                "message": (
+                    "Billing is temporarily unavailable. Please try again shortly."
+                ),
+                "type": "billing_unavailable",
+                "code": "billing_unavailable",
+            }
+        },
+    )
+
+
 def _model_not_priced() -> HTTPException:
     return HTTPException(
         status_code=502,
@@ -95,7 +110,9 @@ class BillingGate(CustomLogger):
 
         decision = await billing_client.authorize(user_id)
         if decision is None:
-            return data
+            if billing_client.fail_open():
+                return data
+            raise _billing_unavailable()
 
         if not decision.get("allowed", False):
             raise _insufficient_credits()
@@ -106,7 +123,7 @@ class BillingGate(CustomLogger):
         balance_usd = float(decision.get("balanceUsd", 0.0) or 0.0)
         credit_markup = float(decision.get("creditMarkup", 1.0) or 1.0)
         prices = billing_math.model_prices(_price_map(), data.get("model"))
-        if prices is None:
+        if not billing_math.is_priced(prices):
             raise _model_not_priced()
 
         input_tokens = billing_math.estimate_input_tokens(data)

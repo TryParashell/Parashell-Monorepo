@@ -368,8 +368,42 @@ def test_load_price_map_skips_bad_entries(tmp_path):
     )
     prices = billing_math.load_price_map(str(config))
     assert list(prices.keys()) == ["openrouter/ok"]
-    assert prices["openrouter/ok"].input == 0.0
-    assert prices["openrouter/ok"].output == 0.0
+    assert prices["openrouter/ok"].input is None
+    assert prices["openrouter/ok"].output is None
+    assert billing_math.is_priced(prices["openrouter/ok"]) is False
+
+
+def test_is_priced_distinguishes_free_from_unpriced():
+    assert billing_math.is_priced(ModelPrices(input=0.0, output=0.0)) is True
+    assert billing_math.is_priced(ModelPrices(input=0.0, output=None)) is False
+    assert billing_math.is_priced(ModelPrices(input=None, output=0.001)) is False
+    assert billing_math.is_priced(None) is False
+
+
+def test_plan_request_budget_rejects_unpriced():
+    assert (
+        billing_math.plan_request_budget(
+            5.0, 0, ModelPrices(input=0.0, output=None), 1.0
+        ).can_afford
+        is False
+    )
+
+
+def test_load_price_map_free_model_is_priced(tmp_path):
+    config = tmp_path / "free.yaml"
+    config.write_text(
+        "model_list:\n"
+        "  - model_name: openrouter/free\n"
+        "    litellm_params:\n"
+        "      input_cost_per_token: 0\n"
+        "      output_cost_per_token: 0\n",
+        encoding="utf-8",
+    )
+    prices = billing_math.load_price_map(str(config))
+    assert billing_math.is_priced(prices["openrouter/free"]) is True
+    budget = billing_math.plan_request_budget(0.0, 10, prices["openrouter/free"], 1.0)
+    assert budget.can_afford is True
+    assert budget.max_output_tokens is None
 
 
 def test_model_prices_unknown_returns_none():
@@ -508,18 +542,47 @@ def test_pre_call_hook_passthrough_without_user_id(monkeypatch):
     assert result is data
 
 
-def test_pre_call_hook_fail_open_when_authorize_none(monkeypatch):
+def test_pre_call_hook_fails_closed_when_authorize_none(monkeypatch):
     async def fake_authorize(user_id):
         return None
 
+    monkeypatch.delenv("BILLING_FAIL_OPEN", raising=False)
     monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
     monkeypatch.setattr(billing_client, "authorize", fake_authorize)
     gate = billing_gate.BillingGate()
     key = SimpleNamespace(user_id="user_1")
     data = {"model": "openrouter/x", "messages": []}
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
+    assert excinfo.value.status_code == 503
+    assert excinfo.value.detail["error"]["code"] == "billing_unavailable"
+
+
+def test_pre_call_hook_fail_open_when_configured(monkeypatch):
+    async def fake_authorize(user_id):
+        return None
+
+    monkeypatch.setenv("BILLING_FAIL_OPEN", "true")
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "authorize", fake_authorize)
+    gate = billing_gate.BillingGate()
+    key = SimpleNamespace(user_id="user_1")
+    data = {"model": "openrouter/x", "messages": []}
+
     result = asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
     assert result is data
     assert "ps_billing" not in result
+
+
+def test_fail_open_env_parsing(monkeypatch):
+    monkeypatch.delenv("BILLING_FAIL_OPEN", raising=False)
+    assert billing_client.fail_open() is False
+    for value in ("1", "true", "TRUE", "yes", "on"):
+        monkeypatch.setenv("BILLING_FAIL_OPEN", value)
+        assert billing_client.fail_open() is True
+    monkeypatch.setenv("BILLING_FAIL_OPEN", "no")
+    assert billing_client.fail_open() is False
 
 
 def test_pre_call_hook_rejects_when_input_alone_exceeds_budget(monkeypatch):
@@ -780,3 +843,23 @@ def test_report_usage_no_retry_on_client_error(monkeypatch):
     ok = asyncio.run(billing_client.report_usage("user_1", 0.5, "k"))
     assert ok is False
     assert _SequenceAsyncClient.calls == 1
+
+
+def test_pre_call_hook_rejects_present_but_unpriced_output(monkeypatch):
+    _patch_authorize(
+        monkeypatch,
+        {"allowed": True, "overagesEnabled": False, "balanceUsd": 5.0},
+    )
+    monkeypatch.setattr(
+        billing_gate,
+        "_price_map",
+        lambda: {"openrouter/x": ModelPrices(input=0.0, output=None)},
+    )
+    gate = billing_gate.BillingGate()
+    key = SimpleNamespace(user_id="user_1")
+    data = {"model": "openrouter/x", "messages": []}
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
+    assert excinfo.value.status_code == 502
+    assert excinfo.value.detail["error"]["code"] == "model_not_priced"

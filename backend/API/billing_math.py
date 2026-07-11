@@ -13,14 +13,18 @@ _IMAGE_PART_TYPES = {"image_url", "input_image", "image", "image_file"}
 
 @dataclass(frozen=True)
 class ModelPrices:
-    input: float
-    output: float
+    input: float | None
+    output: float | None
 
 
 @dataclass(frozen=True)
 class RequestBudget:
     can_afford: bool
     max_output_tokens: int | None
+
+
+def is_priced(prices: "ModelPrices | None") -> bool:
+    return prices is not None and prices.input is not None and prices.output is not None
 
 
 def load_price_map(config_path: str) -> dict[str, ModelPrices]:
@@ -44,8 +48,10 @@ def load_price_map(config_path: str) -> dict[str, ModelPrices]:
         input_cost = params.get("input_cost_per_token")
         output_cost = params.get("output_cost_per_token")
         prices[name] = ModelPrices(
-            input=float(input_cost) if isinstance(input_cost, (int, float)) else 0.0,
-            output=float(output_cost) if isinstance(output_cost, (int, float)) else 0.0,
+            input=float(input_cost) if isinstance(input_cost, (int, float)) else None,
+            output=(
+                float(output_cost) if isinstance(output_cost, (int, float)) else None
+            ),
         )
     return prices
 
@@ -110,6 +116,9 @@ def plan_request_budget(
     prices: ModelPrices,
     credit_markup: float = 1.0,
 ) -> RequestBudget:
+    if prices.input is None or prices.output is None:
+        return RequestBudget(can_afford=False, max_output_tokens=None)
+
     budget = raw_budget_usd(balance_usd, credit_markup)
     input_cost = input_tokens * prices.input
 

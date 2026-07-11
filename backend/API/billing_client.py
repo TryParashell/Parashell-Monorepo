@@ -95,6 +95,10 @@ def billing_enabled() -> bool:
     return bool(_env("INTERNAL_BILLING_SECRET"))
 
 
+def fail_open() -> bool:
+    return _env("BILLING_FAIL_OPEN").lower() in ("1", "true", "yes", "on")
+
+
 async def _resolve_target() -> tuple[str, str] | None:
     try:
         base_url = await asyncio.to_thread(_dashboard_base_url)
