@@ -113,6 +113,42 @@ def _extract_user_id(kwargs: dict) -> str | None:
     return None
 
 
+def _usage_tokens(usage) -> tuple[int, int]:
+    prompt = getattr(usage, "prompt_tokens", None)
+    completion = getattr(usage, "completion_tokens", None)
+    if prompt is None and isinstance(usage, dict):
+        prompt = usage.get("prompt_tokens")
+        completion = usage.get("completion_tokens")
+    try:
+        return int(prompt or 0), int(completion or 0)
+    except (TypeError, ValueError):
+        return 0, 0
+
+
+def _cost_from_usage(model, usage) -> float | None:
+    if usage is None:
+        return None
+    prices = billing_math.model_prices(_price_map(), model)
+    if not billing_math.is_priced(prices):
+        return None
+    prompt_tokens, completion_tokens = _usage_tokens(usage)
+    if prompt_tokens <= 0 and completion_tokens <= 0:
+        return None
+    return prompt_tokens * prices.input + completion_tokens * prices.output
+
+
+def _resolve_cost(model, response) -> float | None:
+    hidden = getattr(response, "_hidden_params", None)
+    if isinstance(hidden, dict):
+        cost = hidden.get("response_cost")
+        if isinstance(cost, (int, float)) and cost > 0:
+            return float(cost)
+    usage = getattr(response, "usage", None)
+    if usage is None and isinstance(response, dict):
+        usage = response.get("usage")
+    return _cost_from_usage(model, usage)
+
+
 class BillingGate(CustomLogger):
     async def async_pre_call_hook(
         self,
@@ -185,6 +221,21 @@ class BillingGate(CustomLogger):
         }
         return data
 
+    async def async_post_call_success_hook(self, data, user_api_key_dict, response):
+        try:
+            if not billing_client.billing_enabled():
+                return response
+            user_id = getattr(user_api_key_dict, "user_id", None)
+            model = data.get("model") if isinstance(data, dict) else None
+            cost = _resolve_cost(model, response)
+            call_id = data.get("litellm_call_id") if isinstance(data, dict) else None
+            await self._do_report(user_id, cost, call_id, model, "post_call")
+        except Exception:
+            _logger.exception(
+                "billing usage reporting crashed in async_post_call_success_hook"
+            )
+        return response
+
     async def async_post_call_streaming_iterator_hook(
         self,
         user_api_key_dict,
@@ -192,27 +243,79 @@ class BillingGate(CustomLogger):
         request_data: dict,
     ):
         billing = request_data.get("ps_billing")
-        if not billing or billing.get("overages_enabled", True):
-            async for item in response:
-                yield item
-            return
-
-        raw_budget = float(billing.get("raw_budget_usd", 0.0) or 0.0)
-        input_cost = float(billing.get("input_cost", 0.0) or 0.0)
-        output_cost = float(billing.get("output_cost_per_token", 0.0) or 0.0)
+        cap_enabled = bool(billing) and not billing.get("overages_enabled", True)
+        raw_budget = (
+            float(billing.get("raw_budget_usd", 0.0) or 0.0) if billing else 0.0
+        )
+        input_cost = float(billing.get("input_cost", 0.0) or 0.0) if billing else 0.0
+        output_cost = (
+            float(billing.get("output_cost_per_token", 0.0) or 0.0) if billing else 0.0
+        )
         budget = raw_budget * billing_math.OUTPUT_SAFETY_FACTOR
 
         output_chars = 0
+        final_usage = None
         async for item in response:
             yield item
-            if output_cost <= 0:
-                continue
-            output_chars += _chunk_output_length(item)
-            if (
-                billing_math.running_cost(input_cost, output_chars, output_cost)
-                >= budget
-            ):
-                return
+            item_usage = getattr(item, "usage", None)
+            if item_usage is not None:
+                final_usage = item_usage
+            if cap_enabled and output_cost > 0:
+                output_chars += _chunk_output_length(item)
+                if (
+                    billing_math.running_cost(input_cost, output_chars, output_cost)
+                    >= budget
+                ):
+                    break
+
+        try:
+            user_id = getattr(user_api_key_dict, "user_id", None)
+            model = (
+                request_data.get("model") if isinstance(request_data, dict) else None
+            )
+            cost = _cost_from_usage(model, final_usage)
+            call_id = (
+                request_data.get("litellm_call_id")
+                if isinstance(request_data, dict)
+                else None
+            )
+            await self._do_report(user_id, cost, call_id, model, "stream")
+        except Exception:
+            _logger.exception(
+                "billing usage reporting crashed in streaming iterator hook"
+            )
+
+    async def _do_report(self, user_id, cost, call_id, model, source):
+        if not billing_client.billing_enabled():
+            return
+        if not user_id:
+            _logger.warning("billing usage skipped (%s): no user_id", source)
+            return
+        if cost is None or cost <= 0:
+            _logger.warning(
+                "billing usage skipped (%s) for %s: no positive cost (model=%r)",
+                source,
+                user_id,
+                model,
+            )
+            return
+        key = f"usage_{call_id}" if call_id else ""
+        if not key:
+            _logger.warning(
+                "billing usage skipped (%s) for %s: missing litellm_call_id",
+                source,
+                user_id,
+            )
+            return
+        _logger.info(
+            "billing usage reporting (%s) for %s: %.6f usd (key %s, model %s)",
+            source,
+            user_id,
+            cost,
+            key,
+            model,
+        )
+        await billing_client.report_usage(user_id, cost, key)
 
     async def async_log_success_event(self, kwargs, response_obj, start_time, end_time):
         try:
