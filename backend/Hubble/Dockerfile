@@ -1,4 +1,4 @@
-FROM python:3.12-slim AS fetch
+FROM python:3.12-slim-bookworm AS fetch
 
 ENV PIP_NO_CACHE_DIR=1 \
     XDG_CACHE_HOME=/opt/camoufox-cache
@@ -12,7 +12,7 @@ COPY bake_split.py /tmp/bake_split.py
 RUN python /tmp/bake_split.py /opt/camoufox-cache/camoufox /buckets 10
 
 
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
