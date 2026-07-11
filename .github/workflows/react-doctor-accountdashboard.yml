@@ -1,0 +1,67 @@
+name: React Doctor (Account Dashboard)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "accountDashboard/**"
+      - ".github/workflows/react-doctor-accountdashboard.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "accountDashboard/**"
+      - ".github/workflows/react-doctor-accountdashboard.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: react-doctor-accountdashboard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  doctor:
+    name: React Doctor (Account Dashboard)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Set up pnpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.7.0 --activate
+
+      - name: Locate pnpm store
+        id: pnpm-store
+        shell: bash
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore pnpm store cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-react-doctor-accountDashboard-${{ hashFiles('accountDashboard/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-react-doctor-accountDashboard-
+
+      - name: Install dependencies
+        working-directory: accountDashboard
+        run: pnpm install --frozen-lockfile
+
+      - name: Run React Doctor changed-scope regression scan
+        working-directory: accountDashboard
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || format('{0}^', github.sha) }}
+        run: npx react-doctor@latest --verbose --scope changed --base "$BASE_REF"

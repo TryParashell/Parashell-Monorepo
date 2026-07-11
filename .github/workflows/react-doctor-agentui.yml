@@ -1,4 +1,4 @@
-name: React Doctor
+name: React Doctor (AgentUI)
 
 on:
   push:
@@ -6,48 +6,25 @@ on:
       - main
     paths:
       - "agentUi/**"
-      - "accountDashboard/**"
-      - "landingPage/**"
-      - "landingPageOld/**"
-      - ".github/workflows/react-doctor.yml"
+      - ".github/workflows/react-doctor-agentui.yml"
   pull_request:
     branches:
       - main
     paths:
       - "agentUi/**"
-      - "accountDashboard/**"
-      - "landingPage/**"
-      - "landingPageOld/**"
-      - ".github/workflows/react-doctor.yml"
+      - ".github/workflows/react-doctor-agentui.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: react-doctor-${{ github.ref }}
+  group: react-doctor-agentui-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   doctor:
-    name: React Doctor (${{ matrix.app.name }})
+    name: React Doctor (AgentUI)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        app:
-          - name: AgentUI
-            directory: agentUi
-            lockfile: agentUi/pnpm-lock.yaml
-          - name: Account Dashboard
-            directory: accountDashboard
-            lockfile: accountDashboard/pnpm-lock.yaml
-          - name: Landing Page
-            directory: landingPage
-            lockfile: landingPage/pnpm-lock.yaml
-          - name: Landing Page Old
-            directory: landingPageOld
-            lockfile: landingPageOld/pnpm-lock.yaml
-
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -75,16 +52,16 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
-          key: ${{ runner.os }}-pnpm-react-doctor-${{ matrix.app.directory }}-${{ hashFiles(matrix.app.lockfile) }}
+          key: ${{ runner.os }}-pnpm-react-doctor-agentUi-${{ hashFiles('agentUi/pnpm-lock.yaml') }}
           restore-keys: |
-            ${{ runner.os }}-pnpm-react-doctor-${{ matrix.app.directory }}-
+            ${{ runner.os }}-pnpm-react-doctor-agentUi-
 
       - name: Install dependencies
-        working-directory: ${{ matrix.app.directory }}
+        working-directory: agentUi
         run: pnpm install --frozen-lockfile
 
       - name: Run React Doctor changed-scope regression scan
-        working-directory: ${{ matrix.app.directory }}
+        working-directory: agentUi
         env:
           BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || format('{0}^', github.sha) }}
         run: npx react-doctor@latest --verbose --scope changed --base "$BASE_REF"
