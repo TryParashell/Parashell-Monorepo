@@ -75,6 +75,9 @@ export async function GET(request: NextRequest) {
       workosId: user.id,
       email: user.email,
       stripeCustomerId: null,
+      firstName: dbUser.firstName,
+      lastName: dbUser.lastName,
+      country: dbUser.country,
     });
 
     if (!stripeCustomerId) {
