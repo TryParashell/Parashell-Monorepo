@@ -1,9 +1,25 @@
+FROM python:3.12-slim AS fetch
+
+ENV PIP_NO_CACHE_DIR=1 \
+    XDG_CACHE_HOME=/opt/camoufox-cache
+
+RUN pip install --no-cache-dir camoufox==0.4.11
+
+RUN python -m camoufox fetch \
+    && python -c "from camoufox.pkgman import camoufox_path; print('camoufox baked at', camoufox_path(download_if_missing=False))"
+
+COPY bake_split.py /tmp/bake_split.py
+RUN python /tmp/bake_split.py /opt/camoufox-cache/camoufox /buckets 10
+
+
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
-    XDG_CACHE_HOME=/opt/camoufox-cache
+    XDG_CACHE_HOME=/opt/camoufox-cache \
+    HUBBLE_CAMOUFOX_HEADLESS=virtual \
+    PORT=8080
 
 WORKDIR /app
 
@@ -12,20 +28,26 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt \
-    && python -m playwright install-deps firefox
+RUN pip install --no-cache-dir -r requirements.txt
+RUN python -m playwright install-deps firefox
 
-RUN python -m camoufox fetch \
-    && python -c "from camoufox.pkgman import camoufox_path; print('camoufox baked at', camoufox_path(download_if_missing=False))" \
-    && chmod -R a+rX "$XDG_CACHE_HOME"
+COPY --from=fetch /buckets/0/ /opt/camoufox-cache/camoufox/
+COPY --from=fetch /buckets/1/ /opt/camoufox-cache/camoufox/
+COPY --from=fetch /buckets/2/ /opt/camoufox-cache/camoufox/
+COPY --from=fetch /buckets/3/ /opt/camoufox-cache/camoufox/
+COPY --from=fetch /buckets/4/ /opt/camoufox-cache/camoufox/
+COPY --from=fetch /buckets/5/ /opt/camoufox-cache/camoufox/
+COPY --from=fetch /buckets/6/ /opt/camoufox-cache/camoufox/
+COPY --from=fetch /buckets/7/ /opt/camoufox-cache/camoufox/
+COPY --from=fetch /buckets/8/ /opt/camoufox-cache/camoufox/
+COPY --from=fetch /buckets/9/ /opt/camoufox-cache/camoufox/
+
+RUN python -c "from camoufox.pkgman import camoufox_path; print('camoufox present at', camoufox_path(download_if_missing=False))"
 
 COPY core.py main.py browser.py forum.py wiki.py docs.py ./
 
 RUN useradd --create-home --uid 10001 appuser
 USER appuser
-
-ENV HUBBLE_CAMOUFOX_HEADLESS=virtual \
-    PORT=8080
 
 EXPOSE 8080
 
