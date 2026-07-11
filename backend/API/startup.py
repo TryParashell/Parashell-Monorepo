@@ -69,6 +69,14 @@ def fetch_openrouter_models():
         cache_read_cost_per_token = parse_price(pricing.get("input_cache_read"))
         cache_creation_cost_per_token = parse_price(pricing.get("input_cache_write"))
 
+        if (
+            input_cost_per_token is None
+            or input_cost_per_token <= 0
+            or output_cost_per_token is None
+            or output_cost_per_token <= 0
+        ):
+            continue
+
         litellm_params = {
             "model": f"openrouter/{model_id}",
             "api_base": "https://openrouter.ai/api/v1",
@@ -117,6 +125,11 @@ def fetch_openrouter_models():
                 "litellm_params": litellm_params,
                 "model_info": model_info,
             }
+        )
+
+    if not model_list:
+        raise RuntimeError(
+            "No OpenRouter models with positive input and output token costs remain"
         )
 
     return model_list
