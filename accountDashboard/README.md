@@ -47,6 +47,8 @@ Configure these on the Account Dashboard Vercel project Production environment:
 - `STRIPE_ULTRA_PRICE_ID`
 - `STRIPE_OVERAGE_PRICE_ID`
 - `INTERNAL_BILLING_SECRET`
+- `UPSTASH_REDIS_REST_URL`
+- `UPSTASH_REDIS_REST_TOKEN`
 - `HCAPTCHA_SECRET`
 
 Optional:
@@ -56,6 +58,17 @@ Optional:
 - `STRIPE_CREDIT_MARKUP` (default `1.25`)
 - `STRIPE_OVERAGE_MARKUP` (default `1.5`)
 - `STRIPE_METER_UNITS_PER_USD` (default `1000000`)
+- `BILLING_RESERVATION_TTL_SECONDS` (default `60`)
+
+`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` back a per-customer usage
+reservation used by `/api/internal/billing/usage`. An atomic Lua script tracks
+billed usage reported in the last `BILLING_RESERVATION_TTL_SECONDS` and subtracts
+it from the live Stripe balance, so concurrent completions for the same customer
+cannot both draw against the same credits and over-report metered usage while
+Stripe's meter aggregation catches up. Redis is a transient coordination layer
+only — Stripe remains the billing source of truth. When Upstash is not
+configured the endpoint falls back to a point-in-time balance (no concurrency
+guarantee).
 
 `STRIPE_OVERAGE_PRICE_ID` must reference a **recurring, usage-based (metered)**
 monthly price backed by a Stripe Billing Meter — not a one-off price, with sum

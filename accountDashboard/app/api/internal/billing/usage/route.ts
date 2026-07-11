@@ -4,7 +4,8 @@ import { verifyInternalSecret } from "@/lib/internal-auth";
 import { getCreditBalance } from "@/lib/credits";
 import { reportUsage } from "@/lib/billing-meter";
 import { authorizeUsage } from "@/lib/billing-authorize";
-import { computeBilledUsd, getOverageMarkup } from "@/lib/pricing-markup";
+import { getOverageMarkup } from "@/lib/pricing-markup";
+import { reserveAndBill } from "@/lib/usage-reservation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,7 +59,8 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const billedUsd = computeBilledUsd({
+    const billedUsd = await reserveAndBill({
+      stripeCustomerId,
       rawUsd: amountUsd,
       balanceUsd: decision.balanceUsd,
       creditMarkup: decision.creditMarkup,
