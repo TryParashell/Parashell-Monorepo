@@ -7,10 +7,18 @@ export async function ensureStripeCustomer(user: {
   workosId: string;
   email: string;
   stripeCustomerId: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  country?: string | null;
 }): Promise<string | null> {
   if (user.stripeCustomerId) {
     return user.stripeCustomerId;
   }
+
+  const name = [user.firstName, user.lastName]
+    .filter((part): part is string => Boolean(part && part.trim()))
+    .join(" ")
+    .trim();
 
   const stripe = await getStripe();
   const db = await getDb();
@@ -29,6 +37,10 @@ export async function ensureStripeCustomer(user: {
       const customer = await stripe.customers.create(
         {
           email: user.email,
+          ...(name ? { name } : {}),
+          ...(user.country
+            ? { address: { country: user.country } }
+            : {}),
           metadata: {
             workos_id: user.workosId,
           },
