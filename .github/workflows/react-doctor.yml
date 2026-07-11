@@ -85,4 +85,6 @@ jobs:
 
       - name: Run React Doctor changed-scope regression scan
         working-directory: ${{ matrix.app.directory }}
-        run: npx react-doctor@latest --verbose --scope changed
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || format('{0}^', github.sha) }}
+        run: npx react-doctor@latest --verbose --scope changed --base "$BASE_REF"
