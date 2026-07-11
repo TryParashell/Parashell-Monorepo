@@ -12,8 +12,20 @@ describe("computeBilledUsd edge cases", () => {
       balanceUsd: -5,
       creditMarkup: 1.25,
       overageMarkup: 1.5,
+      overagesEnabled: true,
     });
     assert.ok(Math.abs(billed - 0.15) < 1e-9);
+  });
+
+  it("bills nothing on a negative balance when overages are disabled", () => {
+    const billed = markup.computeBilledUsd({
+      rawUsd: 0.1,
+      balanceUsd: -5,
+      creditMarkup: 1.25,
+      overageMarkup: 1.5,
+      overagesEnabled: false,
+    });
+    assert.equal(billed, 0);
   });
 
   it("returns zero for negative raw cost", () => {
@@ -23,6 +35,7 @@ describe("computeBilledUsd edge cases", () => {
         balanceUsd: 10,
         creditMarkup: 1.25,
         overageMarkup: 1.5,
+        overagesEnabled: true,
       }),
       0,
     );
@@ -35,6 +48,7 @@ describe("computeBilledUsd edge cases", () => {
         balanceUsd: 10,
         creditMarkup: 1.25,
         overageMarkup: 1.5,
+        overagesEnabled: true,
       }),
       0,
     );
@@ -46,6 +60,7 @@ describe("computeBilledUsd edge cases", () => {
       balanceUsd: 100,
       creditMarkup: 1,
       overageMarkup: 1,
+      overagesEnabled: false,
     });
     assert.ok(Math.abs(billed - 0.1) < 1e-9);
   });
@@ -56,6 +71,7 @@ describe("computeBilledUsd edge cases", () => {
       balanceUsd: 0,
       creditMarkup: 1.25,
       overageMarkup: 1.5,
+      overagesEnabled: true,
     });
     assert.ok(Math.abs(billed - 60) < 1e-9);
   });

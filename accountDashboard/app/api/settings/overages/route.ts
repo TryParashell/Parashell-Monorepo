@@ -42,19 +42,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (subscription.subscriptionId) {
-      try {
-        await ensureOverageItem(subscription.subscriptionId);
-      } catch (err) {
-        console.error(
-          `[settings-overages] Failed to ensure overage item for ${user.id}:`,
-          err instanceof Error ? err.message : err,
-        );
-        return NextResponse.json(
-          { error: "Failed to enable overages" },
-          { status: 500 },
-        );
-      }
+    if (!subscription.subscriptionId) {
+      return NextResponse.json(
+        { error: "No active subscription to attach overage billing to" },
+        { status: 400 },
+      );
+    }
+
+    let ensured = false;
+    try {
+      ensured = await ensureOverageItem(subscription.subscriptionId);
+    } catch (err) {
+      console.error(
+        `[settings-overages] Failed to ensure overage item for ${user.id}:`,
+        err instanceof Error ? err.message : err,
+      );
+      return NextResponse.json(
+        { error: "Failed to enable overages" },
+        { status: 500 },
+      );
+    }
+
+    if (!ensured) {
+      return NextResponse.json(
+        { error: "Overage billing is not configured" },
+        { status: 500 },
+      );
     }
   }
 

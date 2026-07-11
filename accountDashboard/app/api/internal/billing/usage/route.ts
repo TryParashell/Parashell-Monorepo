@@ -1,14 +1,10 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { verifyInternalSecret } from "@/lib/internal-auth";
-import { getUserByWorkosId } from "@/lib/user";
 import { getCreditBalance } from "@/lib/credits";
 import { reportUsage } from "@/lib/billing-meter";
-import {
-  computeBilledUsd,
-  getCreditMarkup,
-  getOverageMarkup,
-} from "@/lib/pricing-markup";
+import { authorizeUsage } from "@/lib/billing-authorize";
+import { computeBilledUsd, getOverageMarkup } from "@/lib/pricing-markup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,8 +47,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const dbUser = await getUserByWorkosId(userId);
-  const stripeCustomerId = dbUser?.stripeCustomerId ?? null;
+  const decision = await authorizeUsage(userId);
+  const stripeCustomerId = decision.stripeCustomerId;
 
   if (!stripeCustomerId) {
     return NextResponse.json(
@@ -62,12 +58,12 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const balanceBefore = await getCreditBalance(stripeCustomerId);
     const billedUsd = computeBilledUsd({
       rawUsd: amountUsd,
-      balanceUsd: balanceBefore,
-      creditMarkup: getCreditMarkup(),
+      balanceUsd: decision.balanceUsd,
+      creditMarkup: decision.creditMarkup,
       overageMarkup: getOverageMarkup(),
+      overagesEnabled: decision.overagesEnabled,
     });
 
     const result = await reportUsage({
@@ -82,6 +78,7 @@ export async function POST(request: NextRequest) {
         cents: result.cents,
         rawUsd: amountUsd,
         billedUsd,
+        overagesEnabled: decision.overagesEnabled,
         balanceUsd,
       },
       { headers: { "Cache-Control": "no-store" } },

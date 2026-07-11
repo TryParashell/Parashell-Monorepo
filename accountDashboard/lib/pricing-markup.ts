@@ -26,8 +26,10 @@ export function computeBilledUsd(params: {
   balanceUsd: number;
   creditMarkup: number;
   overageMarkup: number;
+  overagesEnabled: boolean;
 }): number {
-  const { rawUsd, balanceUsd, creditMarkup, overageMarkup } = params;
+  const { rawUsd, balanceUsd, creditMarkup, overageMarkup, overagesEnabled } =
+    params;
 
   if (!Number.isFinite(rawUsd) || rawUsd <= 0) {
     return 0;
@@ -38,6 +40,10 @@ export function computeBilledUsd(params: {
 
   if (normalBilled <= remainingCredit) {
     return normalBilled;
+  }
+
+  if (!overagesEnabled) {
+    return remainingCredit;
   }
 
   const rawCoveredByCredit = remainingCredit / creditMarkup;
