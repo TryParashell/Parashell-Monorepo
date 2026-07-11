@@ -190,7 +190,32 @@ async def report_usage(user_id: str, amount_usd: float, idempotency_key: str) ->
                     json=payload,
                 )
             if response.status_code == 200:
-                return True
+                try:
+                    body = response.json()
+                except ValueError:
+                    body = None
+                if isinstance(body, dict) and body.get("reported") is True:
+                    _logger.info(
+                        "billing usage metered for %s (key %s): "
+                        "rawUsd=%s billedUsd=%s units=%s balanceUsd=%s overages=%s",
+                        user_id,
+                        idempotency_key,
+                        body.get("rawUsd"),
+                        body.get("billedUsd"),
+                        body.get("units"),
+                        body.get("balanceUsd"),
+                        body.get("overagesEnabled"),
+                    )
+                    return True
+                _logger.error(
+                    "billing usage NOT metered for %s (key %s): dashboard returned 200 "
+                    "but reported=false (reason=%s); full body: %s",
+                    user_id,
+                    idempotency_key,
+                    body.get("reason") if isinstance(body, dict) else None,
+                    json.dumps(body) if body is not None else response.text[:512],
+                )
+                return False
             if response.status_code < 500:
                 _logger.error(
                     "billing usage report rejected with %s for %s (key %s): %s",
@@ -201,12 +226,13 @@ async def report_usage(user_id: str, amount_usd: float, idempotency_key: str) ->
                 )
                 return False
             _logger.warning(
-                "billing usage report attempt %s/%s got %s for %s (key %s)",
+                "billing usage report attempt %s/%s got %s for %s (key %s): %s",
                 attempt + 1,
                 _MAX_REPORT_ATTEMPTS,
                 response.status_code,
                 user_id,
                 idempotency_key,
+                response.text[:512],
             )
         except httpx.HTTPError as exc:
             _logger.warning(
@@ -217,6 +243,7 @@ async def report_usage(user_id: str, amount_usd: float, idempotency_key: str) ->
                 idempotency_key,
                 type(exc).__name__,
                 exc,
+                exc_info=True,
             )
 
         if attempt < _MAX_REPORT_ATTEMPTS - 1:

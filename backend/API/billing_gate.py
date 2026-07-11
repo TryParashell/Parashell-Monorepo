@@ -215,13 +215,24 @@ class BillingGate(CustomLogger):
                 return
 
     async def async_log_success_event(self, kwargs, response_obj, start_time, end_time):
+        try:
+            await self._report_success_usage(kwargs)
+        except Exception:
+            _logger.exception(
+                "billing usage reporting crashed in async_log_success_event"
+            )
+            raise
+
+    async def _report_success_usage(self, kwargs: dict):
         if not billing_client.billing_enabled():
             return
 
         cost = _extract_response_cost(kwargs)
         if cost is None or cost <= 0:
             _logger.warning(
-                "billing usage skipped: no positive response_cost (cost=%r)", cost
+                "billing usage skipped: no positive response_cost (cost=%r, model=%r)",
+                cost,
+                kwargs.get("model"),
             )
             return
 
@@ -240,14 +251,14 @@ class BillingGate(CustomLogger):
             )
             return
 
-        reported = await billing_client.report_usage(user_id, cost, idempotency_key)
-        if reported:
-            _logger.info(
-                "billing usage reported for %s: %.6f usd (key %s)",
-                user_id,
-                cost,
-                idempotency_key,
-            )
+        _logger.info(
+            "billing usage reporting for %s: %.6f usd (key %s, model %s)",
+            user_id,
+            cost,
+            idempotency_key,
+            kwargs.get("model"),
+        )
+        await billing_client.report_usage(user_id, cost, idempotency_key)
 
 
 def _chunk_output_length(chunk) -> int:
