@@ -17,6 +17,8 @@ const authProxy = authkitProxy({
       "/api/mecontrol",
       "/api/stripe/webhook",
       "/api/usage",
+      "/api/internal/billing/authorize",
+      "/api/internal/billing/usage",
     ],
   },
 });
