@@ -5,7 +5,7 @@ import { getCreditBalance } from "@/lib/credits";
 import { reportUsage } from "@/lib/billing-meter";
 import { authorizeUsage } from "@/lib/billing-authorize";
 import { getOverageMarkup } from "@/lib/pricing-markup";
-import { reserveAndBill } from "@/lib/usage-reservation";
+import { reserveAndBill, releaseReservation } from "@/lib/usage-reservation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,16 +58,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  try {
-    const billedUsd = await reserveAndBill({
-      stripeCustomerId,
-      rawUsd: amountUsd,
-      balanceUsd: decision.balanceUsd,
-      creditMarkup: decision.creditMarkup,
-      overageMarkup: getOverageMarkup(),
-      overagesEnabled: decision.overagesEnabled,
-    });
+  const billedUsd = await reserveAndBill({
+    stripeCustomerId,
+    rawUsd: amountUsd,
+    balanceUsd: decision.balanceUsd,
+    creditMarkup: decision.creditMarkup,
+    overageMarkup: getOverageMarkup(),
+    overagesEnabled: decision.overagesEnabled,
+    idempotencyKey,
+  });
 
+  try {
     const result = await reportUsage({
       stripeCustomerId,
       amountUsd: billedUsd,
@@ -90,6 +91,7 @@ export async function POST(request: NextRequest) {
       `[internal-billing] usage report failed for ${userId}:`,
       err instanceof Error ? err.message : err,
     );
+    await releaseReservation({ stripeCustomerId, idempotencyKey });
     return NextResponse.json(
       { error: "Failed to report usage" },
       { status: 500 },
