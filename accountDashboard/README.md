@@ -45,12 +45,26 @@ Configure these on the Account Dashboard Vercel project Production environment:
 - `STRIPE_PRO_PRICE_ID`
 - `STRIPE_POWER_PRICE_ID`
 - `STRIPE_ULTRA_PRICE_ID`
+- `STRIPE_OVERAGE_PRICE_ID`
+- `INTERNAL_BILLING_SECRET`
 - `HCAPTCHA_SECRET`
 
 Optional:
 
 - `NEXT_PUBLIC_WORKOS_REDIRECT_URI`
-- `STRIPE_OVERAGE_PRICE_ID`
+- `STRIPE_OVERAGE_METER_EVENT_NAME`
+
+`STRIPE_OVERAGE_PRICE_ID` must reference a metered price backed by a Stripe
+Billing Meter. Usage is reported as meter events valued in cents, so configure
+the overage price at one cent per unit (`unit_amount: 1`) with sum aggregation
+so metered cost tracks actual model cost one-to-one and monetary credit grants
+draw down exactly. `STRIPE_OVERAGE_METER_EVENT_NAME` overrides the meter event
+name; when unset it is resolved from the price's attached meter.
+
+`INTERNAL_BILLING_SECRET` is a shared secret the backend LiteLLM proxy sends as
+the `X-Internal-Billing-Secret` header to `/api/internal/billing/authorize` and
+`/api/internal/billing/usage`. It must match the value configured on the
+backend `API` service.
 
 If `NEXT_PUBLIC_WORKOS_REDIRECT_URI` is not set, the app derives it from
 `APP_URL` as `<APP_URL>/callback`.

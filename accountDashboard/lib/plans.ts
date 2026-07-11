@@ -85,3 +85,7 @@ export function getPlanByStripePriceId(priceId: string): Plan | undefined {
   if (!priceId) return undefined;
   return PLANS.find((p) => p.stripePriceId && p.stripePriceId === priceId);
 }
+
+export function planAllowsOverages(slug: string): boolean {
+  return slug !== "free";
+}

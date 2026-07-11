@@ -11,6 +11,8 @@ import { listCountries } from "@/lib/countries";
 import { listDeviceSessions } from "@/lib/sessions";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import { ProfileForm } from "./profile-form";
+import { OveragesCard } from "./overages-card";
+import { planAllowsOverages } from "@/lib/plans";
 import { DevicesTable } from "@/components/devices-table";
 import { Highlighter } from "@/components/ui/highlighter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -67,6 +69,9 @@ export default async function SettingsPage() {
   }
 
   const deviceSessions = await listDeviceSessions(accessToken);
+
+  const canManageOverages =
+    subscription.isActive && planAllowsOverages(subscription.planSlug);
 
   return (
     <div className="flex flex-col gap-6">
@@ -141,6 +146,11 @@ export default async function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+      <OveragesCard
+        initialEnabled={dbUser?.overagesEnabled ?? false}
+        canManage={canManageOverages}
+        planName={planName}
+      />
       <Card>
         <CardHeader>
           <CardTitle>Devices</CardTitle>

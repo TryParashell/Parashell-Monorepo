@@ -1,0 +1,153 @@
+import json
+import os
+from functools import lru_cache
+from urllib.error import HTTPError, URLError
+from urllib.request import Request as UrlRequest, urlopen
+
+import httpx
+
+_DEFAULT_HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
+_HOSTCONTROL_SCHEMA = 1
+_HOSTCONTROL_USER_AGENT = "PS-API/0.1.0"
+_HOSTCONTROL_DEVICE_ID_HEADER = "X-Parashell-D-ID"
+_HOSTCONTROL_DEVICE_ID = "backend-api"
+_APP_SERVICE_ID = "app"
+_INTERNAL_SECRET_HEADER = "X-Internal-Billing-Secret"
+_REQUEST_TIMEOUT_SECONDS = 8.0
+
+_LOOPBACK_PREFIXES = ("localhost", "127.", "[::1]", "::1")
+
+
+class BillingConfigError(RuntimeError):
+    pass
+
+
+def _env(name: str, default: str = "") -> str:
+    return (os.environ.get(name, default) or "").strip()
+
+
+@lru_cache(maxsize=1)
+def _hostcontrol_document() -> dict:
+    document_url = _env("HOSTCONTROL_URL") or _DEFAULT_HOSTCONTROL_URL
+    request = UrlRequest(
+        document_url,
+        headers={
+            "Accept": "application/json",
+            "User-Agent": _HOSTCONTROL_USER_AGENT,
+            _HOSTCONTROL_DEVICE_ID_HEADER: _HOSTCONTROL_DEVICE_ID,
+        },
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=10) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, OSError, ValueError) as exc:
+        raise BillingConfigError("HostControl is unavailable") from exc
+
+    if not isinstance(payload, dict) or payload.get("schema") != _HOSTCONTROL_SCHEMA:
+        raise BillingConfigError("HostControl returned an unexpected schema")
+    return payload
+
+
+def _hostcontrol_service_host(service_id: str) -> str:
+    services = _hostcontrol_document().get("services")
+    if not isinstance(services, dict):
+        raise BillingConfigError("HostControl document is missing services")
+    service = services.get(service_id)
+    if not isinstance(service, dict):
+        raise BillingConfigError("HostControl has no service " + service_id)
+    host = service.get("host")
+    if not isinstance(host, str) or not host.strip():
+        raise BillingConfigError("HostControl service has no host")
+    return host.strip()
+
+
+def _scheme_for_host(host: str) -> str:
+    lowered = host.lower()
+    if lowered.startswith("http://") or lowered.startswith("https://"):
+        return ""
+    if any(lowered.startswith(prefix) for prefix in _LOOPBACK_PREFIXES):
+        return "http://"
+    return "https://"
+
+
+@lru_cache(maxsize=1)
+def _dashboard_base_url() -> str:
+    override = _env("ACCOUNT_DASHBOARD_URL")
+    if override:
+        return override.rstrip("/")
+    host = _hostcontrol_service_host(_APP_SERVICE_ID)
+    scheme = _scheme_for_host(host)
+    return (scheme + host).rstrip("/")
+
+
+def _internal_secret() -> str:
+    secret = _env("INTERNAL_BILLING_SECRET")
+    if not secret:
+        raise BillingConfigError("INTERNAL_BILLING_SECRET is not configured")
+    return secret
+
+
+def billing_enabled() -> bool:
+    return bool(_env("INTERNAL_BILLING_SECRET"))
+
+
+async def authorize(user_id: str) -> dict | None:
+    if not user_id:
+        return None
+    try:
+        base_url = _dashboard_base_url()
+        secret = _internal_secret()
+    except BillingConfigError:
+        return None
+
+    url = f"{base_url}/api/internal/billing/authorize"
+    try:
+        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_SECONDS) as client:
+            response = await client.post(
+                url,
+                headers={
+                    "Content-Type": "application/json",
+                    _INTERNAL_SECRET_HEADER: secret,
+                },
+                json={"userId": user_id},
+            )
+    except httpx.HTTPError:
+        return None
+
+    if response.status_code != 200:
+        return None
+    try:
+        return response.json()
+    except ValueError:
+        return None
+
+
+async def report_usage(user_id: str, amount_usd: float, idempotency_key: str) -> bool:
+    if not user_id or amount_usd <= 0 or not idempotency_key:
+        return False
+    try:
+        base_url = _dashboard_base_url()
+        secret = _internal_secret()
+    except BillingConfigError:
+        return False
+
+    url = f"{base_url}/api/internal/billing/usage"
+    try:
+        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_SECONDS) as client:
+            response = await client.post(
+                url,
+                headers={
+                    "Content-Type": "application/json",
+                    _INTERNAL_SECRET_HEADER: secret,
+                },
+                json={
+                    "userId": user_id,
+                    "amountUsd": amount_usd,
+                    "idempotencyKey": idempotency_key,
+                },
+            )
+    except httpx.HTTPError:
+        return False
+
+    return response.status_code == 200
