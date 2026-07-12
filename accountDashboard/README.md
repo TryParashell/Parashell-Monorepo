@@ -58,6 +58,41 @@ Optional:
 - `STRIPE_CREDIT_MARKUP` (default `1.25`)
 - `STRIPE_OVERAGE_MARKUP` (default `1.5`)
 - `STRIPE_METER_UNITS_PER_USD` (default `1000000`)
+- `BILLING_LEDGER_ENABLED` (default off)
+- `BILLING_RECONCILIATION_TOLERANCE_USD` (default `0.01`)
+
+## Credit Ledger
+
+The authoritative credit balance lives in an append-only `credit_ledger` table
+in this app's Postgres, not in Stripe. Every credit-affecting action is a signed
+entry in integer micro-USD (`1_000_000` micros = `$1`): `grant` (monthly plan
+allotment), `debit` (in-plan usage), `overage_debit` (beyond-allotment usage,
+which drives Stripe metering only), `expire` (cycle end — rollover is off),
+`adjustment`, and `refund`. Balance is the signed sum of every non-`overage_debit`
+entry, so it never goes negative and gives true real-time gating. Debits are
+atomic (`FOR UPDATE` + a unique `idempotency_key`), so concurrent requests can't
+overspend and a late/duplicate usage report is a safe no-op.
+
+`BILLING_LEDGER_ENABLED` dark-launches this path. When off (the default),
+`getCreditBalance`, `/authorize`, and `/usage` use the legacy Stripe
+credit-grant balance. When on, the ledger is the source of truth and only the
+overage portion of usage is metered to Stripe.
+
+Exhaustion behavior is per tier: free (`Hobby`) is a hard block at zero
+(`402`); paid tiers hard-block unless the user has overages enabled, in which
+case beyond-allotment usage is allowed and metered to Stripe.
+
+### Cutover
+
+1. Migrate the schema (`credit_ledger`): `doppler run -- pnpm db:migrate`.
+2. With `BILLING_LEDGER_ENABLED` **unset** (so `getCreditBalance` still reads
+   Stripe), dry-run then commit the backfill of existing balances:
+   `doppler run -- pnpm billing:backfill` then
+   `doppler run -- pnpm billing:backfill --commit`.
+3. Set `BILLING_LEDGER_ENABLED=true`.
+4. Periodically call `POST /api/internal/billing/reconcile` per customer
+   (internal secret required) to compare ledger overage against Stripe metered
+   usage; drift beyond the tolerance is logged as an error.
 - `BILLING_RESERVATION_TTL_SECONDS` (default `60`)
 
 `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` back a per-customer usage

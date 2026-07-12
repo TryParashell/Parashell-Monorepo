@@ -4,6 +4,7 @@ import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 import { getPlanByStripePriceId, type Plan } from "@/lib/plans";
 import { grantPlanCredits, voidActiveGrants } from "@/lib/credits";
+import { expireBalance, isLedgerEnabled } from "@/lib/ledger";
 import { linkStripeCustomer } from "@/lib/user";
 import {
   claimWebhookEvent,
@@ -116,11 +117,32 @@ async function handleInvoicePaid(
     return;
   }
 
+  const periodEnd = resolvePeriodEnd(subscription);
+  const cycleId = `${subscription.id}:${
+    periodEnd ? periodEnd.toISOString() : "none"
+  }`;
+
+  // Rollover is off: on a renewal, expire whatever is left from the previous
+  // cycle before granting the new allotment. Keyed on the invoice so a webhook
+  // replay is a no-op. Skipped on the first cycle (subscription_create).
+  if (
+    isLedgerEnabled() &&
+    invoice.billing_reason === "subscription_cycle"
+  ) {
+    await expireBalance({
+      stripeCustomerId: customerId,
+      idempotencyKey: `expire_${invoice.id}`,
+      cycleId,
+      metadata: { source: "cycle_renewal", invoice_id: invoice.id ?? null },
+    });
+  }
+
   await grantPlanCredits({
     stripeCustomerId: customerId,
     plan,
     idempotencyKey: `plan_credits_${invoice.id}`,
-    expiresAt: resolvePeriodEnd(subscription),
+    expiresAt: periodEnd,
+    cycleId,
   });
 }
 
@@ -149,6 +171,15 @@ async function handleSubscriptionDeleted(
 ): Promise<void> {
   const customerId = extractId(subscription.customer);
   if (!customerId) {
+    return;
+  }
+  if (isLedgerEnabled()) {
+    await expireBalance({
+      stripeCustomerId: customerId,
+      idempotencyKey: `expire_sub_deleted_${subscription.id}`,
+      cycleId: subscription.id,
+      metadata: { source: "subscription_deleted" },
+    });
     return;
   }
   await voidActiveGrants(customerId);

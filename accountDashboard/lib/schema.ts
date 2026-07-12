@@ -1,4 +1,12 @@
-import { pgTable, varchar, timestamp, boolean } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  varchar,
+  timestamp,
+  boolean,
+  bigint,
+  jsonb,
+  index,
+} from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
   workosId: varchar("workos_id", { length: 255 }).primaryKey(),
@@ -33,3 +41,31 @@ export const stripeWebhookEvents = pgTable("stripe_webhook_events", {
 });
 
 export type StripeWebhookEvent = typeof stripeWebhookEvents.$inferSelect;
+
+export const creditLedger = pgTable(
+  "credit_ledger",
+  {
+    id: bigint("id", { mode: "bigint" }).primaryKey().generatedAlwaysAsIdentity(),
+    stripeCustomerId: varchar("stripe_customer_id", { length: 255 }).notNull(),
+    entryType: varchar("entry_type", { length: 32 }).notNull(),
+    amountMicros: bigint("amount_micros", { mode: "bigint" }).notNull(),
+    cycleId: varchar("cycle_id", { length: 255 }),
+    idempotencyKey: varchar("idempotency_key", { length: 255 })
+      .notNull()
+      .unique(),
+    metadata: jsonb("metadata")
+      .$type<Record<string, unknown>>()
+      .default({})
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("credit_ledger_customer_idx").on(table.stripeCustomerId, table.id),
+    index("credit_ledger_cycle_idx").on(table.stripeCustomerId, table.cycleId),
+  ],
+);
+
+export type CreditLedgerEntry = typeof creditLedger.$inferSelect;
+export type NewCreditLedgerEntry = typeof creditLedger.$inferInsert;

@@ -1,0 +1,381 @@
+import { sql } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { creditLedger } from "@/lib/schema";
+
+export const MICROS_PER_USD = 1_000_000;
+
+export type LedgerEntryType =
+  | "grant"
+  | "debit"
+  | "overage_debit"
+  | "expire"
+  | "adjustment"
+  | "refund";
+
+export function usdToMicros(usd: number): bigint {
+  if (!Number.isFinite(usd)) {
+    throw new Error("usd must be a finite number");
+  }
+  return BigInt(Math.round(usd * MICROS_PER_USD));
+}
+
+export function microsToUsd(micros: bigint): number {
+  return Number(micros) / MICROS_PER_USD;
+}
+
+function logMutation(
+  action: string,
+  fields: Record<string, string | number | boolean | null>,
+): void {
+  const parts = Object.entries(fields).map(([k, v]) => `${k}=${v}`);
+  console.log(`[ledger] ${action} ${parts.join(" ")}`);
+}
+
+/**
+ * Authoritative spendable balance for a customer: the signed sum of every
+ * credit-affecting entry. Grants and refunds are positive; debits and
+ * expiries are negative. `overage_debit` entries are excluded — overage is
+ * billed separately through Stripe and must never drive the internal balance
+ * negative (the balance floor is zero). The ledger is append-only, so the
+ * balance is always derived, never stored.
+ */
+export async function getLedgerBalanceMicros(
+  stripeCustomerId: string,
+): Promise<bigint> {
+  if (!stripeCustomerId) {
+    return 0n;
+  }
+  const db = await getDb();
+  const rows = await db
+    .select({
+      total: sql<string>`COALESCE(SUM(${creditLedger.amountMicros}), 0)`,
+    })
+    .from(creditLedger)
+    .where(
+      sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.entryType} <> 'overage_debit'`,
+    );
+
+  return BigInt(rows[0]?.total ?? "0");
+}
+
+export async function getLedgerBalanceUsd(
+  stripeCustomerId: string,
+): Promise<number> {
+  return microsToUsd(await getLedgerBalanceMicros(stripeCustomerId));
+}
+
+/**
+ * Append a signed entry. Idempotent: a repeated idempotencyKey is a no-op and
+ * returns the balance unchanged. `signedAmountMicros` must already carry the
+ * correct sign for the entry type (negative for debit/expire).
+ */
+export async function appendEntry(params: {
+  stripeCustomerId: string;
+  entryType: LedgerEntryType;
+  signedAmountMicros: bigint;
+  idempotencyKey: string;
+  cycleId?: string | null;
+  metadata?: Record<string, unknown>;
+}): Promise<{ inserted: boolean }> {
+  const { stripeCustomerId, entryType, signedAmountMicros, idempotencyKey } =
+    params;
+
+  if (!stripeCustomerId) {
+    throw new Error("stripeCustomerId is required for a ledger entry");
+  }
+  if (!idempotencyKey) {
+    throw new Error("idempotencyKey is required for a ledger entry");
+  }
+
+  const db = await getDb();
+  const inserted = await db
+    .insert(creditLedger)
+    .values({
+      stripeCustomerId,
+      entryType,
+      amountMicros: signedAmountMicros,
+      cycleId: params.cycleId ?? null,
+      idempotencyKey,
+      metadata: params.metadata ?? {},
+    })
+    .onConflictDoNothing({ target: creditLedger.idempotencyKey })
+    .returning({ id: creditLedger.id });
+
+  const didInsert = inserted.length > 0;
+  logMutation(entryType, {
+    customer: stripeCustomerId,
+    amountMicros: signedAmountMicros.toString(),
+    idempotencyKey,
+    cycleId: params.cycleId ?? null,
+    inserted: didInsert,
+  });
+  return { inserted: didInsert };
+}
+
+/** Grant plan credits (positive). Idempotent per idempotencyKey. */
+export async function grantCredits(params: {
+  stripeCustomerId: string;
+  amountMicros: bigint;
+  idempotencyKey: string;
+  cycleId?: string | null;
+  metadata?: Record<string, unknown>;
+}): Promise<{ inserted: boolean }> {
+  if (params.amountMicros <= 0n) {
+    return { inserted: false };
+  }
+  return appendEntry({
+    stripeCustomerId: params.stripeCustomerId,
+    entryType: "grant",
+    signedAmountMicros: params.amountMicros,
+    idempotencyKey: params.idempotencyKey,
+    cycleId: params.cycleId ?? null,
+    metadata: params.metadata,
+  });
+}
+
+export type DebitResult = {
+  /** Micro-USD actually drawn from the credit balance (never exceeds balance). */
+  creditDebitMicros: bigint;
+  /** Micro-USD that fell beyond the balance (only > 0 when overages allowed). */
+  overageMicros: bigint;
+  /** Balance after this debit, in micro-USD. */
+  balanceAfterMicros: bigint;
+  /** True when this call performed the write (false on idempotent replay). */
+  applied: boolean;
+};
+
+/**
+ * Atomically debit `billedMicros` against the credit balance.
+ *
+ * Correctness under concurrency: the customer's ledger rows are locked
+ * (`FOR UPDATE`) inside a transaction before the balance is read, so two
+ * concurrent debits are serialized and cannot both spend the same credit.
+ * Idempotency: the insert is guarded by the unique `idempotency_key`; a
+ * replay returns the previously-recorded split without writing again.
+ *
+ * When `overagesEnabled` is false the credit debit is clamped to the available
+ * balance (hard cap — the caller decides whether to also block). When true,
+ * anything beyond the balance is recorded as an `overage_debit` (which drives
+ * Stripe metering) and does not drive the internal balance negative.
+ */
+export async function debitUsage(params: {
+  stripeCustomerId: string;
+  billedMicros: bigint;
+  idempotencyKey: string;
+  overagesEnabled: boolean;
+  cycleId?: string | null;
+  metadata?: Record<string, unknown>;
+}): Promise<DebitResult> {
+  const {
+    stripeCustomerId,
+    billedMicros,
+    idempotencyKey,
+    overagesEnabled,
+  } = params;
+
+  if (!stripeCustomerId) {
+    throw new Error("stripeCustomerId is required to debit usage");
+  }
+  if (!idempotencyKey) {
+    throw new Error("idempotencyKey is required to debit usage");
+  }
+
+  const debitKey = `debit_${idempotencyKey}`;
+  const overageKey = `overage_${idempotencyKey}`;
+  const db = await getDb();
+
+  return db.transaction(async (tx) => {
+    // Idempotent replay: if this usage was already recorded, return its split.
+    const existing = await tx
+      .select({
+        entryType: creditLedger.entryType,
+        amountMicros: creditLedger.amountMicros,
+      })
+      .from(creditLedger)
+      .where(
+        sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.idempotencyKey} IN (${debitKey}, ${overageKey})`,
+      );
+
+    // Lock this customer's rows so concurrent debits serialize on the balance.
+    const locked = await tx
+      .select({
+        entryType: creditLedger.entryType,
+        amountMicros: creditLedger.amountMicros,
+      })
+      .from(creditLedger)
+      .where(sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId}`)
+      .for("update");
+
+    // Spendable balance excludes overage debits (overage never drives the
+    // internal balance negative; it is billed via Stripe instead).
+    const balanceMicros = locked.reduce(
+      (sum, row) =>
+        row.entryType === "overage_debit"
+          ? sum
+          : sum + BigInt(row.amountMicros),
+      0n,
+    );
+
+    if (existing.length > 0) {
+      let credit = 0n;
+      let overage = 0n;
+      for (const row of existing) {
+        if (row.entryType === "overage_debit") {
+          overage += -BigInt(row.amountMicros);
+        } else {
+          credit += -BigInt(row.amountMicros);
+        }
+      }
+      return {
+        creditDebitMicros: credit,
+        overageMicros: overage,
+        balanceAfterMicros: balanceMicros,
+        applied: false,
+      };
+    }
+
+    const requested = billedMicros > 0n ? billedMicros : 0n;
+    const available = balanceMicros > 0n ? balanceMicros : 0n;
+    const creditDebit = requested <= available ? requested : available;
+    const overage = overagesEnabled ? requested - creditDebit : 0n;
+
+    if (creditDebit > 0n) {
+      await tx.insert(creditLedger).values({
+        stripeCustomerId,
+        entryType: "debit",
+        amountMicros: -creditDebit,
+        cycleId: params.cycleId ?? null,
+        idempotencyKey: debitKey,
+        metadata: params.metadata ?? {},
+      });
+    }
+    if (overage > 0n) {
+      await tx.insert(creditLedger).values({
+        stripeCustomerId,
+        entryType: "overage_debit",
+        amountMicros: -overage,
+        cycleId: params.cycleId ?? null,
+        idempotencyKey: overageKey,
+        metadata: params.metadata ?? {},
+      });
+    }
+
+    logMutation("debit_usage", {
+      customer: stripeCustomerId,
+      idempotencyKey,
+      requestedMicros: requested.toString(),
+      creditDebitMicros: creditDebit.toString(),
+      overageMicros: overage.toString(),
+      balanceBeforeMicros: balanceMicros.toString(),
+      overagesEnabled,
+    });
+
+    return {
+      creditDebitMicros: creditDebit,
+      overageMicros: overage,
+      balanceAfterMicros: balanceMicros - creditDebit,
+      applied: true,
+    };
+  });
+}
+
+/**
+ * Expire the remaining balance for a customer at cycle end (rollover off).
+ * Writes a single negative entry equal to the current positive balance.
+ * Idempotent per idempotencyKey (typically the cycle id).
+ */
+export async function expireBalance(params: {
+  stripeCustomerId: string;
+  idempotencyKey: string;
+  cycleId?: string | null;
+  metadata?: Record<string, unknown>;
+}): Promise<{ expiredMicros: bigint; applied: boolean }> {
+  const { stripeCustomerId, idempotencyKey } = params;
+  if (!stripeCustomerId) {
+    throw new Error("stripeCustomerId is required to expire balance");
+  }
+  if (!idempotencyKey) {
+    throw new Error("idempotencyKey is required to expire balance");
+  }
+
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    const already = await tx
+      .select({ id: creditLedger.id })
+      .from(creditLedger)
+      .where(
+        sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.idempotencyKey} = ${idempotencyKey}`,
+      );
+    const locked = await tx
+      .select({
+        entryType: creditLedger.entryType,
+        amountMicros: creditLedger.amountMicros,
+      })
+      .from(creditLedger)
+      .where(sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId}`)
+      .for("update");
+
+    if (already.length > 0) {
+      return { expiredMicros: 0n, applied: false };
+    }
+
+    const balanceMicros = locked.reduce(
+      (sum, row) =>
+        row.entryType === "overage_debit"
+          ? sum
+          : sum + BigInt(row.amountMicros),
+      0n,
+    );
+    if (balanceMicros <= 0n) {
+      return { expiredMicros: 0n, applied: false };
+    }
+
+    await tx.insert(creditLedger).values({
+      stripeCustomerId,
+      entryType: "expire",
+      amountMicros: -balanceMicros,
+      cycleId: params.cycleId ?? null,
+      idempotencyKey,
+      metadata: params.metadata ?? {},
+    });
+
+    logMutation("expire", {
+      customer: stripeCustomerId,
+      idempotencyKey,
+      expiredMicros: balanceMicros.toString(),
+    });
+
+    return { expiredMicros: balanceMicros, applied: true };
+  });
+}
+
+/** Sum of overage debits for a customer (positive micro-USD) for reconciliation. */
+export async function getOverageTotalMicros(
+  stripeCustomerId: string,
+  cycleId?: string | null,
+): Promise<bigint> {
+  if (!stripeCustomerId) {
+    return 0n;
+  }
+  const db = await getDb();
+  const where = cycleId
+    ? sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.entryType} = 'overage_debit' AND ${creditLedger.cycleId} = ${cycleId}`
+    : sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.entryType} = 'overage_debit'`;
+
+  const rows = await db
+    .select({
+      total: sql<string>`COALESCE(SUM(${creditLedger.amountMicros}), 0)`,
+    })
+    .from(creditLedger)
+    .where(where);
+
+  return -BigInt(rows[0]?.total ?? "0");
+}
+
+export function isLedgerEnabled(): boolean {
+  const raw = process.env.BILLING_LEDGER_ENABLED;
+  if (raw === undefined) {
+    return false;
+  }
+  return ["1", "true", "yes", "on"].includes(raw.trim().toLowerCase());
+}

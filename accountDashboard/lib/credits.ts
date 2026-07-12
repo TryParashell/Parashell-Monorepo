@@ -1,5 +1,11 @@
 import { getStripe } from "@/lib/stripe";
 import type { Plan } from "@/lib/plans";
+import {
+  getLedgerBalanceUsd,
+  grantCredits,
+  usdToMicros,
+  isLedgerEnabled,
+} from "@/lib/ledger";
 
 const STRIPE_CUSTOMER_ID_PATTERN = /^cus_[A-Za-z0-9]{14,50}$/;
 
@@ -14,6 +20,7 @@ export async function grantPlanCredits(params: {
   plan: Plan;
   idempotencyKey: string;
   expiresAt: Date | null;
+  cycleId?: string | null;
 }): Promise<void> {
   const { stripeCustomerId, plan, idempotencyKey, expiresAt } = params;
   validateStripeCustomerId(stripeCustomerId);
@@ -25,6 +32,20 @@ export async function grantPlanCredits(params: {
 
   if (!idempotencyKey) {
     throw new Error("idempotencyKey is required to grant plan credits");
+  }
+
+  // Ledger is the source of truth for the live balance. Record the monthly
+  // allotment as a positive entry; idempotent per idempotencyKey so a webhook
+  // retry never double-grants.
+  if (isLedgerEnabled()) {
+    await grantCredits({
+      stripeCustomerId,
+      amountMicros: usdToMicros(plan.includedCredits),
+      idempotencyKey: `grant_${idempotencyKey}`,
+      cycleId: params.cycleId ?? null,
+      metadata: { plan_slug: plan.slug, source: "plan_grant" },
+    });
+    return;
   }
 
   const stripe = await getStripe();
@@ -59,6 +80,13 @@ export async function getCreditBalance(
   stripeCustomerId: string,
 ): Promise<number> {
   validateStripeCustomerId(stripeCustomerId);
+
+  // Ledger is authoritative when enabled: the balance is the signed sum of
+  // every entry, giving true real-time gating instead of Stripe's eventually
+  // consistent credit-grant summary.
+  if (isLedgerEnabled()) {
+    return getLedgerBalanceUsd(stripeCustomerId);
+  }
 
   const stripe = await getStripe();
 

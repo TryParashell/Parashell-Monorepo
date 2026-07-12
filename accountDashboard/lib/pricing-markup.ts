@@ -50,3 +50,59 @@ export function computeBilledUsd(params: {
   const rawOverage = rawUsd - rawCoveredByCredit;
   return remainingCredit + rawOverage * overageMarkup;
 }
+
+const MARKUP_SCALE = 1000;
+
+/**
+ * Integer (micro-USD) billing split used by the ledger path. Mirrors
+ * {@link computeBilledUsd} but keeps everything in integers so there is no
+ * float drift on the money path, and returns the credit/overage breakdown the
+ * ledger records separately. `balanceMicros` is the authoritative ledger
+ * balance; usage up to it bills at the credit markup, the remainder (when
+ * overages are enabled) bills at the overage markup.
+ */
+export function computeBilledMicros(params: {
+  rawMicros: bigint;
+  balanceMicros: bigint;
+  creditMarkup: number;
+  overageMarkup: number;
+  overagesEnabled: boolean;
+}): { billedMicros: bigint; creditPortionMicros: bigint; overagePortionMicros: bigint } {
+  const { rawMicros, overagesEnabled } = params;
+  if (rawMicros <= 0n) {
+    return { billedMicros: 0n, creditPortionMicros: 0n, overagePortionMicros: 0n };
+  }
+
+  const creditMarkup = BigInt(Math.round(params.creditMarkup * MARKUP_SCALE));
+  const overageMarkup = BigInt(Math.round(params.overageMarkup * MARKUP_SCALE));
+  const balance = params.balanceMicros > 0n ? params.balanceMicros : 0n;
+
+  const normalBilled = (rawMicros * creditMarkup) / BigInt(MARKUP_SCALE);
+
+  if (normalBilled <= balance) {
+    return {
+      billedMicros: normalBilled,
+      creditPortionMicros: normalBilled,
+      overagePortionMicros: 0n,
+    };
+  }
+
+  if (!overagesEnabled) {
+    return {
+      billedMicros: balance,
+      creditPortionMicros: balance,
+      overagePortionMicros: 0n,
+    };
+  }
+
+  const rawCoveredByCredit = (balance * BigInt(MARKUP_SCALE)) / creditMarkup;
+  const rawOverage =
+    rawMicros > rawCoveredByCredit ? rawMicros - rawCoveredByCredit : 0n;
+  const overagePortion = (rawOverage * overageMarkup) / BigInt(MARKUP_SCALE);
+
+  return {
+    billedMicros: balance + overagePortion,
+    creditPortionMicros: balance,
+    overagePortionMicros: overagePortion,
+  };
+}

@@ -17,6 +17,7 @@ export type BillingDecision = {
   isActive: boolean;
   currency: "usd";
   stripeCustomerId: string | null;
+  cycleId: string | null;
 };
 
 export async function authorizeUsage(
@@ -64,5 +65,12 @@ export async function authorizeUsage(
     isActive: subscription.isActive,
     currency: "usd",
     stripeCustomerId,
+    cycleId: subscription.subscriptionId
+      ? `${subscription.subscriptionId}:${
+          subscription.currentPeriodEnd
+            ? subscription.currentPeriodEnd.toISOString()
+            : "none"
+        }`
+      : null,
   };
 }

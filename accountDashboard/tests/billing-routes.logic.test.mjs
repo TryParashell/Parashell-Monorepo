@@ -45,7 +45,7 @@ const overagesRoute = loadTsModule(
   },
 );
 
-const usageState = { decision: null, reportCalls: [] };
+const usageState = { decision: null, reportCalls: [], ledgerEnabled: false, debitResult: null };
 
 const usageRoute = loadTsModule(
   "accountDashboard/app/api/internal/billing/usage/route.ts",
@@ -61,6 +61,13 @@ const usageRoute = loadTsModule(
         usageState.reportCalls.push(amountUsd);
         return { reported: true, units: Math.round(amountUsd * 1_000_000) };
       },
+    },
+    "@/lib/ledger": {
+      isLedgerEnabled: () => usageState.ledgerEnabled,
+      microsToUsd: (m) => Number(m) / 1_000_000,
+    },
+    "@/lib/ledger-usage": {
+      debitLedgerUsage: async () => usageState.debitResult,
     },
   },
 );
@@ -140,6 +147,8 @@ describe("settings/overages route", () => {
 describe("internal/billing/usage route", () => {
   beforeEach(() => {
     usageState.reportCalls = [];
+    usageState.ledgerEnabled = false;
+    usageState.debitResult = null;
   });
 
   it("clamps billed usage to the balance when overages are disabled", async () => {
@@ -184,5 +193,55 @@ describe("internal/billing/usage route", () => {
     );
     assert.equal(res.body.reason, "no_account");
     assert.deepEqual(usageState.reportCalls, []);
+  });
+
+  it("ledger path: meters only the overage portion to Stripe", async () => {
+    usageState.ledgerEnabled = true;
+    usageState.decision = {
+      stripeCustomerId: "cus_1",
+      balanceUsd: 0.125,
+      creditMarkup: 1.25,
+      overagesEnabled: true,
+      cycleId: "sub_1:2025",
+    };
+    usageState.debitResult = {
+      creditDebitMicros: 125000n,
+      overageMicros: 150000n,
+      balanceAfterMicros: 0n,
+      applied: true,
+    };
+    const res = await usageRoute.POST(
+      jsonRequest({ userId: "u1", amountUsd: 0.2, idempotencyKey: "led1" }),
+    );
+    assert.equal(res.status, 200);
+    // Only the $0.15 overage is metered; the $0.125 in-plan spend never hits Stripe.
+    assert.deepEqual(usageState.reportCalls, [0.15]);
+    assert.ok(Math.abs(res.body.overageUsd - 0.15) < 1e-9);
+    assert.ok(Math.abs(res.body.creditUsd - 0.125) < 1e-9);
+    assert.equal(res.body.balanceUsd, 0);
+  });
+
+  it("ledger path: does not touch Stripe when fully covered by credits", async () => {
+    usageState.ledgerEnabled = true;
+    usageState.decision = {
+      stripeCustomerId: "cus_1",
+      balanceUsd: 100,
+      creditMarkup: 1.25,
+      overagesEnabled: false,
+      cycleId: "sub_1:2025",
+    };
+    usageState.debitResult = {
+      creditDebitMicros: 125000n,
+      overageMicros: 0n,
+      balanceAfterMicros: 99875000n,
+      applied: true,
+    };
+    const res = await usageRoute.POST(
+      jsonRequest({ userId: "u1", amountUsd: 0.1, idempotencyKey: "led2" }),
+    );
+    assert.equal(res.status, 200);
+    assert.deepEqual(usageState.reportCalls, []);
+    assert.equal(res.body.reported, false);
+    assert.ok(Math.abs(res.body.billedUsd - 0.125) < 1e-9);
   });
 });

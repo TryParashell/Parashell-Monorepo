@@ -6,6 +6,8 @@ import { reportUsage } from "@/lib/billing-meter";
 import { authorizeUsage } from "@/lib/billing-authorize";
 import { getOverageMarkup } from "@/lib/pricing-markup";
 import { reserveAndBill, releaseReservation } from "@/lib/usage-reservation";
+import { debitLedgerUsage } from "@/lib/ledger-usage";
+import { isLedgerEnabled, microsToUsd } from "@/lib/ledger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,6 +56,59 @@ export async function POST(request: NextRequest) {
   if (!stripeCustomerId) {
     return NextResponse.json(
       { reported: false, balanceUsd: 0, reason: "no_account" },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  // Ledger path: debit our own append-only ledger atomically (the authoritative
+  // balance), then meter only the beyond-allotment overage to Stripe. In-plan
+  // usage never touches Stripe.
+  if (isLedgerEnabled()) {
+    const debit = await debitLedgerUsage({
+      stripeCustomerId,
+      rawUsd: amountUsd,
+      creditMarkup: decision.creditMarkup,
+      overageMarkup: getOverageMarkup(),
+      overagesEnabled: decision.overagesEnabled,
+      idempotencyKey,
+      cycleId: decision.cycleId,
+    });
+
+    const overageUsd = microsToUsd(debit.overageMicros);
+    let reported = false;
+    let units = 0;
+    if (overageUsd > 0) {
+      try {
+        const result = await reportUsage({
+          stripeCustomerId,
+          amountUsd: overageUsd,
+          idempotencyKey,
+        });
+        reported = result.reported;
+        units = result.units;
+      } catch (err) {
+        console.error(
+          `[internal-billing] overage meter report failed for ${userId}:`,
+          err instanceof Error ? err.message : err,
+        );
+        return NextResponse.json(
+          { error: "Failed to report usage" },
+          { status: 500 },
+        );
+      }
+    }
+
+    return NextResponse.json(
+      {
+        reported,
+        units,
+        rawUsd: amountUsd,
+        billedUsd: microsToUsd(debit.creditDebitMicros + debit.overageMicros),
+        creditUsd: microsToUsd(debit.creditDebitMicros),
+        overageUsd,
+        overagesEnabled: decision.overagesEnabled,
+        balanceUsd: microsToUsd(debit.balanceAfterMicros),
+      },
       { headers: { "Cache-Control": "no-store" } },
     );
   }
