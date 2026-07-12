@@ -203,7 +203,9 @@ describe("ledger core", () => {
 
     await ledger.debitUsage({
       stripeCustomerId: "cus_a",
-      billedMicros: ledger.usdToMicros(5),
+      rawMicros: ledger.usdToMicros(5),
+      creditMarkup: 1,
+      overageMarkup: 1,
       idempotencyKey: "call_1",
       overagesEnabled: false,
     });
@@ -231,13 +233,17 @@ describe("ledger core", () => {
     });
     const first = await ledger.debitUsage({
       stripeCustomerId: "cus_c",
-      billedMicros: ledger.usdToMicros(4),
+      rawMicros: ledger.usdToMicros(4),
+      creditMarkup: 1,
+      overageMarkup: 1,
       idempotencyKey: "same_call",
       overagesEnabled: false,
     });
     const replay = await ledger.debitUsage({
       stripeCustomerId: "cus_c",
-      billedMicros: ledger.usdToMicros(4),
+      rawMicros: ledger.usdToMicros(4),
+      creditMarkup: 1,
+      overageMarkup: 1,
       idempotencyKey: "same_call",
       overagesEnabled: false,
     });
@@ -255,7 +261,9 @@ describe("ledger core", () => {
     });
     const res = await ledger.debitUsage({
       stripeCustomerId: "cus_d",
-      billedMicros: ledger.usdToMicros(10),
+      rawMicros: ledger.usdToMicros(10),
+      creditMarkup: 1,
+      overageMarkup: 1,
       idempotencyKey: "c",
       overagesEnabled: false,
     });
@@ -272,7 +280,9 @@ describe("ledger core", () => {
     });
     const res = await ledger.debitUsage({
       stripeCustomerId: "cus_e",
-      billedMicros: ledger.usdToMicros(10),
+      rawMicros: ledger.usdToMicros(10),
+      creditMarkup: 1,
+      overageMarkup: 1,
       idempotencyKey: "c",
       overagesEnabled: true,
     });
@@ -313,18 +323,122 @@ describe("ledger core", () => {
     });
     const first = await ledger.debitUsage({
       stripeCustomerId: "cus_g",
-      billedMicros: ledger.usdToMicros(8),
+      rawMicros: ledger.usdToMicros(8),
+      creditMarkup: 1,
+      overageMarkup: 1,
       idempotencyKey: "c1",
       overagesEnabled: false,
     });
     const second = await ledger.debitUsage({
       stripeCustomerId: "cus_g",
-      billedMicros: ledger.usdToMicros(8),
+      rawMicros: ledger.usdToMicros(8),
+      creditMarkup: 1,
+      overageMarkup: 1,
       idempotencyKey: "c2",
       overagesEnabled: false,
     });
     assert.equal(ledger.microsToUsd(first.creditDebitMicros), 8);
     assert.equal(ledger.microsToUsd(second.creditDebitMicros), 2);
     assert.equal(await ledger.getLedgerBalanceUsd("cus_g"), 0);
+  });
+
+  it("applies the credit markup to raw usage while credits remain", async () => {
+    await ledger.grantCredits({
+      stripeCustomerId: "cus_h",
+      amountMicros: ledger.usdToMicros(20),
+      idempotencyKey: "g",
+    });
+    const res = await ledger.debitUsage({
+      stripeCustomerId: "cus_h",
+      rawMicros: ledger.usdToMicros(4),
+      creditMarkup: 1.25,
+      overageMarkup: 1.5,
+      idempotencyKey: "c",
+      overagesEnabled: true,
+    });
+    // $4 raw * 1.25 = $5 billed, all from credit.
+    assert.equal(ledger.microsToUsd(res.creditDebitMicros), 5);
+    assert.equal(ledger.microsToUsd(res.overageMicros), 0);
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_h"), 15);
+  });
+});
+
+describe("ledger debit prices under the lock (concurrency repricing)", () => {
+  // Under `FOR UPDATE`, overlapping debits are serialized: the second cannot
+  // read the balance until the first commits. So the second always prices
+  // against the balance the first left behind. This is why pricing must live
+  // inside debitUsage (against the locked balance) rather than being computed
+  // by the caller from a pre-lock read — a stale read would let the second
+  // debit bill its spillover at the cheaper credit rate instead of overage.
+  beforeEach(() => {
+    state.db = fakeDb();
+  });
+
+  it("a later debit reprices its spillover at the overage markup, not credit", async () => {
+    await ledger.grantCredits({
+      stripeCustomerId: "cus_race",
+      amountMicros: ledger.usdToMicros(10),
+      idempotencyKey: "g",
+    });
+
+    // A: raw $8 * 1.25 = $10 billed, fully covered by the $10 balance.
+    const a = await ledger.debitUsage({
+      stripeCustomerId: "cus_race",
+      rawMicros: ledger.usdToMicros(8),
+      creditMarkup: 1.25,
+      overageMarkup: 1.5,
+      idempotencyKey: "A",
+      overagesEnabled: true,
+    });
+    assert.equal(ledger.microsToUsd(a.creditDebitMicros), 10);
+    assert.equal(ledger.microsToUsd(a.overageMicros), 0);
+
+    // B sees the drained ($0) balance: all of B is overage, repriced at 1.5x.
+    // raw $6 * 1.5 = $9 overage — NOT $6 * 1.25 = $7.5 that a stale pre-lock
+    // read against the original $10 balance would have (wrongly) recorded.
+    const b = await ledger.debitUsage({
+      stripeCustomerId: "cus_race",
+      rawMicros: ledger.usdToMicros(6),
+      creditMarkup: 1.25,
+      overageMarkup: 1.5,
+      idempotencyKey: "B",
+      overagesEnabled: true,
+    });
+    assert.equal(ledger.microsToUsd(b.creditDebitMicros), 0);
+    assert.equal(ledger.microsToUsd(b.overageMicros), 9);
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_race"), 0);
+  });
+
+  it("a later debit reprices a partial spillover across the credit boundary", async () => {
+    await ledger.grantCredits({
+      stripeCustomerId: "cus_race2",
+      amountMicros: ledger.usdToMicros(10),
+      idempotencyKey: "g",
+    });
+
+    // A drains $9 of the $10 balance (raw $7.2 * 1.25 = $9).
+    await ledger.debitUsage({
+      stripeCustomerId: "cus_race2",
+      rawMicros: ledger.usdToMicros(7.2),
+      creditMarkup: 1.25,
+      overageMarkup: 1.5,
+      idempotencyKey: "A",
+      overagesEnabled: true,
+    });
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_race2"), 1);
+
+    // B: raw $4. $1 credit covers $1/1.25 = $0.80 raw; remaining $3.20 raw at
+    // 1.5x = $4.80 overage. Total billed $5.80, split $1 credit + $4.80 overage.
+    const b = await ledger.debitUsage({
+      stripeCustomerId: "cus_race2",
+      rawMicros: ledger.usdToMicros(4),
+      creditMarkup: 1.25,
+      overageMarkup: 1.5,
+      idempotencyKey: "B",
+      overagesEnabled: true,
+    });
+    assert.equal(ledger.microsToUsd(b.creditDebitMicros), 1);
+    assert.equal(ledger.microsToUsd(b.overageMicros), 4.8);
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_race2"), 0);
   });
 });

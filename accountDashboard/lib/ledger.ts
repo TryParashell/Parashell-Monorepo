@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { creditLedger } from "@/lib/schema";
+import { computeBilledMicros } from "@/lib/pricing-markup";
 
 export const MICROS_PER_USD = 1_000_000;
 
@@ -145,12 +146,15 @@ export type DebitResult = {
 };
 
 /**
- * Atomically debit `billedMicros` against the credit balance.
+ * Atomically price and debit a raw usage cost against the credit balance.
  *
  * Correctness under concurrency: the customer's ledger rows are locked
- * (`FOR UPDATE`) inside a transaction before the balance is read, so two
- * concurrent debits are serialized and cannot both spend the same credit.
- * Idempotency: the insert is guarded by the unique `idempotency_key`; a
+ * (`FOR UPDATE`) inside a transaction, and BOTH the markup split and the debit
+ * are computed from the locked balance. Pricing must happen under the lock:
+ * if a concurrent debit drained the balance since the caller last observed it,
+ * the portion that spills past the (now smaller) balance must re-price at the
+ * overage markup rather than being recorded at the cheaper credit rate.
+ * Idempotency: the inserts are guarded by the unique `idempotency_key`; a
  * replay returns the previously-recorded split without writing again.
  *
  * When `overagesEnabled` is false the credit debit is clamped to the available
@@ -160,7 +164,9 @@ export type DebitResult = {
  */
 export async function debitUsage(params: {
   stripeCustomerId: string;
-  billedMicros: bigint;
+  rawMicros: bigint;
+  creditMarkup: number;
+  overageMarkup: number;
   idempotencyKey: string;
   overagesEnabled: boolean;
   cycleId?: string | null;
@@ -168,7 +174,9 @@ export async function debitUsage(params: {
 }): Promise<DebitResult> {
   const {
     stripeCustomerId,
-    billedMicros,
+    rawMicros,
+    creditMarkup,
+    overageMarkup,
     idempotencyKey,
     overagesEnabled,
   } = params;
@@ -234,10 +242,17 @@ export async function debitUsage(params: {
       };
     }
 
-    const requested = billedMicros > 0n ? billedMicros : 0n;
-    const available = balanceMicros > 0n ? balanceMicros : 0n;
-    const creditDebit = requested <= available ? requested : available;
-    const overage = overagesEnabled ? requested - creditDebit : 0n;
+    // Price against the LOCKED balance so the credit/overage split reflects
+    // the true balance at write time, not a stale pre-lock read.
+    const { creditPortionMicros, overagePortionMicros } = computeBilledMicros({
+      rawMicros: rawMicros > 0n ? rawMicros : 0n,
+      balanceMicros,
+      creditMarkup,
+      overageMarkup,
+      overagesEnabled,
+    });
+    const creditDebit = creditPortionMicros;
+    const overage = overagePortionMicros;
 
     if (creditDebit > 0n) {
       await tx.insert(creditLedger).values({
@@ -263,7 +278,7 @@ export async function debitUsage(params: {
     logMutation("debit_usage", {
       customer: stripeCustomerId,
       idempotencyKey,
-      requestedMicros: requested.toString(),
+      rawMicros: (rawMicros > 0n ? rawMicros : 0n).toString(),
       creditDebitMicros: creditDebit.toString(),
       overageMicros: overage.toString(),
       balanceBeforeMicros: balanceMicros.toString(),
