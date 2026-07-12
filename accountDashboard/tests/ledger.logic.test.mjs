@@ -124,6 +124,7 @@ function fakeDb() {
               id: r.id,
               entryType: r.entryType,
               amountMicros: r.amountMicros,
+              idempotencyKey: r.idempotencyKey,
             })),
           );
         } catch (err) {
@@ -513,6 +514,39 @@ describe("ledger renews a cycle atomically (expire + grant in one txn)", () => {
       state.db.rows.filter(
         (r) => r.idempotencyKey === "grant_plan_credits_inv_3",
       ).length,
+      1,
+    );
+  });
+
+  it("replay of a no-leftover renewal does not expire the fresh grant", async () => {
+    // Regression: first renewal has nothing to expire (zero balance), so no
+    // expire marker is written — only the grant. A webhook retry must NOT treat
+    // the fresh grant as expirable leftover; gating replay on the grant marker
+    // makes the retry a clean no-op instead of expiring the $20 back to zero.
+    const params = {
+      stripeCustomerId: "cus_renew_noexp",
+      grantMicros: ledger.usdToMicros(20),
+      expireIdempotencyKey: "expire_inv_ne",
+      grantIdempotencyKey: "grant_plan_credits_inv_ne",
+      cycleId: "sub_ne:2026",
+    };
+    const first = await ledger.renewCycle(params);
+    assert.equal(ledger.microsToUsd(first.expiredMicros), 0);
+    assert.equal(ledger.microsToUsd(first.grantedMicros), 20);
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_renew_noexp"), 20);
+
+    // Retry: must be a no-op, NOT expire the fresh grant back to zero.
+    const replay = await ledger.renewCycle(params);
+    assert.equal(ledger.microsToUsd(replay.expiredMicros), 0);
+    assert.equal(ledger.microsToUsd(replay.grantedMicros), 0);
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_renew_noexp"), 20);
+    // No stray expire row was written against the grant.
+    assert.equal(
+      state.db.rows.filter((r) => r.entryType === "expire").length,
+      0,
+    );
+    assert.equal(
+      state.db.rows.filter((r) => r.entryType === "grant").length,
       1,
     );
   });

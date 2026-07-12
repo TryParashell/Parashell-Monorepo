@@ -429,6 +429,12 @@ export async function expireBalance(params: {
  * Both writes are individually idempotent (unique `idempotency_key` +
  * `onConflictDoNothing`), so a webhook replay never double-expires or
  * double-grants; the `expire` amount is derived from the locked balance.
+ *
+ * Replay is gated on the GRANT marker, not the expire marker: a renewal with no
+ * leftover balance writes no `expire` row, so keying idempotency on the expire
+ * marker would let a retry (which now sees the just-granted balance) expire the
+ * fresh grant and leave the cycle at zero. The grant is always written on a
+ * paid renewal, so its presence is the reliable "already ran" signal.
  */
 export async function renewCycle(params: {
   stripeCustomerId: string;
@@ -465,6 +471,25 @@ export async function renewCycle(params: {
       .from(creditLedger)
       .where(sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId}`)
       .for("update");
+
+    // Idempotent replay: the grant marker is the authoritative "already ran"
+    // signal because it is always written on a paid renewal (unlike the expire
+    // row, which is absent when there was no leftover balance). If the grant
+    // exists this renewal already committed — do nothing so a retry cannot
+    // expire the fresh grant.
+    const alreadyGranted = locked.some(
+      (row) => row.idempotencyKey === grantIdempotencyKey,
+    );
+    if (alreadyGranted) {
+      logMutation("renew_cycle", {
+        customer: stripeCustomerId,
+        expireIdempotencyKey,
+        grantIdempotencyKey,
+        cycleId: params.cycleId ?? null,
+        replay: true,
+      });
+      return { expiredMicros: 0n, grantedMicros: 0n };
+    }
 
     const alreadyExpired = locked.some(
       (row) => row.idempotencyKey === expireIdempotencyKey,
