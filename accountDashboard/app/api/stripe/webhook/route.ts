@@ -3,8 +3,8 @@ import type { NextRequest } from "next/server";
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 import { getPlanByStripePriceId, type Plan } from "@/lib/plans";
-import { grantPlanCredits, voidActiveGrants } from "@/lib/credits";
-import { expireBalance, isLedgerEnabled, renewCycle, usdToMicros } from "@/lib/ledger";
+import { grantPlanCredits } from "@/lib/credits";
+import { expireBalance, renewCycle, usdToMicros } from "@/lib/ledger";
 import { linkStripeCustomer } from "@/lib/user";
 import {
   claimWebhookEvent,
@@ -122,14 +122,7 @@ async function handleInvoicePaid(
     periodEnd ? periodEnd.toISOString() : "none"
   }`;
 
-  // On a renewal (rollover is off) the previous cycle's balance must be expired
-  // and the new allotment granted. Do both in ONE ledger transaction so a
-  // concurrent usage debit never sees the zero-balance gap between expire and
-  // grant (which would misprice in-cycle usage as overage or hard-block
-  // non-overage plans). The first cycle (`subscription_create`) has nothing to
-  // expire, so it is a plain grant. Keys match the standalone grant/expire
-  // paths so webhook replays remain idempotent.
-  if (isLedgerEnabled() && invoice.billing_reason === "subscription_cycle") {
+  if (invoice.billing_reason === "subscription_cycle") {
     const grantMicros = usdToMicros(plan.includedCredits);
     await renewCycle({
       stripeCustomerId: customerId,
@@ -137,7 +130,10 @@ async function handleInvoicePaid(
       expireIdempotencyKey: `expire_${invoice.id}`,
       grantIdempotencyKey: `grant_plan_credits_${invoice.id}`,
       cycleId,
-      expireMetadata: { source: "cycle_renewal", invoice_id: invoice.id ?? null },
+      expireMetadata: {
+        source: "cycle_renewal",
+        invoice_id: invoice.id ?? null,
+      },
       grantMetadata: { plan_slug: plan.slug, source: "plan_grant" },
     });
     return;
@@ -147,7 +143,6 @@ async function handleInvoicePaid(
     stripeCustomerId: customerId,
     plan,
     idempotencyKey: `plan_credits_${invoice.id}`,
-    expiresAt: periodEnd,
     cycleId,
   });
 }
@@ -179,16 +174,12 @@ async function handleSubscriptionDeleted(
   if (!customerId) {
     return;
   }
-  if (isLedgerEnabled()) {
-    await expireBalance({
-      stripeCustomerId: customerId,
-      idempotencyKey: `expire_sub_deleted_${subscription.id}`,
-      cycleId: subscription.id,
-      metadata: { source: "subscription_deleted" },
-    });
-    return;
-  }
-  await voidActiveGrants(customerId);
+  await expireBalance({
+    stripeCustomerId: customerId,
+    idempotencyKey: `expire_sub_deleted_${subscription.id}`,
+    cycleId: subscription.id,
+    metadata: { source: "subscription_deleted" },
+  });
 }
 
 async function handleCheckoutCompleted(

@@ -148,6 +148,11 @@ export default async function SettingsPage() {
       </Card>
       <OveragesCard
         initialEnabled={dbUser?.overagesEnabled ?? false}
+        initialLimitUsd={
+          dbUser?.monthlyOverageLimitMicros != null
+            ? Number(dbUser.monthlyOverageLimitMicros) / 1_000_000
+            : null
+        }
         canManage={canManageOverages}
         planName={planName}
       />

@@ -17,7 +17,12 @@ function jsonRequest(payload) {
   };
 }
 
-const overagesState = { subscription: null, ensured: false, setCalls: [] };
+const overagesState = {
+  subscription: null,
+  ensured: false,
+  setCalls: [],
+  limitCalls: [],
+};
 
 const overagesRoute = loadTsModule(
   "accountDashboard/app/api/settings/overages/route.ts",
@@ -35,6 +40,10 @@ const overagesRoute = loadTsModule(
         overagesState.setCalls.push(enabled);
         return { overagesEnabled: enabled };
       },
+      setMonthlyOverageLimitMicros: async (_id, micros) => {
+        overagesState.limitCalls.push(micros);
+        return { monthlyOverageLimitMicros: micros };
+      },
     },
     "@/lib/subscription": {
       getSubscriptionState: async () => overagesState.subscription,
@@ -42,10 +51,18 @@ const overagesRoute = loadTsModule(
     "@/lib/overage-item": {
       ensureOverageItem: async () => overagesState.ensured,
     },
+    "@/lib/ledger": {
+      usdToMicros: (n) => BigInt(Math.round(n * 1_000_000)),
+    },
   },
 );
 
-const usageState = { decision: null, reportCalls: [], ledgerEnabled: false, debitResult: null };
+const usageState = {
+  decision: null,
+  reportCalls: [],
+  debitResult: null,
+  debitParams: null,
+};
 
 const usageRoute = loadTsModule(
   "accountDashboard/app/api/internal/billing/usage/route.ts",
@@ -55,19 +72,24 @@ const usageRoute = loadTsModule(
     "@/lib/billing-authorize": {
       authorizeUsage: async () => usageState.decision,
     },
-    "@/lib/credits": { getCreditBalance: async () => 0 },
     "@/lib/billing-meter": {
       reportUsage: async ({ amountUsd }) => {
         usageState.reportCalls.push(amountUsd);
         return { reported: true, units: Math.round(amountUsd * 1_000_000) };
       },
     },
+    "@/lib/pricing-markup": {
+      getOverageMarkup: () => 1.25,
+    },
     "@/lib/ledger": {
-      isLedgerEnabled: () => usageState.ledgerEnabled,
       microsToUsd: (m) => Number(m) / 1_000_000,
+      usdToMicros: (n) => BigInt(Math.round(n * 1_000_000)),
     },
     "@/lib/ledger-usage": {
-      debitLedgerUsage: async () => usageState.debitResult,
+      debitLedgerUsage: async (params) => {
+        usageState.debitParams = params;
+        return usageState.debitResult;
+      },
     },
   },
 );
@@ -81,6 +103,39 @@ describe("settings/overages route", () => {
 
   beforeEach(() => {
     overagesState.setCalls = [];
+    overagesState.limitCalls = [];
+  });
+
+  it("persists a spend limit when provided", async () => {
+    overagesState.subscription = activePro;
+    overagesState.ensured = true;
+    const res = await overagesRoute.POST(
+      jsonRequest({ enabled: true, monthlyLimitUsd: 25 }),
+    );
+    assert.equal(res.status, 200);
+    assert.deepEqual(overagesState.limitCalls, [25_000_000n]);
+    assert.equal(res.body.monthlyLimitUsd, 25);
+  });
+
+  it("clears the spend limit when passed null", async () => {
+    overagesState.subscription = activePro;
+    overagesState.ensured = true;
+    const res = await overagesRoute.POST(
+      jsonRequest({ enabled: true, monthlyLimitUsd: null }),
+    );
+    assert.equal(res.status, 200);
+    assert.deepEqual(overagesState.limitCalls, [null]);
+    assert.equal(res.body.monthlyLimitUsd, null);
+  });
+
+  it("rejects a negative spend limit", async () => {
+    overagesState.subscription = activePro;
+    overagesState.ensured = true;
+    const res = await overagesRoute.POST(
+      jsonRequest({ enabled: true, monthlyLimitUsd: -5 }),
+    );
+    assert.equal(res.status, 400);
+    assert.deepEqual(overagesState.limitCalls, []);
   });
 
   it("does not persist when the overage item cannot be ensured", async () => {
@@ -147,38 +202,8 @@ describe("settings/overages route", () => {
 describe("internal/billing/usage route", () => {
   beforeEach(() => {
     usageState.reportCalls = [];
-    usageState.ledgerEnabled = false;
     usageState.debitResult = null;
-  });
-
-  it("clamps billed usage to the balance when overages are disabled", async () => {
-    usageState.decision = {
-      stripeCustomerId: "cus_1",
-      balanceUsd: 0.125,
-      creditMarkup: 1.25,
-      overagesEnabled: false,
-    };
-    const res = await usageRoute.POST(
-      jsonRequest({ userId: "u1", amountUsd: 0.2, idempotencyKey: "k1" }),
-    );
-    assert.equal(res.status, 200);
-    assert.equal(usageState.reportCalls.length, 1);
-    assert.ok(Math.abs(usageState.reportCalls[0] - 0.125) < 1e-9);
-    assert.ok(Math.abs(res.body.billedUsd - 0.125) < 1e-9);
-  });
-
-  it("bills the overage split when overages are enabled", async () => {
-    usageState.decision = {
-      stripeCustomerId: "cus_1",
-      balanceUsd: 0.125,
-      creditMarkup: 1.25,
-      overagesEnabled: true,
-    };
-    const res = await usageRoute.POST(
-      jsonRequest({ userId: "u1", amountUsd: 0.2, idempotencyKey: "k2" }),
-    );
-    assert.equal(res.status, 200);
-    assert.ok(Math.abs(usageState.reportCalls[0] - 0.275) < 1e-9);
+    usageState.debitParams = null;
   });
 
   it("returns no_account when the user has no Stripe customer", async () => {
@@ -195,8 +220,7 @@ describe("internal/billing/usage route", () => {
     assert.deepEqual(usageState.reportCalls, []);
   });
 
-  it("ledger path: meters only the overage portion to Stripe", async () => {
-    usageState.ledgerEnabled = true;
+  it("meters only the overage portion to Stripe", async () => {
     usageState.decision = {
       stripeCustomerId: "cus_1",
       balanceUsd: 0.125,
@@ -207,6 +231,7 @@ describe("internal/billing/usage route", () => {
     usageState.debitResult = {
       creditDebitMicros: 125000n,
       overageMicros: 150000n,
+      overageBlockedMicros: 0n,
       balanceAfterMicros: 0n,
       applied: true,
     };
@@ -214,15 +239,13 @@ describe("internal/billing/usage route", () => {
       jsonRequest({ userId: "u1", amountUsd: 0.2, idempotencyKey: "led1" }),
     );
     assert.equal(res.status, 200);
-    // Only the $0.15 overage is metered; the $0.125 in-plan spend never hits Stripe.
     assert.deepEqual(usageState.reportCalls, [0.15]);
     assert.ok(Math.abs(res.body.overageUsd - 0.15) < 1e-9);
     assert.ok(Math.abs(res.body.creditUsd - 0.125) < 1e-9);
     assert.equal(res.body.balanceUsd, 0);
   });
 
-  it("ledger path: does not touch Stripe when fully covered by credits", async () => {
-    usageState.ledgerEnabled = true;
+  it("does not touch Stripe when fully covered by credits", async () => {
     usageState.decision = {
       stripeCustomerId: "cus_1",
       balanceUsd: 100,
@@ -233,6 +256,7 @@ describe("internal/billing/usage route", () => {
     usageState.debitResult = {
       creditDebitMicros: 125000n,
       overageMicros: 0n,
+      overageBlockedMicros: 0n,
       balanceAfterMicros: 99875000n,
       applied: true,
     };
@@ -245,8 +269,7 @@ describe("internal/billing/usage route", () => {
     assert.ok(Math.abs(res.body.billedUsd - 0.125) < 1e-9);
   });
 
-  it("ledger path: an idempotent replay does NOT re-meter the overage to Stripe", async () => {
-    usageState.ledgerEnabled = true;
+  it("an idempotent replay does NOT re-meter the overage to Stripe", async () => {
     usageState.decision = {
       stripeCustomerId: "cus_1",
       balanceUsd: 0.125,
@@ -254,13 +277,10 @@ describe("internal/billing/usage route", () => {
       overagesEnabled: true,
       cycleId: "sub_1:2025",
     };
-    // A late duplicate: debitUsage returns the previously-recorded split with
-    // applied:false. The original call already metered this overage to Stripe;
-    // re-metering here would double-charge (Stripe identifier dedup is only a
-    // rolling window), so reportUsage must NOT be called.
     usageState.debitResult = {
       creditDebitMicros: 125000n,
       overageMicros: 150000n,
+      overageBlockedMicros: 0n,
       balanceAfterMicros: 0n,
       applied: false,
     };
@@ -271,8 +291,34 @@ describe("internal/billing/usage route", () => {
     assert.deepEqual(usageState.reportCalls, []);
     assert.equal(res.body.reported, false);
     assert.equal(res.body.applied, false);
-    // The stored split is still reported back to the caller.
     assert.ok(Math.abs(res.body.overageUsd - 0.15) < 1e-9);
     assert.ok(Math.abs(res.body.creditUsd - 0.125) < 1e-9);
+  });
+
+  it("forwards the spend limit and surfaces blocked overage", async () => {
+    usageState.decision = {
+      stripeCustomerId: "cus_1",
+      balanceUsd: 0,
+      creditMarkup: 1.25,
+      overagesEnabled: true,
+      overageLimitUsd: 10,
+      cycleId: "sub_1:2025",
+    };
+    usageState.debitResult = {
+      creditDebitMicros: 0n,
+      overageMicros: 500000n,
+      overageBlockedMicros: 250000n,
+      balanceAfterMicros: 0n,
+      applied: true,
+    };
+    const res = await usageRoute.POST(
+      jsonRequest({ userId: "u1", amountUsd: 0.6, idempotencyKey: "led3" }),
+    );
+    assert.equal(res.status, 200);
+    assert.equal(usageState.debitParams.overageLimitMicros, 10_000_000n);
+    assert.ok(Math.abs(res.body.overageUsd - 0.5) < 1e-9);
+    assert.ok(Math.abs(res.body.overageBlockedUsd - 0.25) < 1e-9);
+    assert.equal(res.body.overageLimitUsd, 10);
+    assert.deepEqual(usageState.reportCalls, [0.5]);
   });
 });

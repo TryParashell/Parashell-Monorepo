@@ -17,9 +17,6 @@ importers:
       '@dicebear/styles':
         specifier: 10.2.0
         version: 10.2.0
-      '@upstash/redis':
-        specifier: ^1.38.0
-        version: 1.38.0
       '@workos-inc/authkit-nextjs':
         specifier: ^3.0.0
         version: 3.0.1(next@16.2.3(@babel/core@7.29.7)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3)
@@ -5394,6 +5391,7 @@ snapshots:
   '@upstash/redis@1.38.0':
     dependencies:
       uncrypto: 0.1.3
+    optional: true
 
   '@workos-inc/authkit-nextjs@3.0.1(next@16.2.3(@babel/core@7.29.7)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3)':
     dependencies:

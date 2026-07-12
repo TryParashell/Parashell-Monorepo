@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { withAuth } from "@workos-inc/authkit-nextjs";
-import { getUserByWorkosId, setOveragesEnabled } from "@/lib/user";
+import {
+  getUserByWorkosId,
+  setOveragesEnabled,
+  setMonthlyOverageLimitMicros,
+} from "@/lib/user";
 import { getSubscriptionState } from "@/lib/subscription";
 import { planAllowsOverages } from "@/lib/plans";
 import { ensureOverageItem } from "@/lib/overage-item";
+import { usdToMicros } from "@/lib/ledger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +35,27 @@ export async function POST(request: NextRequest) {
     );
   }
   const enabled = (body as { enabled: boolean }).enabled;
+
+  const rawLimit = (body as { monthlyLimitUsd?: unknown }).monthlyLimitUsd;
+  let limitProvided = false;
+  let limitMicros: bigint | null = null;
+  if (rawLimit !== undefined) {
+    limitProvided = true;
+    if (rawLimit === null) {
+      limitMicros = null;
+    } else if (
+      typeof rawLimit === "number" &&
+      Number.isFinite(rawLimit) &&
+      rawLimit >= 0
+    ) {
+      limitMicros = usdToMicros(rawLimit);
+    } else {
+      return NextResponse.json(
+        { error: "monthlyLimitUsd must be null or a non-negative number" },
+        { status: 400 },
+      );
+    }
+  }
 
   const dbUser = await getUserByWorkosId(user.id);
   if (!dbUser) {
@@ -83,8 +109,24 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let limitResult = updated.monthlyOverageLimitMicros ?? null;
+  if (limitProvided) {
+    const limited = await setMonthlyOverageLimitMicros(user.id, limitMicros);
+    if (!limited) {
+      return NextResponse.json(
+        { error: "Failed to update spend limit" },
+        { status: 500 },
+      );
+    }
+    limitResult = limited.monthlyOverageLimitMicros ?? null;
+  }
+
   return NextResponse.json(
-    { overagesEnabled: updated.overagesEnabled },
+    {
+      overagesEnabled: updated.overagesEnabled,
+      monthlyLimitUsd:
+        limitResult !== null ? Number(limitResult) / 1_000_000 : null,
+    },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

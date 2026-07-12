@@ -1,5 +1,4 @@
 const DEFAULT_CREDIT_MARKUP = 1.25;
-const DEFAULT_OVERAGE_MARKUP = 1.5;
 
 function readMarkup(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -18,7 +17,7 @@ export function getCreditMarkup(): number {
 }
 
 export function getOverageMarkup(): number {
-  return readMarkup("STRIPE_OVERAGE_MARKUP", DEFAULT_OVERAGE_MARKUP);
+  return readMarkup("STRIPE_OVERAGE_MARKUP", getCreditMarkup());
 }
 
 export function computeBilledUsd(params: {
@@ -53,24 +52,24 @@ export function computeBilledUsd(params: {
 
 const MARKUP_SCALE = 1000;
 
-/**
- * Integer (micro-USD) billing split used by the ledger path. Mirrors
- * {@link computeBilledUsd} but keeps everything in integers so there is no
- * float drift on the money path, and returns the credit/overage breakdown the
- * ledger records separately. `balanceMicros` is the authoritative ledger
- * balance; usage up to it bills at the credit markup, the remainder (when
- * overages are enabled) bills at the overage markup.
- */
 export function computeBilledMicros(params: {
   rawMicros: bigint;
   balanceMicros: bigint;
   creditMarkup: number;
   overageMarkup: number;
   overagesEnabled: boolean;
-}): { billedMicros: bigint; creditPortionMicros: bigint; overagePortionMicros: bigint } {
+}): {
+  billedMicros: bigint;
+  creditPortionMicros: bigint;
+  overagePortionMicros: bigint;
+} {
   const { rawMicros, overagesEnabled } = params;
   if (rawMicros <= 0n) {
-    return { billedMicros: 0n, creditPortionMicros: 0n, overagePortionMicros: 0n };
+    return {
+      billedMicros: 0n,
+      creditPortionMicros: 0n,
+      overagePortionMicros: 0n,
+    };
   }
 
   const creditMarkup = BigInt(Math.round(params.creditMarkup * MARKUP_SCALE));

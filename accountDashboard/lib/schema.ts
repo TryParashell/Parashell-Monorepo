@@ -19,6 +19,9 @@ export const users = pgTable("users", {
   }),
   stripeCustomerId: varchar("stripe_customer_id", { length: 255 }).unique(),
   overagesEnabled: boolean("overages_enabled").default(false).notNull(),
+  monthlyOverageLimitMicros: bigint("monthly_overage_limit_micros", {
+    mode: "bigint",
+  }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -45,7 +48,9 @@ export type StripeWebhookEvent = typeof stripeWebhookEvents.$inferSelect;
 export const creditLedger = pgTable(
   "credit_ledger",
   {
-    id: bigint("id", { mode: "bigint" }).primaryKey().generatedAlwaysAsIdentity(),
+    id: bigint("id", { mode: "bigint" })
+      .primaryKey()
+      .generatedAlwaysAsIdentity(),
     stripeCustomerId: varchar("stripe_customer_id", { length: 255 }).notNull(),
     entryType: varchar("entry_type", { length: 32 }).notNull(),
     amountMicros: bigint("amount_micros", { mode: "bigint" }).notNull(),

@@ -2,8 +2,6 @@ import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { loadTsModule } from "./support/load-ts-module.mjs";
 
-// The TS module loader caches by path, so reconciliation.ts is loaded ONCE with
-// mocks that read from this mutable state. Each test sets the state it needs.
 const state = {
   overagePriceId: "price_overage",
   meterId: "mtr_1",
@@ -12,10 +10,6 @@ const state = {
   unitsPerUsd: 100,
 };
 
-// Fake Stripe whose `listEventSummaries` returns an async-iterable spanning
-// multiple pages, mirroring Stripe Node's auto-pagination. Reconciliation must
-// iterate every page; summing only the first would undercount metered usage
-// and report false drift against the ledger.
 function fakeStripe() {
   return {
     prices: {
@@ -56,7 +50,8 @@ const recon = loadTsModule("accountDashboard/lib/reconciliation.ts", {
   "@/lib/ledger": {
     MICROS_PER_USD: 1_000_000,
     microsToUsd: (micros) => Number(micros) / 1_000_000,
-    getOverageTotalMicros: async () => BigInt(Math.round(state.overageUsd * 1e6)),
+    getOverageTotalMicros: async () =>
+      BigInt(Math.round(state.overageUsd * 1e6)),
   },
 });
 
@@ -70,8 +65,6 @@ describe("reconcileCustomerOverage", () => {
   });
 
   it("sums metered usage across ALL summary pages, not just the first", async () => {
-    // 3 pages, 100 units each -> 300 units total. At 100 units/USD that is
-    // $3.00 metered, which must match the $3.00 ledger overage (no drift).
     state.pages = [[summary(100)], [summary(100)], [summary(100)]];
     state.overageUsd = 3;
 
@@ -96,7 +89,6 @@ describe("reconcileCustomerOverage", () => {
       startTime: 0,
       endTime: 999,
     });
-    // 1000 units / 100 = $10 metered vs $3 ledger => -$7 drift.
     assert.equal(res.stripeMeteredUsd, 10);
     assert.equal(res.differenceUsd, -7);
     assert.equal(res.withinTolerance, false);
@@ -117,7 +109,6 @@ describe("reconcileCustomerOverage", () => {
   });
 
   it("is within tolerance for sub-cent drift", async () => {
-    // 305 units / 100 = $3.05 metered vs $3.045 ledger => $0.005 drift <= $0.01.
     state.pages = [[summary(305)]];
     state.overageUsd = 3.045;
 

@@ -7,12 +7,16 @@ CREATE TABLE IF NOT EXISTS "users" (
   "onboarding_completed_at" timestamp with time zone,
   "stripe_customer_id" varchar(255) UNIQUE,
   "overages_enabled" boolean NOT NULL DEFAULT false,
+  "monthly_overage_limit_micros" bigint,
   "created_at" timestamp with time zone NOT NULL DEFAULT now(),
   "updated_at" timestamp with time zone NOT NULL DEFAULT now()
 );
 
 ALTER TABLE "users"
   ADD COLUMN IF NOT EXISTS "overages_enabled" boolean NOT NULL DEFAULT false;
+
+ALTER TABLE "users"
+  ADD COLUMN IF NOT EXISTS "monthly_overage_limit_micros" bigint;
 
 CREATE TABLE IF NOT EXISTS "stripe_webhook_events" (
   "id" varchar(255) PRIMARY KEY,

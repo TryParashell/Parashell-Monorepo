@@ -2,10 +2,6 @@ import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { loadTsModule } from "./support/load-ts-module.mjs";
 
-// Behavioral test for the invoice.paid renewal wiring: a `subscription_cycle`
-// invoice must expire+grant through the atomic `renewCycle` (no standalone
-// expireBalance), while `subscription_create` is a plain grant with no expire.
-
 function nextResponseMock() {
   return {
     NextResponse: {
@@ -33,9 +29,7 @@ function fakeStripe() {
       retrieve: async () => ({
         id: "sub_1",
         items: {
-          data: [
-            { price: { id: PRO_PRICE }, current_period_end: 1893456000 },
-          ],
+          data: [{ price: { id: PRO_PRICE }, current_period_end: 1893456000 }],
         },
       }),
     },
@@ -55,10 +49,8 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
     grantPlanCredits: async (p) => {
       calls.grantPlanCredits.push(p);
     },
-    voidActiveGrants: async () => {},
   },
   "@/lib/ledger": {
-    isLedgerEnabled: () => true,
     usdToMicros: (usd) => BigInt(Math.round(usd * 1_000_000)),
     renewCycle: async (p) => {
       calls.renewCycle.push(p);

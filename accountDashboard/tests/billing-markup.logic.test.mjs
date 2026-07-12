@@ -112,7 +112,6 @@ describe("computeBilledMicros (integer ledger split)", () => {
       overageMarkup: 1.5,
       overagesEnabled: true,
     });
-    // $0.125 credit covers $0.10 raw; remaining $0.10 raw bills at 1.5x = $0.15.
     assert.equal(r.billedMicros, usd(0.275));
     assert.equal(r.creditPortionMicros, usd(0.125));
     assert.equal(r.overagePortionMicros, usd(0.15));
@@ -142,7 +141,6 @@ describe("computeBilledMicros (integer ledger split)", () => {
   });
 
   it("stays in integers with no float drift over many small debits", () => {
-    // 1000 tiny raw costs of $0.000001 each at 1.25x should bill exactly.
     let total = 0n;
     for (let i = 0; i < 1000; i++) {
       total += markup.computeBilledMicros({
@@ -153,7 +151,6 @@ describe("computeBilledMicros (integer ledger split)", () => {
         overagesEnabled: false,
       }).billedMicros;
     }
-    // 1000 * round(1 * 1.25) micros = 1000 micros exactly.
     assert.equal(total, 1000n);
     void M;
   });

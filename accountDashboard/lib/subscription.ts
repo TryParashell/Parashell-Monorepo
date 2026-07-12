@@ -20,6 +20,17 @@ const FREE_STATE: SubscriptionState = {
   subscriptionId: null,
 };
 
+export function cycleIdFor(subscription: SubscriptionState): string | null {
+  if (!subscription.subscriptionId) {
+    return null;
+  }
+  return `${subscription.subscriptionId}:${
+    subscription.currentPeriodEnd
+      ? subscription.currentPeriodEnd.toISOString()
+      : "none"
+  }`;
+}
+
 function resolvePlanSlug(subscription: Stripe.Subscription): Plan["slug"] {
   for (const item of subscription.items.data) {
     const plan = getPlanByStripePriceId(item.price.id);
@@ -38,7 +49,7 @@ function resolvePeriodEnd(subscription: Stripe.Subscription): Date | null {
 }
 
 function pickPrimarySubscription(
-  subscriptions: Stripe.Subscription[]
+  subscriptions: Stripe.Subscription[],
 ): Stripe.Subscription | null {
   if (subscriptions.length === 0) {
     return null;
@@ -59,7 +70,7 @@ function pickPrimarySubscription(
 }
 
 export async function getSubscriptionState(
-  stripeCustomerId: string | null
+  stripeCustomerId: string | null,
 ): Promise<SubscriptionState> {
   if (!stripeCustomerId) {
     return FREE_STATE;
@@ -78,15 +89,13 @@ export async function getSubscriptionState(
   } catch (err) {
     console.error(
       `[subscription] Failed to list subscriptions for ${stripeCustomerId}:`,
-      err instanceof Error ? err.message : err
+      err instanceof Error ? err.message : err,
     );
     return FREE_STATE;
   }
 
   const relevant = subscriptions.filter(
-    (sub) =>
-      sub.status !== "canceled" &&
-      sub.status !== "incomplete_expired"
+    (sub) => sub.status !== "canceled" && sub.status !== "incomplete_expired",
   );
 
   const subscription = pickPrimarySubscription(relevant);

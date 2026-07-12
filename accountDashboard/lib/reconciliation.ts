@@ -1,7 +1,11 @@
 import { getStripe } from "@/lib/stripe";
 import { STRIPE_OVERAGE_PRICE_ID } from "@/lib/plans";
 import { getMeterUnitsPerUsd } from "@/lib/billing-meter";
-import { getOverageTotalMicros, microsToUsd, MICROS_PER_USD } from "@/lib/ledger";
+import {
+  getOverageTotalMicros,
+  microsToUsd,
+  MICROS_PER_USD,
+} from "@/lib/ledger";
 
 const DEFAULT_TOLERANCE_USD = 0.01;
 
@@ -37,12 +41,6 @@ async function resolveOverageMeterId(): Promise<string | null> {
     : null;
 }
 
-/**
- * Compare the ledger's recorded overage (what we intend to bill) against what
- * Stripe actually metered for a customer over a window. Any drift beyond the
- * tolerance is surfaced so it can be alerted on — this is real money, so the
- * two systems must never silently diverge.
- */
 export async function reconcileCustomerOverage(params: {
   stripeCustomerId: string;
   startTime: number;
@@ -62,9 +60,6 @@ export async function reconcileCustomerOverage(params: {
   const meterId = await resolveOverageMeterId();
   if (meterId) {
     const stripe = await getStripe();
-    // `listEventSummaries` is paginated; iterate every page (Stripe's async
-    // auto-pagination) so a customer with more summary rows than one page is
-    // not undercounted, which would otherwise report false drift.
     let totalUnits = 0;
     for await (const summary of stripe.billing.meters.listEventSummaries(
       meterId,

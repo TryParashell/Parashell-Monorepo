@@ -47,8 +47,6 @@ Configure these on the Account Dashboard Vercel project Production environment:
 - `STRIPE_ULTRA_PRICE_ID`
 - `STRIPE_OVERAGE_PRICE_ID`
 - `INTERNAL_BILLING_SECRET`
-- `UPSTASH_REDIS_REST_URL`
-- `UPSTASH_REDIS_REST_TOKEN`
 - `HCAPTCHA_SECRET`
 
 Optional:
@@ -56,9 +54,8 @@ Optional:
 - `NEXT_PUBLIC_WORKOS_REDIRECT_URI`
 - `STRIPE_OVERAGE_METER_EVENT_NAME`
 - `STRIPE_CREDIT_MARKUP` (default `1.25`)
-- `STRIPE_OVERAGE_MARKUP` (default `1.5`)
+- `STRIPE_OVERAGE_MARKUP` (default: same as `STRIPE_CREDIT_MARKUP`)
 - `STRIPE_METER_UNITS_PER_USD` (default `1000000`)
-- `BILLING_LEDGER_ENABLED` (default off)
 - `BILLING_RECONCILIATION_TOLERANCE_USD` (default `0.01`)
 
 ## Credit Ledger
@@ -82,37 +79,50 @@ a concurrent debit sees either the old balance or the fully-renewed balance —
 never a zero-balance gap that would misprice in-cycle usage as overage or
 hard-block a non-overage plan.
 
-`BILLING_LEDGER_ENABLED` dark-launches this path. When off (the default),
-`getCreditBalance`, `/authorize`, and `/usage` use the legacy Stripe
-credit-grant balance. When on, the ledger is the source of truth and only the
-overage portion of usage is metered to Stripe.
+The ledger is the sole source of truth: `getCreditBalance`, `/authorize`, and
+`/usage` all read and write it, and only the overage portion of usage is metered
+to Stripe (for invoicing). Stripe's credit-grant balance is no longer read at
+runtime.
 
 Exhaustion behavior is per tier: free (`Hobby`) is a hard block at zero
 (`402`); paid tiers hard-block unless the user has overages enabled, in which
 case beyond-allotment usage is allowed and metered to Stripe.
 
+Included credits equal the plan price in dollar-equivalent credits, and
+on-demand (overage) usage bills at the same rate as included usage by default:
+`STRIPE_OVERAGE_MARKUP` falls back to `STRIPE_CREDIT_MARKUP` when unset, so the
+markup a customer pays does not jump once they cross the included allotment.
+Set `STRIPE_OVERAGE_MARKUP` explicitly only to charge on-demand at a different
+rate.
+
+On-demand usage is governed by a per-user monthly spend limit
+(`users.monthly_overage_limit_micros`, null = uncapped). `POST
+/api/settings/overages` accepts `{ enabled, monthlyLimitUsd }` where
+`monthlyLimitUsd` is a non-negative dollar cap or `null` to remove the cap. The
+limit is enforced on the money path inside `debitUsage`: the overage portion of
+a debit is capped to the remaining headroom for the current cycle (limit minus
+overage already recorded this cycle, computed from the locked ledger rows), and
+anything beyond the cap is reported as `overageBlockedMicros` rather than billed.
+`authorizeUsage` surfaces `overageLimitUsd`, `overageUsedUsd`, and
+`overageRemainingUsd`, and once the cap is reached the decision reason is
+`spend_limit` and overages are treated as off so the pre-call gate hard-blocks
+further usage — no surprise on-demand charges past the cap.
+
+Each Stripe plan credit grant (used for invoicing only) is tagged with a
+`priority` so multiple grants burn down in a deterministic order per Stripe's
+credit-grant guidance.
+
 ### Cutover
 
 1. Migrate the schema (`credit_ledger`): `doppler run -- pnpm db:migrate`.
-2. With `BILLING_LEDGER_ENABLED` **unset** (so `getCreditBalance` still reads
-   Stripe), dry-run then commit the backfill of existing balances:
-   `doppler run -- pnpm billing:backfill` then
-   `doppler run -- pnpm billing:backfill --commit`.
-3. Set `BILLING_LEDGER_ENABLED=true`.
-4. Periodically call `POST /api/internal/billing/reconcile` per customer
+2. Dry-run then commit the one-time backfill that seeds each customer's ledger
+   from their current Stripe credit-grant balance (the script reads Stripe
+   directly): `doppler run -- pnpm billing:backfill` then
+   `doppler run -- pnpm billing:backfill --commit`. Run this before serving
+   traffic on a database that has existing Stripe balances.
+3. Periodically call `POST /api/internal/billing/reconcile` per customer
    (internal secret required) to compare ledger overage against Stripe metered
    usage; drift beyond the tolerance is logged as an error.
-- `BILLING_RESERVATION_TTL_SECONDS` (default `60`)
-
-`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` back a per-customer usage
-reservation used by `/api/internal/billing/usage`. An atomic Lua script tracks
-billed usage reported in the last `BILLING_RESERVATION_TTL_SECONDS` and subtracts
-it from the live Stripe balance, so concurrent completions for the same customer
-cannot both draw against the same credits and over-report metered usage while
-Stripe's meter aggregation catches up. Redis is a transient coordination layer
-only — Stripe remains the billing source of truth. When Upstash is not
-configured the endpoint falls back to a point-in-time balance (no concurrency
-guarantee).
 
 `STRIPE_OVERAGE_PRICE_ID` must reference a **recurring, usage-based (metered)**
 monthly price backed by a Stripe Billing Meter — not a one-off price, with sum
@@ -130,7 +140,8 @@ unset it is resolved from the price's attached meter.
 
 `STRIPE_CREDIT_MARKUP` marks up usage drawn against the included monthly credit
 grant (a `$20` plan buys `$20 / 1.25 = $16` of raw model cost). Once the grant
-is exhausted, further usage bills at `STRIPE_OVERAGE_MARKUP`. Usage that
+is exhausted, further usage bills at `STRIPE_OVERAGE_MARKUP`, which defaults to
+`STRIPE_CREDIT_MARKUP` so on-demand costs the same as included usage. Usage that
 straddles the boundary is split so each portion bills at its correct rate. Both
 must be `>= 1`; the displayed credit balance stays equal to the plan price.
 

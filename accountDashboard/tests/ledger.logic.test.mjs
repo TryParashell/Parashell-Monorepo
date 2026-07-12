@@ -2,10 +2,6 @@ import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { loadTsModule } from "./support/load-ts-module.mjs";
 
-// The lib builds predicates with drizzle's `sql` tag, interpolating both
-// column markers (from the schema mock) and bound values. We tag columns with
-// a Symbol so we can tell them apart from user values, then reconstruct each
-// predicate faithfully.
 const COL = Symbol("col");
 function col(name) {
   return { [COL]: name };
@@ -16,7 +12,6 @@ function isCol(v) {
 
 function makeSql() {
   const tag = (strings, ...values) => {
-    // Rebuild a normalized string where columns become {col} and values {v:i}.
     let text = "";
     for (let i = 0; i < strings.length; i++) {
       text += strings[i];
@@ -39,7 +34,6 @@ function boundOnly(boundValues) {
   return boundValues.filter((b) => !b.isCol).map((b) => b.v);
 }
 
-// Translate the specific predicate shapes the lib emits into row filters.
 function buildPredicate(text, boundValues) {
   const vals = boundOnly(boundValues);
   return (row) => {
@@ -124,6 +118,7 @@ function fakeDb() {
               id: r.id,
               entryType: r.entryType,
               amountMicros: r.amountMicros,
+              cycleId: r.cycleId,
               idempotencyKey: r.idempotencyKey,
             })),
           );
@@ -357,7 +352,6 @@ describe("ledger core", () => {
       idempotencyKey: "c",
       overagesEnabled: true,
     });
-    // $4 raw * 1.25 = $5 billed, all from credit.
     assert.equal(ledger.microsToUsd(res.creditDebitMicros), 5);
     assert.equal(ledger.microsToUsd(res.overageMicros), 0);
     assert.equal(await ledger.getLedgerBalanceUsd("cus_h"), 15);
@@ -365,12 +359,6 @@ describe("ledger core", () => {
 });
 
 describe("ledger debit prices under the lock (concurrency repricing)", () => {
-  // Under `FOR UPDATE`, overlapping debits are serialized: the second cannot
-  // read the balance until the first commits. So the second always prices
-  // against the balance the first left behind. This is why pricing must live
-  // inside debitUsage (against the locked balance) rather than being computed
-  // by the caller from a pre-lock read — a stale read would let the second
-  // debit bill its spillover at the cheaper credit rate instead of overage.
   beforeEach(() => {
     state.db = fakeDb();
   });
@@ -382,7 +370,6 @@ describe("ledger debit prices under the lock (concurrency repricing)", () => {
       idempotencyKey: "g",
     });
 
-    // A: raw $8 * 1.25 = $10 billed, fully covered by the $10 balance.
     const a = await ledger.debitUsage({
       stripeCustomerId: "cus_race",
       rawMicros: ledger.usdToMicros(8),
@@ -394,9 +381,6 @@ describe("ledger debit prices under the lock (concurrency repricing)", () => {
     assert.equal(ledger.microsToUsd(a.creditDebitMicros), 10);
     assert.equal(ledger.microsToUsd(a.overageMicros), 0);
 
-    // B sees the drained ($0) balance: all of B is overage, repriced at 1.5x.
-    // raw $6 * 1.5 = $9 overage — NOT $6 * 1.25 = $7.5 that a stale pre-lock
-    // read against the original $10 balance would have (wrongly) recorded.
     const b = await ledger.debitUsage({
       stripeCustomerId: "cus_race",
       rawMicros: ledger.usdToMicros(6),
@@ -417,7 +401,6 @@ describe("ledger debit prices under the lock (concurrency repricing)", () => {
       idempotencyKey: "g",
     });
 
-    // A drains $9 of the $10 balance (raw $7.2 * 1.25 = $9).
     await ledger.debitUsage({
       stripeCustomerId: "cus_race2",
       rawMicros: ledger.usdToMicros(7.2),
@@ -428,8 +411,6 @@ describe("ledger debit prices under the lock (concurrency repricing)", () => {
     });
     assert.equal(await ledger.getLedgerBalanceUsd("cus_race2"), 1);
 
-    // B: raw $4. $1 credit covers $1/1.25 = $0.80 raw; remaining $3.20 raw at
-    // 1.5x = $4.80 overage. Total billed $5.80, split $1 credit + $4.80 overage.
     const b = await ledger.debitUsage({
       stripeCustomerId: "cus_race2",
       rawMicros: ledger.usdToMicros(4),
@@ -464,8 +445,6 @@ describe("ledger renews a cycle atomically (expire + grant in one txn)", () => {
     });
     assert.equal(ledger.microsToUsd(res.expiredMicros), 4);
     assert.equal(ledger.microsToUsd(res.grantedMicros), 20);
-    // The leftover $4 was expired (rollover off) and the fresh $20 granted:
-    // balance is exactly the new allotment, never $24 and never a $0 gap.
     assert.equal(await ledger.getLedgerBalanceUsd("cus_renew"), 20);
   });
 
@@ -500,12 +479,9 @@ describe("ledger renews a cycle atomically (expire + grant in one txn)", () => {
     assert.equal(ledger.microsToUsd(first.grantedMicros), 20);
 
     const replay = await ledger.renewCycle(params);
-    // Nothing applied on replay.
     assert.equal(ledger.microsToUsd(replay.expiredMicros), 0);
     assert.equal(ledger.microsToUsd(replay.grantedMicros), 0);
-    // Balance unchanged after the replay: still exactly the one grant.
     assert.equal(await ledger.getLedgerBalanceUsd("cus_renew_dup"), 20);
-    // Exactly one expire and one grant row for this cycle.
     assert.equal(
       state.db.rows.filter((r) => r.idempotencyKey === "expire_inv_3").length,
       1,
@@ -519,10 +495,6 @@ describe("ledger renews a cycle atomically (expire + grant in one txn)", () => {
   });
 
   it("replay of a no-leftover renewal does not expire the fresh grant", async () => {
-    // Regression: first renewal has nothing to expire (zero balance), so no
-    // expire marker is written — only the grant. A webhook retry must NOT treat
-    // the fresh grant as expirable leftover; gating replay on the grant marker
-    // makes the retry a clean no-op instead of expiring the $20 back to zero.
     const params = {
       stripeCustomerId: "cus_renew_noexp",
       grantMicros: ledger.usdToMicros(20),
@@ -535,12 +507,10 @@ describe("ledger renews a cycle atomically (expire + grant in one txn)", () => {
     assert.equal(ledger.microsToUsd(first.grantedMicros), 20);
     assert.equal(await ledger.getLedgerBalanceUsd("cus_renew_noexp"), 20);
 
-    // Retry: must be a no-op, NOT expire the fresh grant back to zero.
     const replay = await ledger.renewCycle(params);
     assert.equal(ledger.microsToUsd(replay.expiredMicros), 0);
     assert.equal(ledger.microsToUsd(replay.grantedMicros), 0);
     assert.equal(await ledger.getLedgerBalanceUsd("cus_renew_noexp"), 20);
-    // No stray expire row was written against the grant.
     assert.equal(
       state.db.rows.filter((r) => r.entryType === "expire").length,
       0,
@@ -552,10 +522,6 @@ describe("ledger renews a cycle atomically (expire + grant in one txn)", () => {
   });
 
   it("in-cycle usage after renewal is never mispriced as overage", async () => {
-    // The renewal gap the reviewer flagged mispriced in-cycle usage as overage
-    // (or hard-blocked non-overage plans) because expire committed before
-    // grant. With expire+grant atomic, a debit right after renewal prices
-    // entirely against the fresh allotment: zero overage, correct balance.
     await ledger.grantCredits({
       stripeCustomerId: "cus_gap",
       amountMicros: ledger.usdToMicros(10),
@@ -591,16 +557,11 @@ describe("ledger debit is idempotent under concurrent same-key retries", () => {
     state.db = fakeDb();
   });
 
-  // Drives the exact interleave the reviewer flagged: call A reads its locked
-  // snapshot (no existing debit), pauses before inserting; call B runs fully
-  // and commits the same-key debit; A resumes and its insert now conflicts.
-  // The fix must catch the conflict (onConflictDoNothing) and re-read to replay
-  // B's committed split, rather than throwing a unique-constraint error.
   function gatedInsertDb() {
     const base = fakeDb();
     let armed = false;
-    let insertGate = null; // resolves to let the paused insert proceed
-    let reachedInsert = null; // resolves once the paused insert is waiting
+    let insertGate = null;
+    let reachedInsert = null;
     const origInsert = base.insert.bind(base);
     base.insert = (...args) => {
       const chain = origInsert(...args);
@@ -612,7 +573,7 @@ describe("ledger debit is idempotent under concurrent same-key retries", () => {
           const origReturning = inner.returning.bind(inner);
           inner.returning = async () => {
             if (reachedInsert) reachedInsert();
-            await insertGate; // hold here until the racer commits
+            await insertGate;
             return origReturning();
           };
         }
@@ -652,24 +613,20 @@ describe("ledger debit is idempotent under concurrent same-key retries", () => {
         overagesEnabled: true,
       });
 
-    // A: price + reach its insert, then pause before writing.
     const gate = db.__armInsertPause();
     const aPromise = call();
-    await gate.at; // A is now holding right before its debit insert
+    await gate.at;
 
-    // B: runs fully while A is paused, commits the same-key debit.
     const b = await call();
     assert.equal(b.applied, true);
     assert.equal(ledger.microsToUsd(b.creditDebitMicros), 5);
 
-    // A resumes: its insert conflicts, it re-reads and replays B's split.
     gate.release();
     const a = await aPromise;
     assert.equal(a.applied, false);
     assert.equal(ledger.microsToUsd(a.creditDebitMicros), 5);
     assert.equal(ledger.microsToUsd(a.overageMicros), 0);
 
-    // Debited exactly once: $10 - $5 = $5.
     assert.equal(await ledger.getLedgerBalanceUsd("cus_retry"), 5);
   });
 
@@ -688,7 +645,6 @@ describe("ledger debit is idempotent under concurrent same-key retries", () => {
       idempotencyKey: "same",
       overagesEnabled: false,
     });
-    // A late duplicate must not throw and must not spend again.
     const dup = await ledger.debitUsage({
       stripeCustomerId: "cus_retry2",
       rawMicros: ledger.usdToMicros(2),
@@ -704,9 +660,6 @@ describe("ledger debit is idempotent under concurrent same-key retries", () => {
   });
 
   it("insert conflict fallback replays the committed split (belt-and-suspenders)", async () => {
-    // Simulate the row appearing between the lock read and the insert: the
-    // lock read returns no matching debit entry, but the insert then conflicts.
-    // The code must re-read and replay the committed split, not throw.
     const base = fakeDb();
     let injected = false;
     const origInsert = base.insert.bind(base);
@@ -714,8 +667,6 @@ describe("ledger debit is idempotent under concurrent same-key retries", () => {
       const chain = origInsert(...args);
       const origValues = chain.values.bind(chain);
       chain.values = (values) => {
-        // Just before recording the first debit, inject a pre-existing row with
-        // the same idempotency key to force the unique-constraint conflict.
         if (!injected && values.idempotencyKey === "debit_race") {
           injected = true;
           base.rows.push({
@@ -748,11 +699,101 @@ describe("ledger debit is idempotent under concurrent same-key retries", () => {
       idempotencyKey: "race",
       overagesEnabled: false,
     });
-    // Conflict was hit; the committed split ($2, injected) is replayed.
     assert.equal(res.applied, false);
     assert.equal(ledger.microsToUsd(res.creditDebitMicros), 2);
     assert.equal(ledger.microsToUsd(res.overageMicros), 0);
-    // Balance reflects a single $2 debit, not $2 + $3.
     assert.equal(await ledger.getLedgerBalanceUsd("cus_conflict"), 8);
+  });
+});
+
+describe("ledger enforces the on-demand spend limit", () => {
+  beforeEach(() => {
+    state.db = fakeDb();
+  });
+
+  it("caps overage at the remaining spend-limit headroom for the cycle", async () => {
+    const res = await ledger.debitUsage({
+      stripeCustomerId: "cus_lim",
+      rawMicros: ledger.usdToMicros(6),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "c1",
+      overagesEnabled: true,
+      overageLimitMicros: ledger.usdToMicros(4),
+      cycleId: "sub_lim:2026",
+    });
+    assert.equal(ledger.microsToUsd(res.overageMicros), 4);
+    assert.equal(ledger.microsToUsd(res.overageBlockedMicros), 2);
+    assert.equal(
+      ledger.microsToUsd(
+        await ledger.getOverageTotalMicros("cus_lim", "sub_lim:2026"),
+      ),
+      4,
+    );
+  });
+
+  it("counts prior cycle overage against the headroom", async () => {
+    await ledger.debitUsage({
+      stripeCustomerId: "cus_lim2",
+      rawMicros: ledger.usdToMicros(3),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "c1",
+      overagesEnabled: true,
+      overageLimitMicros: ledger.usdToMicros(4),
+      cycleId: "sub_lim2:2026",
+    });
+    const res = await ledger.debitUsage({
+      stripeCustomerId: "cus_lim2",
+      rawMicros: ledger.usdToMicros(3),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "c2",
+      overagesEnabled: true,
+      overageLimitMicros: ledger.usdToMicros(4),
+      cycleId: "sub_lim2:2026",
+    });
+    assert.equal(ledger.microsToUsd(res.overageMicros), 1);
+    assert.equal(ledger.microsToUsd(res.overageBlockedMicros), 2);
+  });
+
+  it("blocks all overage once the limit is already reached", async () => {
+    await ledger.debitUsage({
+      stripeCustomerId: "cus_lim3",
+      rawMicros: ledger.usdToMicros(4),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "c1",
+      overagesEnabled: true,
+      overageLimitMicros: ledger.usdToMicros(4),
+      cycleId: "sub_lim3:2026",
+    });
+    const res = await ledger.debitUsage({
+      stripeCustomerId: "cus_lim3",
+      rawMicros: ledger.usdToMicros(2),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "c2",
+      overagesEnabled: true,
+      overageLimitMicros: ledger.usdToMicros(4),
+      cycleId: "sub_lim3:2026",
+    });
+    assert.equal(ledger.microsToUsd(res.overageMicros), 0);
+    assert.equal(ledger.microsToUsd(res.overageBlockedMicros), 2);
+  });
+
+  it("does not cap overage when no spend limit is set", async () => {
+    const res = await ledger.debitUsage({
+      stripeCustomerId: "cus_lim4",
+      rawMicros: ledger.usdToMicros(9),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "c1",
+      overagesEnabled: true,
+      overageLimitMicros: null,
+      cycleId: "sub_lim4:2026",
+    });
+    assert.equal(ledger.microsToUsd(res.overageMicros), 9);
+    assert.equal(ledger.microsToUsd(res.overageBlockedMicros), 0);
   });
 });
