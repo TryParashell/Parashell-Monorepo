@@ -62,15 +62,20 @@ export async function reconcileCustomerOverage(params: {
   const meterId = await resolveOverageMeterId();
   if (meterId) {
     const stripe = await getStripe();
-    const summaries = await stripe.billing.meters.listEventSummaries(meterId, {
-      customer: stripeCustomerId,
-      start_time: startTime,
-      end_time: endTime,
-    });
-    const totalUnits = summaries.data.reduce(
-      (sum, s) => sum + (s.aggregated_value ?? 0),
-      0,
-    );
+    // `listEventSummaries` is paginated; iterate every page (Stripe's async
+    // auto-pagination) so a customer with more summary rows than one page is
+    // not undercounted, which would otherwise report false drift.
+    let totalUnits = 0;
+    for await (const summary of stripe.billing.meters.listEventSummaries(
+      meterId,
+      {
+        customer: stripeCustomerId,
+        start_time: startTime,
+        end_time: endTime,
+      },
+    )) {
+      totalUnits += summary.aggregated_value ?? 0;
+    }
     stripeMeteredUsd = totalUnits / getMeterUnitsPerUsd();
   }
 
