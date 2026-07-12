@@ -33,6 +33,7 @@ import {
   toUiBranchInputs,
 } from "@/lib/chat-store.server";
 import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
+import { computeCompletionCostUsd } from "@/lib/model-pricing.server";
 import {
   createOwnedStreamId,
   getResumableStreamContext,
@@ -268,6 +269,22 @@ export async function POST(req: Request) {
         console.error("[chat] failed to persist response message", err);
       }
 
+      let resolvedCostUsd =
+        typeof usageCostUsd === "number" && Number.isFinite(usageCostUsd)
+          ? usageCostUsd
+          : null;
+      if (resolvedCostUsd === null) {
+        try {
+          resolvedCostUsd = await computeCompletionCostUsd(
+            auth.token,
+            responseModelId ?? selectedModel,
+            finalUsage,
+          );
+        } catch (err) {
+          console.error("[chat] failed to compute completion cost", err);
+        }
+      }
+
       try {
         await recordCompletionUsage(userId, chatId, {
           messageId: responseMessage.id,
@@ -278,10 +295,7 @@ export async function POST(req: Request) {
           totalTokens: toTokenCount(finalUsage?.totalTokens),
           reasoningTokens: toTokenCount(finalUsage?.reasoningTokens),
           cachedInputTokens: toTokenCount(finalUsage?.cachedInputTokens),
-          costUsd:
-            typeof usageCostUsd === "number" && Number.isFinite(usageCostUsd)
-              ? usageCostUsd
-              : null,
+          costUsd: resolvedCostUsd,
           text: extractAssistantText(responseMessage),
         });
       } catch (err) {
