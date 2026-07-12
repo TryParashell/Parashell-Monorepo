@@ -269,6 +269,10 @@ export async function POST(req: Request) {
         console.error("[chat] failed to persist response message", err);
       }
 
+      const usageModelId = responseModelId ?? selectedModel;
+      const inputTokens = toTokenCount(finalUsage?.inputTokens);
+      const outputTokens = toTokenCount(finalUsage?.outputTokens);
+
       let resolvedCostUsd =
         typeof usageCostUsd === "number" && Number.isFinite(usageCostUsd)
           ? usageCostUsd
@@ -277,7 +281,7 @@ export async function POST(req: Request) {
         try {
           resolvedCostUsd = await computeCompletionCostUsd(
             auth.token,
-            responseModelId ?? selectedModel,
+            usageModelId,
             finalUsage,
           );
         } catch (err) {
@@ -285,26 +289,41 @@ export async function POST(req: Request) {
         }
       }
 
-      const inputTokens = toTokenCount(finalUsage?.inputTokens) ?? 0;
-      const outputTokens = toTokenCount(finalUsage?.outputTokens) ?? 0;
-      const totalTokens =
-        toTokenCount(finalUsage?.totalTokens) ?? inputTokens + outputTokens;
-
-      try {
-        await recordCompletionUsage(userId, chatId, {
-          messageId: responseMessage.id,
-          parentId: responseParentId,
-          modelId: responseModelId ?? selectedModel,
-          inputTokens,
-          outputTokens,
-          totalTokens,
-          reasoningTokens: toTokenCount(finalUsage?.reasoningTokens),
-          cachedInputTokens: toTokenCount(finalUsage?.cachedInputTokens),
-          costUsd: resolvedCostUsd ?? 0,
-          text: extractAssistantText(responseMessage),
-        });
-      } catch (err) {
-        console.error("[chat] failed to record authoritative usage", err);
+      if (
+        inputTokens === null ||
+        outputTokens === null ||
+        resolvedCostUsd === null
+      ) {
+        console.error(
+          "[chat] skipping completion_usage: missing definite usage or cost",
+          {
+            chatId,
+            messageId: responseMessage.id,
+            model: usageModelId,
+            inputTokens,
+            outputTokens,
+            costUsd: resolvedCostUsd,
+          },
+        );
+      } else {
+        const totalTokens =
+          toTokenCount(finalUsage?.totalTokens) ?? inputTokens + outputTokens;
+        try {
+          await recordCompletionUsage(userId, chatId, {
+            messageId: responseMessage.id,
+            parentId: responseParentId,
+            modelId: usageModelId,
+            inputTokens,
+            outputTokens,
+            totalTokens,
+            reasoningTokens: toTokenCount(finalUsage?.reasoningTokens),
+            cachedInputTokens: toTokenCount(finalUsage?.cachedInputTokens),
+            costUsd: resolvedCostUsd,
+            text: extractAssistantText(responseMessage),
+          });
+        } catch (err) {
+          console.error("[chat] failed to record authoritative usage", err);
+        }
       }
     },
     messageMetadata: ({ part }) => {

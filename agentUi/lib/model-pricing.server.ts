@@ -84,7 +84,9 @@ async function getPriceMap(token: string): Promise<Map<string, PriceEntry>> {
   inflight = (async () => {
     try {
       const map = await fetchPriceMap(token);
-      cache = { map, expires: Date.now() + CACHE_TTL_MS };
+      if (map.size > 0) {
+        cache = { map, expires: Date.now() + CACHE_TTL_MS };
+      }
       return map;
     } finally {
       inflight = null;
