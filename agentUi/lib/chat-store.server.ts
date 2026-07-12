@@ -271,13 +271,13 @@ export async function saveUiMessages(
 export type CompletionUsageRecord = {
   messageId: string;
   parentId: string | null;
-  modelId: string | null;
-  inputTokens: number | null;
-  outputTokens: number | null;
-  totalTokens: number | null;
+  modelId: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
   reasoningTokens: number | null;
   cachedInputTokens: number | null;
-  costUsd: number | null;
+  costUsd: number;
   text: string;
 };
 

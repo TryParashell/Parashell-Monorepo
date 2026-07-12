@@ -285,17 +285,22 @@ export async function POST(req: Request) {
         }
       }
 
+      const inputTokens = toTokenCount(finalUsage?.inputTokens) ?? 0;
+      const outputTokens = toTokenCount(finalUsage?.outputTokens) ?? 0;
+      const totalTokens =
+        toTokenCount(finalUsage?.totalTokens) ?? inputTokens + outputTokens;
+
       try {
         await recordCompletionUsage(userId, chatId, {
           messageId: responseMessage.id,
           parentId: responseParentId,
-          modelId: responseModelId ?? null,
-          inputTokens: toTokenCount(finalUsage?.inputTokens),
-          outputTokens: toTokenCount(finalUsage?.outputTokens),
-          totalTokens: toTokenCount(finalUsage?.totalTokens),
+          modelId: responseModelId ?? selectedModel,
+          inputTokens,
+          outputTokens,
+          totalTokens,
           reasoningTokens: toTokenCount(finalUsage?.reasoningTokens),
           cachedInputTokens: toTokenCount(finalUsage?.cachedInputTokens),
-          costUsd: resolvedCostUsd,
+          costUsd: resolvedCostUsd ?? 0,
           text: extractAssistantText(responseMessage),
         });
       } catch (err) {
