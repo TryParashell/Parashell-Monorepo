@@ -442,3 +442,174 @@ describe("ledger debit prices under the lock (concurrency repricing)", () => {
     assert.equal(await ledger.getLedgerBalanceUsd("cus_race2"), 0);
   });
 });
+
+describe("ledger debit is idempotent under concurrent same-key retries", () => {
+  beforeEach(() => {
+    state.db = fakeDb();
+  });
+
+  // Drives the exact interleave the reviewer flagged: call A reads its locked
+  // snapshot (no existing debit), pauses before inserting; call B runs fully
+  // and commits the same-key debit; A resumes and its insert now conflicts.
+  // The fix must catch the conflict (onConflictDoNothing) and re-read to replay
+  // B's committed split, rather than throwing a unique-constraint error.
+  function gatedInsertDb() {
+    const base = fakeDb();
+    let armed = false;
+    let insertGate = null; // resolves to let the paused insert proceed
+    let reachedInsert = null; // resolves once the paused insert is waiting
+    const origInsert = base.insert.bind(base);
+    base.insert = (...args) => {
+      const chain = origInsert(...args);
+      const origValues = chain.values.bind(chain);
+      chain.values = (values) => {
+        const inner = origValues(values);
+        if (armed && values.idempotencyKey === "debit_dup") {
+          armed = false;
+          const origReturning = inner.returning.bind(inner);
+          inner.returning = async () => {
+            if (reachedInsert) reachedInsert();
+            await insertGate; // hold here until the racer commits
+            return origReturning();
+          };
+        }
+        return inner;
+      };
+      return chain;
+    };
+    base.__armInsertPause = () => {
+      let release;
+      const gate = new Promise((r) => (release = r));
+      let reached;
+      const at = new Promise((r) => (reached = r));
+      armed = true;
+      insertGate = gate;
+      reachedInsert = reached;
+      return { release, at };
+    };
+    return base;
+  }
+
+  it("concurrent same-key debits: insert conflict fallback replays, no throw, no double spend", async () => {
+    const db = gatedInsertDb();
+    state.db = db;
+    await ledger.grantCredits({
+      stripeCustomerId: "cus_retry",
+      amountMicros: ledger.usdToMicros(10),
+      idempotencyKey: "g",
+    });
+
+    const call = () =>
+      ledger.debitUsage({
+        stripeCustomerId: "cus_retry",
+        rawMicros: ledger.usdToMicros(4),
+        creditMarkup: 1.25,
+        overageMarkup: 1.5,
+        idempotencyKey: "dup",
+        overagesEnabled: true,
+      });
+
+    // A: price + reach its insert, then pause before writing.
+    const gate = db.__armInsertPause();
+    const aPromise = call();
+    await gate.at; // A is now holding right before its debit insert
+
+    // B: runs fully while A is paused, commits the same-key debit.
+    const b = await call();
+    assert.equal(b.applied, true);
+    assert.equal(ledger.microsToUsd(b.creditDebitMicros), 5);
+
+    // A resumes: its insert conflicts, it re-reads and replays B's split.
+    gate.release();
+    const a = await aPromise;
+    assert.equal(a.applied, false);
+    assert.equal(ledger.microsToUsd(a.creditDebitMicros), 5);
+    assert.equal(ledger.microsToUsd(a.overageMicros), 0);
+
+    // Debited exactly once: $10 - $5 = $5.
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_retry"), 5);
+  });
+
+  it("does not throw and does not double-charge on a same-key retry", async () => {
+    state.db = fakeDb();
+    await ledger.grantCredits({
+      stripeCustomerId: "cus_retry2",
+      amountMicros: ledger.usdToMicros(6),
+      idempotencyKey: "g",
+    });
+    const first = await ledger.debitUsage({
+      stripeCustomerId: "cus_retry2",
+      rawMicros: ledger.usdToMicros(2),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "same",
+      overagesEnabled: false,
+    });
+    // A late duplicate must not throw and must not spend again.
+    const dup = await ledger.debitUsage({
+      stripeCustomerId: "cus_retry2",
+      rawMicros: ledger.usdToMicros(2),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "same",
+      overagesEnabled: false,
+    });
+    assert.equal(first.applied, true);
+    assert.equal(dup.applied, false);
+    assert.equal(ledger.microsToUsd(dup.creditDebitMicros), 2);
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_retry2"), 4);
+  });
+
+  it("insert conflict fallback replays the committed split (belt-and-suspenders)", async () => {
+    // Simulate the row appearing between the lock read and the insert: the
+    // lock read returns no matching debit entry, but the insert then conflicts.
+    // The code must re-read and replay the committed split, not throw.
+    const base = fakeDb();
+    let injected = false;
+    const origInsert = base.insert.bind(base);
+    base.insert = (...args) => {
+      const chain = origInsert(...args);
+      const origValues = chain.values.bind(chain);
+      chain.values = (values) => {
+        // Just before recording the first debit, inject a pre-existing row with
+        // the same idempotency key to force the unique-constraint conflict.
+        if (!injected && values.idempotencyKey === "debit_race") {
+          injected = true;
+          base.rows.push({
+            id: 999n,
+            stripeCustomerId: values.stripeCustomerId,
+            entryType: "debit",
+            amountMicros: ledger.usdToMicros(2) * -1n,
+            cycleId: null,
+            idempotencyKey: "debit_race",
+            metadata: {},
+          });
+        }
+        return origValues(values);
+      };
+      return chain;
+    };
+    state.db = base;
+
+    await ledger.grantCredits({
+      stripeCustomerId: "cus_conflict",
+      amountMicros: ledger.usdToMicros(10),
+      idempotencyKey: "g",
+    });
+
+    const res = await ledger.debitUsage({
+      stripeCustomerId: "cus_conflict",
+      rawMicros: ledger.usdToMicros(3),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "race",
+      overagesEnabled: false,
+    });
+    // Conflict was hit; the committed split ($2, injected) is replayed.
+    assert.equal(res.applied, false);
+    assert.equal(ledger.microsToUsd(res.creditDebitMicros), 2);
+    assert.equal(ledger.microsToUsd(res.overageMicros), 0);
+    // Balance reflects a single $2 debit, not $2 + $3.
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_conflict"), 8);
+  });
+});

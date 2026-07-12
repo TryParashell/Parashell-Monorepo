@@ -149,13 +149,20 @@ export type DebitResult = {
  * Atomically price and debit a raw usage cost against the credit balance.
  *
  * Correctness under concurrency: the customer's ledger rows are locked
- * (`FOR UPDATE`) inside a transaction, and BOTH the markup split and the debit
- * are computed from the locked balance. Pricing must happen under the lock:
- * if a concurrent debit drained the balance since the caller last observed it,
- * the portion that spills past the (now smaller) balance must re-price at the
- * overage markup rather than being recorded at the cheaper credit rate.
- * Idempotency: the inserts are guarded by the unique `idempotency_key`; a
- * replay returns the previously-recorded split without writing again.
+ * (`FOR UPDATE`) inside a transaction, and BOTH the idempotency replay check
+ * and the markup split are computed from that locked snapshot. The lock
+ * serializes concurrent debits, so a same-key retry that raced past the first
+ * call sees the first call's committed entries once it acquires the lock and
+ * replays their split instead of double-charging or erroring.
+ *
+ * Pricing must happen under the lock: if a concurrent debit drained the
+ * balance since the caller last observed it, the portion that spills past the
+ * (now smaller) balance must re-price at the overage markup rather than being
+ * recorded at the cheaper credit rate.
+ *
+ * The inserts are additionally guarded by `onConflictDoNothing` on the unique
+ * `idempotency_key`; if a conflict is nonetheless observed the split is
+ * re-read from the committed rows so the caller always gets the stored values.
  *
  * When `overagesEnabled` is false the credit debit is clamped to the available
  * balance (hard cap — the caller decides whether to also block). When true,
@@ -193,54 +200,32 @@ export async function debitUsage(params: {
   const db = await getDb();
 
   return db.transaction(async (tx) => {
-    // Idempotent replay: if this usage was already recorded, return its split.
-    const existing = await tx
-      .select({
-        entryType: creditLedger.entryType,
-        amountMicros: creditLedger.amountMicros,
-      })
-      .from(creditLedger)
-      .where(
-        sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.idempotencyKey} IN (${debitKey}, ${overageKey})`,
-      );
-
     // Lock this customer's rows so concurrent debits serialize on the balance.
+    // The locked snapshot is the single source of truth for BOTH the replay
+    // check and the balance: reading them together (after the lock) closes the
+    // race where a same-key retry passed a pre-lock existence check and then
+    // hit the unique constraint after the first call committed.
     const locked = await tx
       .select({
         entryType: creditLedger.entryType,
         amountMicros: creditLedger.amountMicros,
+        idempotencyKey: creditLedger.idempotencyKey,
       })
       .from(creditLedger)
       .where(sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId}`)
       .for("update");
 
-    // Spendable balance excludes overage debits (overage never drives the
-    // internal balance negative; it is billed via Stripe instead).
-    const balanceMicros = locked.reduce(
-      (sum, row) =>
-        row.entryType === "overage_debit"
-          ? sum
-          : sum + BigInt(row.amountMicros),
-      0n,
+    // Idempotent replay: if this usage was already recorded (visible now that
+    // we hold the lock), return its stored split without writing again.
+    const existing = locked.filter(
+      (row) =>
+        row.idempotencyKey === debitKey || row.idempotencyKey === overageKey,
     );
-
     if (existing.length > 0) {
-      let credit = 0n;
-      let overage = 0n;
-      for (const row of existing) {
-        if (row.entryType === "overage_debit") {
-          overage += -BigInt(row.amountMicros);
-        } else {
-          credit += -BigInt(row.amountMicros);
-        }
-      }
-      return {
-        creditDebitMicros: credit,
-        overageMicros: overage,
-        balanceAfterMicros: balanceMicros,
-        applied: false,
-      };
+      return replaySplit(existing, spendableBalance(locked));
     }
+
+    const balanceMicros = spendableBalance(locked);
 
     // Price against the LOCKED balance so the credit/overage split reflects
     // the true balance at write time, not a stale pre-lock read.
@@ -254,25 +239,52 @@ export async function debitUsage(params: {
     const creditDebit = creditPortionMicros;
     const overage = overagePortionMicros;
 
+    let conflicted = false;
     if (creditDebit > 0n) {
-      await tx.insert(creditLedger).values({
-        stripeCustomerId,
-        entryType: "debit",
-        amountMicros: -creditDebit,
-        cycleId: params.cycleId ?? null,
-        idempotencyKey: debitKey,
-        metadata: params.metadata ?? {},
-      });
+      const ins = await tx
+        .insert(creditLedger)
+        .values({
+          stripeCustomerId,
+          entryType: "debit",
+          amountMicros: -creditDebit,
+          cycleId: params.cycleId ?? null,
+          idempotencyKey: debitKey,
+          metadata: params.metadata ?? {},
+        })
+        .onConflictDoNothing({ target: creditLedger.idempotencyKey })
+        .returning({ id: creditLedger.id });
+      if (ins.length === 0) conflicted = true;
     }
     if (overage > 0n) {
-      await tx.insert(creditLedger).values({
-        stripeCustomerId,
-        entryType: "overage_debit",
-        amountMicros: -overage,
-        cycleId: params.cycleId ?? null,
-        idempotencyKey: overageKey,
-        metadata: params.metadata ?? {},
-      });
+      const ins = await tx
+        .insert(creditLedger)
+        .values({
+          stripeCustomerId,
+          entryType: "overage_debit",
+          amountMicros: -overage,
+          cycleId: params.cycleId ?? null,
+          idempotencyKey: overageKey,
+          metadata: params.metadata ?? {},
+        })
+        .onConflictDoNothing({ target: creditLedger.idempotencyKey })
+        .returning({ id: creditLedger.id });
+      if (ins.length === 0) conflicted = true;
+    }
+
+    // Belt-and-suspenders: if a racing writer committed the same key between
+    // our lock read and our insert, replay the committed split instead of
+    // returning this call's (unwritten) numbers.
+    if (conflicted) {
+      const committed = await tx
+        .select({
+          entryType: creditLedger.entryType,
+          amountMicros: creditLedger.amountMicros,
+        })
+        .from(creditLedger)
+        .where(
+          sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.idempotencyKey} IN (${debitKey}, ${overageKey})`,
+        );
+      return replaySplit(committed, balanceMicros);
     }
 
     logMutation("debit_usage", {
@@ -292,6 +304,46 @@ export async function debitUsage(params: {
       applied: true,
     };
   });
+}
+
+/**
+ * Spendable balance from a set of ledger rows: sum of every entry except
+ * `overage_debit` (overage is billed via Stripe and never drives the internal
+ * balance negative).
+ */
+function spendableBalance(
+  rows: Array<{ entryType: string; amountMicros: unknown }>,
+): bigint {
+  return rows.reduce(
+    (sum, row) =>
+      row.entryType === "overage_debit"
+        ? sum
+        : sum + BigInt(row.amountMicros as string | number | bigint),
+    0n,
+  );
+}
+
+/** Reconstruct a DebitResult from already-recorded debit/overage entries. */
+function replaySplit(
+  entries: Array<{ entryType: string; amountMicros: unknown }>,
+  balanceAfterMicros: bigint,
+): DebitResult {
+  let credit = 0n;
+  let overage = 0n;
+  for (const row of entries) {
+    const amount = BigInt(row.amountMicros as string | number | bigint);
+    if (row.entryType === "overage_debit") {
+      overage += -amount;
+    } else {
+      credit += -amount;
+    }
+  }
+  return {
+    creditDebitMicros: credit,
+    overageMicros: overage,
+    balanceAfterMicros,
+    applied: false,
+  };
 }
 
 /**
