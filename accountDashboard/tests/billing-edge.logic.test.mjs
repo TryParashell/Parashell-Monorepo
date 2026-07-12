@@ -93,7 +93,9 @@ describe("markup env parsing", () => {
     delete process.env.STRIPE_CREDIT_MARKUP;
     delete process.env.STRIPE_OVERAGE_MARKUP;
     assert.equal(markup.getCreditMarkup(), 1.25);
-    assert.equal(markup.getOverageMarkup(), 1.5);
+    // Overage markup falls back to the credit markup when unset, so a single
+    // configured markup applies to both credit and overage usage.
+    assert.equal(markup.getOverageMarkup(), 1.25);
   });
 
   it("reads a valid override", () => {

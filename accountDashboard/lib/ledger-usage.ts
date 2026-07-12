@@ -18,6 +18,7 @@ export async function debitLedgerUsage(params: {
       overageBlockedMicros: 0n,
       balanceAfterMicros: 0n,
       applied: false,
+      overageAlreadyMetered: false,
     };
   }
 

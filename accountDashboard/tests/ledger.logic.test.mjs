@@ -120,6 +120,7 @@ function fakeDb() {
               amountMicros: r.amountMicros,
               cycleId: r.cycleId,
               idempotencyKey: r.idempotencyKey,
+              metadata: r.metadata,
             })),
           );
         } catch (err) {
@@ -134,6 +135,31 @@ function fakeDb() {
     rows,
     select(fields) {
       return makeSelect(fields);
+    },
+    update() {
+      let mergeMetered = false;
+      const chain = {
+        set(values) {
+          // The metered flag update passes a sql`...|| '{"metered": true}'`
+          // expression for metadata; detect it structurally.
+          if (values && values.metadata) mergeMetered = true;
+          return chain;
+        },
+        where(c) {
+          chain._cond = c;
+          return chain;
+        },
+        returning() {
+          const matched = rows.filter(chain._cond.predicate);
+          for (const r of matched) {
+            if (mergeMetered) {
+              r.metadata = { ...(r.metadata ?? {}), metered: true };
+            }
+          }
+          return Promise.resolve(matched.map((r) => ({ id: r.id })));
+        },
+      };
+      return chain;
     },
     insert() {
       return {
@@ -795,5 +821,94 @@ describe("ledger enforces the on-demand spend limit", () => {
     });
     assert.equal(ledger.microsToUsd(res.overageMicros), 9);
     assert.equal(ledger.microsToUsd(res.overageBlockedMicros), 0);
+  });
+});
+
+describe("ledger tracks overage meter state for idempotent retries", () => {
+  beforeEach(() => {
+    state.db = fakeDb();
+  });
+
+  it("a fresh debit reports overageAlreadyMetered=false", async () => {
+    const res = await ledger.debitUsage({
+      stripeCustomerId: "cus_m1",
+      rawMicros: ledger.usdToMicros(5),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "m1",
+      overagesEnabled: true,
+      overageLimitMicros: null,
+      cycleId: "sub_m1:2026",
+    });
+    assert.equal(res.applied, true);
+    assert.equal(res.overageAlreadyMetered, false);
+    assert.equal(ledger.microsToUsd(res.overageMicros), 5);
+  });
+
+  it("replay after metering reports overageAlreadyMetered=true", async () => {
+    await ledger.debitUsage({
+      stripeCustomerId: "cus_m2",
+      rawMicros: ledger.usdToMicros(5),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "m2",
+      overagesEnabled: true,
+      overageLimitMicros: null,
+      cycleId: "sub_m2:2026",
+    });
+    const marked = await ledger.markOverageMetered({
+      stripeCustomerId: "cus_m2",
+      idempotencyKey: "m2",
+    });
+    assert.equal(marked.updated, true);
+
+    const replay = await ledger.debitUsage({
+      stripeCustomerId: "cus_m2",
+      rawMicros: ledger.usdToMicros(5),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "m2",
+      overagesEnabled: true,
+      overageLimitMicros: null,
+      cycleId: "sub_m2:2026",
+    });
+    assert.equal(replay.applied, false);
+    assert.equal(replay.overageAlreadyMetered, true);
+    assert.equal(ledger.microsToUsd(replay.overageMicros), 5);
+  });
+
+  it("replay of a recorded-but-unmetered overage stays overageAlreadyMetered=false", async () => {
+    // Simulates a debit that committed but whose meter call failed (never
+    // flagged). The retry must remain un-metered so the route re-meters it.
+    await ledger.debitUsage({
+      stripeCustomerId: "cus_m3",
+      rawMicros: ledger.usdToMicros(5),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "m3",
+      overagesEnabled: true,
+      overageLimitMicros: null,
+      cycleId: "sub_m3:2026",
+    });
+    const replay = await ledger.debitUsage({
+      stripeCustomerId: "cus_m3",
+      rawMicros: ledger.usdToMicros(5),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "m3",
+      overagesEnabled: true,
+      overageLimitMicros: null,
+      cycleId: "sub_m3:2026",
+    });
+    assert.equal(replay.applied, false);
+    assert.equal(replay.overageAlreadyMetered, false);
+  });
+
+  it("markOverageMetered is a no-op when no overage entry exists", async () => {
+    const res = await ledger.markOverageMetered({
+      stripeCustomerId: "cus_none",
+      idempotencyKey: "nope",
+    });
+    assert.equal(res.updated, false);
   });
 });

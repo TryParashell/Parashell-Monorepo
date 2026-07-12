@@ -69,10 +69,14 @@ which drives Stripe metering only), `expire` (cycle end — rollover is off),
 entry, so it never goes negative and gives true real-time gating. Debits are
 atomic (`FOR UPDATE` + a unique `idempotency_key`), so concurrent requests can't
 overspend and a late/duplicate usage report is a safe no-op. On such a replay the
-debit reports `applied: false`, and `/usage` skips re-metering the overage to
-Stripe (whose `identifier` dedup is only a rolling window), so a duplicate can
-never double-bill invoiced overage — the ledger is the durable idempotency
-boundary. On a paid-invoice renewal (`invoice.paid` /
+debit reports `applied: false`. Each `overage_debit` entry carries a `metered`
+flag in its metadata that is set only after Stripe accepts the meter event, and
+`/usage` meters an overage exactly when it is not yet flagged — so a duplicate of
+an already-metered overage is skipped (never double-billing invoiced overage,
+since Stripe's `identifier` dedup is only a rolling window), while a retry of an
+overage that was recorded but whose earlier meter call failed (e.g. a `500`
+after the ledger committed) is re-metered instead of silently dropped. The
+ledger is the durable idempotency boundary for both directions. On a paid-invoice renewal (`invoice.paid` /
 `subscription_cycle`), the previous cycle's leftover balance is expired
 (rollover is off) and the new allotment granted in a **single transaction**, so
 a concurrent debit sees either the old balance or the fully-renewed balance —

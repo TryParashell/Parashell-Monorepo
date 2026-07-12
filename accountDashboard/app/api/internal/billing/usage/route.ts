@@ -5,7 +5,7 @@ import { reportUsage } from "@/lib/billing-meter";
 import { authorizeUsage } from "@/lib/billing-authorize";
 import { getOverageMarkup } from "@/lib/pricing-markup";
 import { debitLedgerUsage } from "@/lib/ledger-usage";
-import { microsToUsd, usdToMicros } from "@/lib/ledger";
+import { microsToUsd, usdToMicros, markOverageMetered } from "@/lib/ledger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -75,7 +75,12 @@ export async function POST(request: NextRequest) {
   const overageUsd = microsToUsd(debit.overageMicros);
   let reported = false;
   let units = 0;
-  if (debit.applied && overageUsd > 0) {
+  // Meter to Stripe whenever there is unmetered overage — including idempotent
+  // replays (`applied === false`) whose earlier meter attempt failed and left
+  // the ledger entry recorded but unflagged. Gating on `applied` alone would
+  // silently drop that billable overage. `overageAlreadyMetered` guards against
+  // re-metering an overage that was already invoiced.
+  if (overageUsd > 0 && !debit.overageAlreadyMetered) {
     try {
       const result = await reportUsage({
         stripeCustomerId,
@@ -84,6 +89,9 @@ export async function POST(request: NextRequest) {
       });
       reported = result.reported;
       units = result.units;
+      // Flag the ledger entry only after Stripe accepts the meter event so a
+      // later replay knows not to meter it again.
+      await markOverageMetered({ stripeCustomerId, idempotencyKey });
     } catch (err) {
       console.error(
         `[internal-billing] overage meter report failed for ${userId}:`,
@@ -94,6 +102,10 @@ export async function POST(request: NextRequest) {
         { status: 500 },
       );
     }
+  } else if (overageUsd > 0 && debit.overageAlreadyMetered) {
+    // Overage already metered on a prior attempt; report it as such without
+    // sending a duplicate meter event.
+    reported = true;
   }
 
   return NextResponse.json(

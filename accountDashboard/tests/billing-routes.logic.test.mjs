@@ -62,6 +62,8 @@ const usageState = {
   reportCalls: [],
   debitResult: null,
   debitParams: null,
+  markMeteredCalls: [],
+  reportShouldThrow: false,
 };
 
 const usageRoute = loadTsModule(
@@ -74,6 +76,9 @@ const usageRoute = loadTsModule(
     },
     "@/lib/billing-meter": {
       reportUsage: async ({ amountUsd }) => {
+        if (usageState.reportShouldThrow) {
+          throw new Error("stripe meter down");
+        }
         usageState.reportCalls.push(amountUsd);
         return { reported: true, units: Math.round(amountUsd * 1_000_000) };
       },
@@ -84,6 +89,10 @@ const usageRoute = loadTsModule(
     "@/lib/ledger": {
       microsToUsd: (m) => Number(m) / 1_000_000,
       usdToMicros: (n) => BigInt(Math.round(n * 1_000_000)),
+      markOverageMetered: async ({ idempotencyKey }) => {
+        usageState.markMeteredCalls.push(idempotencyKey);
+        return { updated: true };
+      },
     },
     "@/lib/ledger-usage": {
       debitLedgerUsage: async (params) => {
@@ -204,6 +213,8 @@ describe("internal/billing/usage route", () => {
     usageState.reportCalls = [];
     usageState.debitResult = null;
     usageState.debitParams = null;
+    usageState.markMeteredCalls = [];
+    usageState.reportShouldThrow = false;
   });
 
   it("returns no_account when the user has no Stripe customer", async () => {
@@ -234,12 +245,14 @@ describe("internal/billing/usage route", () => {
       overageBlockedMicros: 0n,
       balanceAfterMicros: 0n,
       applied: true,
+      overageAlreadyMetered: false,
     };
     const res = await usageRoute.POST(
       jsonRequest({ userId: "u1", amountUsd: 0.2, idempotencyKey: "led1" }),
     );
     assert.equal(res.status, 200);
     assert.deepEqual(usageState.reportCalls, [0.15]);
+    assert.deepEqual(usageState.markMeteredCalls, ["led1"]);
     assert.ok(Math.abs(res.body.overageUsd - 0.15) < 1e-9);
     assert.ok(Math.abs(res.body.creditUsd - 0.125) < 1e-9);
     assert.equal(res.body.balanceUsd, 0);
@@ -259,6 +272,7 @@ describe("internal/billing/usage route", () => {
       overageBlockedMicros: 0n,
       balanceAfterMicros: 99875000n,
       applied: true,
+      overageAlreadyMetered: false,
     };
     const res = await usageRoute.POST(
       jsonRequest({ userId: "u1", amountUsd: 0.1, idempotencyKey: "led2" }),
@@ -269,7 +283,7 @@ describe("internal/billing/usage route", () => {
     assert.ok(Math.abs(res.body.billedUsd - 0.125) < 1e-9);
   });
 
-  it("an idempotent replay does NOT re-meter the overage to Stripe", async () => {
+  it("a replay of an ALREADY-metered overage does NOT re-meter to Stripe", async () => {
     usageState.decision = {
       stripeCustomerId: "cus_1",
       balanceUsd: 0.125,
@@ -283,16 +297,76 @@ describe("internal/billing/usage route", () => {
       overageBlockedMicros: 0n,
       balanceAfterMicros: 0n,
       applied: false,
+      // Prior attempt metered the overage and flagged the ledger entry.
+      overageAlreadyMetered: true,
     };
     const res = await usageRoute.POST(
       jsonRequest({ userId: "u1", amountUsd: 0.2, idempotencyKey: "led1" }),
     );
     assert.equal(res.status, 200);
     assert.deepEqual(usageState.reportCalls, []);
-    assert.equal(res.body.reported, false);
+    assert.deepEqual(usageState.markMeteredCalls, []);
+    assert.equal(res.body.reported, true);
     assert.equal(res.body.applied, false);
     assert.ok(Math.abs(res.body.overageUsd - 0.15) < 1e-9);
     assert.ok(Math.abs(res.body.creditUsd - 0.125) < 1e-9);
+  });
+
+  it("a retry of a recorded-but-UNMETERED overage still meters it to Stripe", async () => {
+    // Regression: a prior request committed the overage ledger entry but the
+    // reportUsage call failed (500), leaving it unmetered. The retry replays
+    // with applied:false; gating metering on `applied` alone would silently
+    // drop the billable overage. It must re-meter because overageAlreadyMetered
+    // is false, then flag the entry.
+    usageState.decision = {
+      stripeCustomerId: "cus_1",
+      balanceUsd: 0.125,
+      creditMarkup: 1.25,
+      overagesEnabled: true,
+      cycleId: "sub_1:2025",
+    };
+    usageState.debitResult = {
+      creditDebitMicros: 125000n,
+      overageMicros: 150000n,
+      overageBlockedMicros: 0n,
+      balanceAfterMicros: 0n,
+      applied: false,
+      overageAlreadyMetered: false,
+    };
+    const res = await usageRoute.POST(
+      jsonRequest({ userId: "u1", amountUsd: 0.2, idempotencyKey: "led1" }),
+    );
+    assert.equal(res.status, 200);
+    assert.deepEqual(usageState.reportCalls, [0.15]);
+    assert.deepEqual(usageState.markMeteredCalls, ["led1"]);
+    assert.equal(res.body.reported, true);
+    assert.equal(res.body.applied, false);
+  });
+
+  it("returns 500 without flagging metered when reportUsage fails", async () => {
+    // The failure path must NOT mark the entry metered, so a later retry
+    // re-meters instead of dropping the overage.
+    usageState.decision = {
+      stripeCustomerId: "cus_1",
+      balanceUsd: 0.125,
+      creditMarkup: 1.25,
+      overagesEnabled: true,
+      cycleId: "sub_1:2025",
+    };
+    usageState.debitResult = {
+      creditDebitMicros: 125000n,
+      overageMicros: 150000n,
+      overageBlockedMicros: 0n,
+      balanceAfterMicros: 0n,
+      applied: true,
+      overageAlreadyMetered: false,
+    };
+    usageState.reportShouldThrow = true;
+    const res = await usageRoute.POST(
+      jsonRequest({ userId: "u1", amountUsd: 0.2, idempotencyKey: "led1" }),
+    );
+    assert.equal(res.status, 500);
+    assert.deepEqual(usageState.markMeteredCalls, []);
   });
 
   it("forwards the spend limit and surfaces blocked overage", async () => {
@@ -310,6 +384,7 @@ describe("internal/billing/usage route", () => {
       overageBlockedMicros: 250000n,
       balanceAfterMicros: 0n,
       applied: true,
+      overageAlreadyMetered: false,
     };
     const res = await usageRoute.POST(
       jsonRequest({ userId: "u1", amountUsd: 0.6, idempotencyKey: "led3" }),
@@ -320,5 +395,6 @@ describe("internal/billing/usage route", () => {
     assert.ok(Math.abs(res.body.overageBlockedUsd - 0.25) < 1e-9);
     assert.equal(res.body.overageLimitUsd, 10);
     assert.deepEqual(usageState.reportCalls, [0.5]);
+    assert.deepEqual(usageState.markMeteredCalls, ["led3"]);
   });
 });

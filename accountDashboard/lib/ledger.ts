@@ -121,6 +121,15 @@ export type DebitResult = {
   overageBlockedMicros: bigint;
   balanceAfterMicros: bigint;
   applied: boolean;
+  /**
+   * True when the recorded overage has already been reported to Stripe's meter
+   * (its ledger entry is flagged `metered`). The usage route uses this — not
+   * `applied` — to decide whether to (re-)meter: a debit that committed an
+   * overage but then failed to meter (500) is replayed with `applied: false`
+   * yet `overageAlreadyMetered: false`, so the retry still sends the meter
+   * event instead of silently dropping billable overage.
+   */
+  overageAlreadyMetered: boolean;
 };
 
 export async function debitUsage(params: {
@@ -163,6 +172,7 @@ export async function debitUsage(params: {
         amountMicros: creditLedger.amountMicros,
         cycleId: creditLedger.cycleId,
         idempotencyKey: creditLedger.idempotencyKey,
+        metadata: creditLedger.metadata,
       })
       .from(creditLedger)
       .where(sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId}`)
@@ -238,6 +248,8 @@ export async function debitUsage(params: {
         .select({
           entryType: creditLedger.entryType,
           amountMicros: creditLedger.amountMicros,
+          idempotencyKey: creditLedger.idempotencyKey,
+          metadata: creditLedger.metadata,
         })
         .from(creditLedger)
         .where(
@@ -263,8 +275,48 @@ export async function debitUsage(params: {
       overageBlockedMicros: overageBlocked,
       balanceAfterMicros: balanceMicros - creditDebit,
       applied: true,
+      // A freshly recorded overage has not been metered to Stripe yet; the
+      // caller meters it and then flags the entry via markOverageMetered.
+      overageAlreadyMetered: false,
     };
   });
+}
+
+/**
+ * Flag the overage entry for a usage key as metered to Stripe. Called after
+ * `reportUsage` succeeds so a later idempotent replay knows the overage was
+ * already invoiced and must not be metered again. Idempotent and safe to call
+ * when no overage entry exists (returns updated: false).
+ */
+export async function markOverageMetered(params: {
+  stripeCustomerId: string;
+  idempotencyKey: string;
+}): Promise<{ updated: boolean }> {
+  const { stripeCustomerId, idempotencyKey } = params;
+  if (!stripeCustomerId || !idempotencyKey) {
+    return { updated: false };
+  }
+  const overageKey = `overage_${idempotencyKey}`;
+  const db = await getDb();
+  // Merge `metered: true` into the existing metadata jsonb without clobbering
+  // other keys. Postgres jsonb `||` shallow-merges the right operand.
+  const updated = await db
+    .update(creditLedger)
+    .set({
+      metadata: sql`${creditLedger.metadata} || '{"metered": true}'::jsonb`,
+    })
+    .where(
+      sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.idempotencyKey} = ${overageKey}`,
+    )
+    .returning({ id: creditLedger.id });
+
+  const didUpdate = updated.length > 0;
+  logMutation("mark_overage_metered", {
+    customer: stripeCustomerId,
+    idempotencyKey,
+    updated: didUpdate,
+  });
+  return { updated: didUpdate };
 }
 
 function spendableBalance(
@@ -295,15 +347,27 @@ function cycleOverage(
 }
 
 function replaySplit(
-  entries: Array<{ entryType: string; amountMicros: unknown }>,
+  entries: Array<{
+    entryType: string;
+    amountMicros: unknown;
+    metadata?: unknown;
+  }>,
   balanceAfterMicros: bigint,
 ): DebitResult {
   let credit = 0n;
   let overage = 0n;
+  let overageAlreadyMetered = false;
   for (const row of entries) {
     const amount = BigInt(row.amountMicros as string | number | bigint);
     if (row.entryType === "overage_debit") {
       overage += -amount;
+      // An overage entry is considered metered only once its metadata is
+      // flagged. If a prior attempt committed the entry but failed to meter
+      // (or crashed before flagging), this stays false so the replay re-meters.
+      const meta = row.metadata as Record<string, unknown> | null | undefined;
+      if (meta && meta.metered === true) {
+        overageAlreadyMetered = true;
+      }
     } else {
       credit += -amount;
     }
@@ -314,6 +378,7 @@ function replaySplit(
     overageBlockedMicros: 0n,
     balanceAfterMicros,
     applied: false,
+    overageAlreadyMetered,
   };
 }
 
