@@ -244,4 +244,35 @@ describe("internal/billing/usage route", () => {
     assert.equal(res.body.reported, false);
     assert.ok(Math.abs(res.body.billedUsd - 0.125) < 1e-9);
   });
+
+  it("ledger path: an idempotent replay does NOT re-meter the overage to Stripe", async () => {
+    usageState.ledgerEnabled = true;
+    usageState.decision = {
+      stripeCustomerId: "cus_1",
+      balanceUsd: 0.125,
+      creditMarkup: 1.25,
+      overagesEnabled: true,
+      cycleId: "sub_1:2025",
+    };
+    // A late duplicate: debitUsage returns the previously-recorded split with
+    // applied:false. The original call already metered this overage to Stripe;
+    // re-metering here would double-charge (Stripe identifier dedup is only a
+    // rolling window), so reportUsage must NOT be called.
+    usageState.debitResult = {
+      creditDebitMicros: 125000n,
+      overageMicros: 150000n,
+      balanceAfterMicros: 0n,
+      applied: false,
+    };
+    const res = await usageRoute.POST(
+      jsonRequest({ userId: "u1", amountUsd: 0.2, idempotencyKey: "led1" }),
+    );
+    assert.equal(res.status, 200);
+    assert.deepEqual(usageState.reportCalls, []);
+    assert.equal(res.body.reported, false);
+    assert.equal(res.body.applied, false);
+    // The stored split is still reported back to the caller.
+    assert.ok(Math.abs(res.body.overageUsd - 0.15) < 1e-9);
+    assert.ok(Math.abs(res.body.creditUsd - 0.125) < 1e-9);
+  });
 });

@@ -77,7 +77,15 @@ export async function POST(request: NextRequest) {
     const overageUsd = microsToUsd(debit.overageMicros);
     let reported = false;
     let units = 0;
-    if (overageUsd > 0) {
+    // Only meter to Stripe when this call actually applied the debit. On an
+    // idempotent replay (`applied === false`) the overage was already metered
+    // by the original call; re-metering would send a second meter event for
+    // the same usage. Stripe's `identifier` dedup is only a rolling ~24h
+    // window, so a duplicate arriving later would double-charge the customer —
+    // the ledger's `applied` flag is the durable idempotency guarantee here.
+    // (If the original call debited the overage but failed to meter, the
+    // ledger-vs-Stripe reconciliation job surfaces that drift for repair.)
+    if (debit.applied && overageUsd > 0) {
       try {
         const result = await reportUsage({
           stripeCustomerId,
@@ -102,6 +110,7 @@ export async function POST(request: NextRequest) {
       {
         reported,
         units,
+        applied: debit.applied,
         rawUsd: amountUsd,
         billedUsd: microsToUsd(debit.creditDebitMicros + debit.overageMicros),
         creditUsd: microsToUsd(debit.creditDebitMicros),

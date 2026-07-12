@@ -71,7 +71,11 @@ which drives Stripe metering only), `expire` (cycle end — rollover is off),
 `adjustment`, and `refund`. Balance is the signed sum of every non-`overage_debit`
 entry, so it never goes negative and gives true real-time gating. Debits are
 atomic (`FOR UPDATE` + a unique `idempotency_key`), so concurrent requests can't
-overspend and a late/duplicate usage report is a safe no-op.
+overspend and a late/duplicate usage report is a safe no-op. On such a replay the
+debit reports `applied: false`, and `/usage` skips re-metering the overage to
+Stripe (whose `identifier` dedup is only a rolling window), so a duplicate can
+never double-bill invoiced overage — the ledger is the durable idempotency
+boundary.
 
 `BILLING_LEDGER_ENABLED` dark-launches this path. When off (the default),
 `getCreditBalance`, `/authorize`, and `/usage` use the legacy Stripe
