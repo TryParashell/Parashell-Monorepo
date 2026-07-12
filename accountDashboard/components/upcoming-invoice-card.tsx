@@ -14,14 +14,21 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Separator } from "@/components/ui/separator";
-import { Button } from "@/components/ui/button";
+import { PortalLinkButton } from "@/components/portal-link-button";
 import type { UpcomingInvoice } from "@/lib/billing-overview";
 
+const moneyFormatters = new Map<string, Intl.NumberFormat>();
+
 function formatMoney(value: number, currency: string): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-  }).format(value);
+  let formatter = moneyFormatters.get(currency);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+    });
+    moneyFormatters.set(currency, formatter);
+  }
+  return formatter.format(value);
 }
 
 function formatDate(date: Date | null): string | null {
@@ -51,15 +58,7 @@ export function UpcomingInvoiceCard({
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
           <CardTitle>Upcoming invoice</CardTitle>
-          {canManage && (
-            <Button
-              variant="outline"
-              size="sm"
-              render={<a href="/api/portal" />}
-            >
-              Invoice history
-            </Button>
-          )}
+          {canManage && <PortalLinkButton label="Invoice history" />}
         </div>
       </CardHeader>
       <CardContent>
@@ -83,8 +82,8 @@ export function UpcomingInvoiceCard({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {invoice.lines.map((line, index) => (
-                  <TableRow key={`${line.description}-${index}`}>
+                {invoice.lines.map((line) => (
+                  <TableRow key={line.id}>
                     <TableCell className="text-foreground">
                       {line.description}
                     </TableCell>

@@ -9,6 +9,7 @@ import {
 } from "@/lib/subscription";
 
 export type UpcomingInvoiceLine = {
+  id: string;
   description: string;
   amountUsd: number;
 };
@@ -56,10 +57,13 @@ export async function getUpcomingInvoice(
       customer: stripeCustomerId,
     });
 
-    const lines: UpcomingInvoiceLine[] = preview.lines.data.map((line) => ({
-      description: lineDescription(line),
-      amountUsd: centsToUsd(line.amount),
-    }));
+    const lines: UpcomingInvoiceLine[] = preview.lines.data.map(
+      (line, index) => ({
+        id: line.id ?? `line-${index}`,
+        description: lineDescription(line),
+        amountUsd: centsToUsd(line.amount),
+      }),
+    );
 
     const periodEndSeconds =
       typeof preview.period_end === "number" ? preview.period_end : null;

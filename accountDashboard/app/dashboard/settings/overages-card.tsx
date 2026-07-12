@@ -22,6 +22,24 @@ type OveragesResponse = {
   monthlyLimitUsd: number | null;
 };
 
+async function postOverages(body: {
+  enabled: boolean;
+  monthlyLimitUsd?: number | null;
+}): Promise<OveragesResponse> {
+  const response = await fetch("/api/settings/overages", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(data?.error ?? "Request failed");
+  }
+  return (await response.json()) as OveragesResponse;
+}
+
 export function OveragesCard({
   initialEnabled,
   initialLimitUsd,
@@ -38,31 +56,13 @@ export function OveragesCard({
   const [pending, startTransition] = useTransition();
   const [limitPending, startLimitTransition] = useTransition();
 
-  async function post(body: {
-    enabled: boolean;
-    monthlyLimitUsd?: number | null;
-  }): Promise<OveragesResponse> {
-    const response = await fetch("/api/settings/overages", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) {
-      const data = (await response.json().catch(() => null)) as {
-        error?: string;
-      } | null;
-      throw new Error(data?.error ?? "Request failed");
-    }
-    return (await response.json()) as OveragesResponse;
-  }
-
   function handleToggle(next: boolean) {
     setError(null);
     const previous = enabled;
     setEnabled(next);
     startTransition(async () => {
       try {
-        const data = await post({ enabled: next });
+        const data = await postOverages({ enabled: next });
         setEnabled(data.overagesEnabled);
       } catch (err) {
         setEnabled(previous);
@@ -79,7 +79,7 @@ export function OveragesCard({
     setLimitError(null);
     startLimitTransition(async () => {
       try {
-        const data = await post({ enabled, monthlyLimitUsd: next });
+        const data = await postOverages({ enabled, monthlyLimitUsd: next });
         setSavedLimit(data.monthlyLimitUsd);
         setLimitInput(
           data.monthlyLimitUsd !== null ? String(data.monthlyLimitUsd) : "",
