@@ -57,6 +57,10 @@ Optional:
 - `STRIPE_OVERAGE_MARKUP` (default: same as `STRIPE_CREDIT_MARKUP`)
 - `STRIPE_METER_UNITS_PER_USD` (default `1000000`)
 - `BILLING_RECONCILIATION_TOLERANCE_USD` (default `0.01`)
+- `BILLING_LEDGER_BACKFILLED` — must be `true` in production before the ledger
+  read paths (`getCreditBalance`, `/authorize`, billing UI) are trusted. Set it
+  only after the one-time backfill has committed; the app fails closed
+  otherwise (see Cutover).
 
 ## Credit Ledger
 
@@ -107,6 +111,13 @@ limit is enforced on the money path inside `debitUsage`: the overage portion of
 a debit is capped to the remaining headroom for the current cycle (limit minus
 overage already recorded this cycle, computed from the locked ledger rows), and
 anything beyond the cap is reported as `overageBlockedMicros` rather than billed.
+Blocking is intentional: the spend limit is the customer's authorized ceiling,
+so usage beyond the remaining headroom is deliberately **not** metered — we never
+bill past what the user opted into. `/authorize` turns overages off at the cap so
+the pre-call gate stops further service; the `debitUsage` cap is only the
+backstop for a request already in flight as the cap is crossed, and it logs
+`overage_blocked_by_spend_limit` so the blocked amount is observable rather than
+silently dropped.
 `authorizeUsage` surfaces `overageLimitUsd`, `overageUsedUsd`, and
 `overageRemainingUsd`, and once the cap is reached the decision reason is
 `spend_limit` and overages are treated as off so the pre-call gate hard-blocks
@@ -124,7 +135,12 @@ credit-grant guidance.
    directly): `doppler run -- pnpm billing:backfill` then
    `doppler run -- pnpm billing:backfill --commit`. Run this before serving
    traffic on a database that has existing Stripe balances.
-3. Periodically call `POST /api/internal/billing/reconcile` per customer
+3. Only after the backfill commits, set `BILLING_LEDGER_BACKFILLED=true` on the
+   production environment and then deploy. In production the ledger read paths
+   fail closed until this is set, so an accidental deploy against an
+   un-backfilled ledger errors loudly instead of silently reading every balance
+   as `0`.
+4. Periodically call `POST /api/internal/billing/reconcile` per customer
    (internal secret required) to compare ledger overage against Stripe metered
    usage; drift beyond the tolerance is logged as an error.
 

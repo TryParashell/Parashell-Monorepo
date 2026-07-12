@@ -16,6 +16,37 @@ type UsageBody = {
   idempotencyKey?: unknown;
 };
 
+const METER_FLAG_MAX_ATTEMPTS = 3;
+
+// Persist the `metered` flag on the overage ledger entry after Stripe has
+// already accepted the meter event. A failure here must never surface as a
+// request error (that would trigger a double-meter on retry), so we retry a
+// bounded number of times and, on persistent failure, log critically and give
+// up — the meter event is already in Stripe and reconciliation covers drift.
+async function markOverageMeteredWithRetry(
+  stripeCustomerId: string,
+  idempotencyKey: string,
+  userId: string,
+): Promise<void> {
+  for (let attempt = 1; attempt <= METER_FLAG_MAX_ATTEMPTS; attempt++) {
+    try {
+      await markOverageMetered({ stripeCustomerId, idempotencyKey });
+      return;
+    } catch (err) {
+      if (attempt === METER_FLAG_MAX_ATTEMPTS) {
+        console.error(
+          `[internal-billing] CRITICAL: overage metered to Stripe but failed ` +
+            `to flag ledger entry for ${userId} (${idempotencyKey}) after ` +
+            `${METER_FLAG_MAX_ATTEMPTS} attempts; a later retry may re-meter. ` +
+            `Reconciliation will surface any drift:`,
+          err instanceof Error ? err.message : err,
+        );
+        return;
+      }
+    }
+  }
+}
+
 export async function POST(request: NextRequest) {
   if (!verifyInternalSecret(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -81,18 +112,17 @@ export async function POST(request: NextRequest) {
   // silently drop that billable overage. `overageAlreadyMetered` guards against
   // re-metering an overage that was already invoiced.
   if (overageUsd > 0 && !debit.overageAlreadyMetered) {
+    let meterResult: { reported: boolean; units: number };
     try {
-      const result = await reportUsage({
+      meterResult = await reportUsage({
         stripeCustomerId,
         amountUsd: overageUsd,
         idempotencyKey,
       });
-      reported = result.reported;
-      units = result.units;
-      // Flag the ledger entry only after Stripe accepts the meter event so a
-      // later replay knows not to meter it again.
-      await markOverageMetered({ stripeCustomerId, idempotencyKey });
     } catch (err) {
+      // The meter event was never accepted by Stripe, so nothing is invoiced
+      // yet. Return 500 so the backend retries with the same idempotencyKey;
+      // the replay finds the overage still unflagged and re-meters it.
       console.error(
         `[internal-billing] overage meter report failed for ${userId}:`,
         err instanceof Error ? err.message : err,
@@ -102,6 +132,18 @@ export async function POST(request: NextRequest) {
         { status: 500 },
       );
     }
+
+    reported = meterResult.reported;
+    units = meterResult.units;
+
+    // Stripe has now accepted the meter event, so the overage is invoiced. The
+    // flag write is a SEPARATE concern: if it fails we must NOT return an error,
+    // because a retry would replay with overageAlreadyMetered:false and send a
+    // second meter event (Stripe's `identifier` dedup is only a rolling window)
+    // — double-billing an already-invoiced overage. Retry the flag write a few
+    // times and, if it still fails, log critically but return success. The
+    // reconciliation endpoint catches any residual drift.
+    await markOverageMeteredWithRetry(stripeCustomerId, idempotencyKey, userId);
   } else if (overageUsd > 0 && debit.overageAlreadyMetered) {
     // Overage already metered on a prior attempt; report it as such without
     // sending a duplicate meter event.

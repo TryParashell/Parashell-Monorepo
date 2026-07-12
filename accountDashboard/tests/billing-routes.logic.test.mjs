@@ -64,6 +64,7 @@ const usageState = {
   debitParams: null,
   markMeteredCalls: [],
   reportShouldThrow: false,
+  markShouldThrow: false,
 };
 
 const usageRoute = loadTsModule(
@@ -90,6 +91,9 @@ const usageRoute = loadTsModule(
       microsToUsd: (m) => Number(m) / 1_000_000,
       usdToMicros: (n) => BigInt(Math.round(n * 1_000_000)),
       markOverageMetered: async ({ idempotencyKey }) => {
+        if (usageState.markShouldThrow) {
+          throw new Error("db update failed");
+        }
         usageState.markMeteredCalls.push(idempotencyKey);
         return { updated: true };
       },
@@ -215,6 +219,7 @@ describe("internal/billing/usage route", () => {
     usageState.debitParams = null;
     usageState.markMeteredCalls = [];
     usageState.reportShouldThrow = false;
+    usageState.markShouldThrow = false;
   });
 
   it("returns no_account when the user has no Stripe customer", async () => {
@@ -367,6 +372,37 @@ describe("internal/billing/usage route", () => {
     );
     assert.equal(res.status, 500);
     assert.deepEqual(usageState.markMeteredCalls, []);
+  });
+
+  it("returns 200 when metering succeeds but flagging the entry fails", async () => {
+    // Regression (meter-flag race): the meter event is already accepted by
+    // Stripe, so a failure to persist the `metered` flag must NOT return 500 —
+    // a retry would replay with overageAlreadyMetered:false and double-meter.
+    // The route retries the flag write and, on persistent failure, still
+    // returns success.
+    usageState.decision = {
+      stripeCustomerId: "cus_1",
+      balanceUsd: 0.125,
+      creditMarkup: 1.25,
+      overagesEnabled: true,
+      cycleId: "sub_1:2025",
+    };
+    usageState.debitResult = {
+      creditDebitMicros: 125000n,
+      overageMicros: 150000n,
+      overageBlockedMicros: 0n,
+      balanceAfterMicros: 0n,
+      applied: true,
+      overageAlreadyMetered: false,
+    };
+    usageState.markShouldThrow = true;
+    const res = await usageRoute.POST(
+      jsonRequest({ userId: "u1", amountUsd: 0.2, idempotencyKey: "led1" }),
+    );
+    assert.equal(res.status, 200);
+    // The overage WAS metered to Stripe exactly once.
+    assert.deepEqual(usageState.reportCalls, [0.15]);
+    assert.equal(res.body.reported, true);
   });
 
   it("forwards the spend limit and surfaces blocked overage", async () => {

@@ -208,6 +208,21 @@ export async function debitUsage(params: {
       if (overage > headroom) {
         overageBlocked = overage - headroom;
         overage = headroom;
+        // Intentional: a monthly spend limit is the customer's authorized
+        // ceiling, so overage beyond the remaining headroom is deliberately NOT
+        // metered — we never bill past what the user opted into. The pre-call
+        // gate (/authorize) turns overages off at the cap, so this only fires on
+        // the race where a request was in flight as the cap was crossed. The
+        // blocked amount is returned as overageBlockedMicros (surfaced by
+        // /usage) and logged so it is observable, not a silent drop.
+        logMutation("overage_blocked_by_spend_limit", {
+          customer: stripeCustomerId,
+          idempotencyKey,
+          cycleId,
+          overageLimitMicros: overageLimitMicros.toString(),
+          alreadyOveragedMicros: alreadyOveraged.toString(),
+          blockedMicros: overageBlocked.toString(),
+        });
       }
     }
 
