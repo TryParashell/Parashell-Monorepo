@@ -75,7 +75,12 @@ overspend and a late/duplicate usage report is a safe no-op. On such a replay th
 debit reports `applied: false`, and `/usage` skips re-metering the overage to
 Stripe (whose `identifier` dedup is only a rolling window), so a duplicate can
 never double-bill invoiced overage — the ledger is the durable idempotency
-boundary.
+boundary. On a paid-invoice renewal (`invoice.paid` /
+`subscription_cycle`), the previous cycle's leftover balance is expired
+(rollover is off) and the new allotment granted in a **single transaction**, so
+a concurrent debit sees either the old balance or the fully-renewed balance —
+never a zero-balance gap that would misprice in-cycle usage as overage or
+hard-block a non-overage plan.
 
 `BILLING_LEDGER_ENABLED` dark-launches this path. When off (the default),
 `getCreditBalance`, `/authorize`, and `/usage` use the legacy Stripe

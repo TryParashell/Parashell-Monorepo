@@ -4,7 +4,7 @@ import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 import { getPlanByStripePriceId, type Plan } from "@/lib/plans";
 import { grantPlanCredits, voidActiveGrants } from "@/lib/credits";
-import { expireBalance, isLedgerEnabled } from "@/lib/ledger";
+import { expireBalance, isLedgerEnabled, renewCycle, usdToMicros } from "@/lib/ledger";
 import { linkStripeCustomer } from "@/lib/user";
 import {
   claimWebhookEvent,
@@ -122,19 +122,25 @@ async function handleInvoicePaid(
     periodEnd ? periodEnd.toISOString() : "none"
   }`;
 
-  // Rollover is off: on a renewal, expire whatever is left from the previous
-  // cycle before granting the new allotment. Keyed on the invoice so a webhook
-  // replay is a no-op. Skipped on the first cycle (subscription_create).
-  if (
-    isLedgerEnabled() &&
-    invoice.billing_reason === "subscription_cycle"
-  ) {
-    await expireBalance({
+  // On a renewal (rollover is off) the previous cycle's balance must be expired
+  // and the new allotment granted. Do both in ONE ledger transaction so a
+  // concurrent usage debit never sees the zero-balance gap between expire and
+  // grant (which would misprice in-cycle usage as overage or hard-block
+  // non-overage plans). The first cycle (`subscription_create`) has nothing to
+  // expire, so it is a plain grant. Keys match the standalone grant/expire
+  // paths so webhook replays remain idempotent.
+  if (isLedgerEnabled() && invoice.billing_reason === "subscription_cycle") {
+    const grantMicros = usdToMicros(plan.includedCredits);
+    await renewCycle({
       stripeCustomerId: customerId,
-      idempotencyKey: `expire_${invoice.id}`,
+      grantMicros,
+      expireIdempotencyKey: `expire_${invoice.id}`,
+      grantIdempotencyKey: `grant_plan_credits_${invoice.id}`,
       cycleId,
-      metadata: { source: "cycle_renewal", invoice_id: invoice.id ?? null },
+      expireMetadata: { source: "cycle_renewal", invoice_id: invoice.id ?? null },
+      grantMetadata: { plan_slug: plan.slug, source: "plan_grant" },
     });
+    return;
   }
 
   await grantPlanCredits({

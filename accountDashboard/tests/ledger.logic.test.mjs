@@ -443,6 +443,115 @@ describe("ledger debit prices under the lock (concurrency repricing)", () => {
   });
 });
 
+describe("ledger renews a cycle atomically (expire + grant in one txn)", () => {
+  beforeEach(() => {
+    state.db = fakeDb();
+  });
+
+  it("expires the old balance and grants the new allotment together", async () => {
+    await ledger.grantCredits({
+      stripeCustomerId: "cus_renew",
+      amountMicros: ledger.usdToMicros(4),
+      idempotencyKey: "g_prev",
+    });
+    const res = await ledger.renewCycle({
+      stripeCustomerId: "cus_renew",
+      grantMicros: ledger.usdToMicros(20),
+      expireIdempotencyKey: "expire_inv_1",
+      grantIdempotencyKey: "grant_plan_credits_inv_1",
+      cycleId: "sub_1:2026",
+    });
+    assert.equal(ledger.microsToUsd(res.expiredMicros), 4);
+    assert.equal(ledger.microsToUsd(res.grantedMicros), 20);
+    // The leftover $4 was expired (rollover off) and the fresh $20 granted:
+    // balance is exactly the new allotment, never $24 and never a $0 gap.
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_renew"), 20);
+  });
+
+  it("grants without expiring when there is nothing left", async () => {
+    const res = await ledger.renewCycle({
+      stripeCustomerId: "cus_renew_empty",
+      grantMicros: ledger.usdToMicros(20),
+      expireIdempotencyKey: "expire_inv_2",
+      grantIdempotencyKey: "grant_plan_credits_inv_2",
+      cycleId: "sub_2:2026",
+    });
+    assert.equal(ledger.microsToUsd(res.expiredMicros), 0);
+    assert.equal(ledger.microsToUsd(res.grantedMicros), 20);
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_renew_empty"), 20);
+  });
+
+  it("is idempotent: a webhook replay never double-expires or double-grants", async () => {
+    await ledger.grantCredits({
+      stripeCustomerId: "cus_renew_dup",
+      amountMicros: ledger.usdToMicros(3),
+      idempotencyKey: "g_prev",
+    });
+    const params = {
+      stripeCustomerId: "cus_renew_dup",
+      grantMicros: ledger.usdToMicros(20),
+      expireIdempotencyKey: "expire_inv_3",
+      grantIdempotencyKey: "grant_plan_credits_inv_3",
+      cycleId: "sub_3:2026",
+    };
+    const first = await ledger.renewCycle(params);
+    assert.equal(ledger.microsToUsd(first.expiredMicros), 3);
+    assert.equal(ledger.microsToUsd(first.grantedMicros), 20);
+
+    const replay = await ledger.renewCycle(params);
+    // Nothing applied on replay.
+    assert.equal(ledger.microsToUsd(replay.expiredMicros), 0);
+    assert.equal(ledger.microsToUsd(replay.grantedMicros), 0);
+    // Balance unchanged after the replay: still exactly the one grant.
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_renew_dup"), 20);
+    // Exactly one expire and one grant row for this cycle.
+    assert.equal(
+      state.db.rows.filter((r) => r.idempotencyKey === "expire_inv_3").length,
+      1,
+    );
+    assert.equal(
+      state.db.rows.filter(
+        (r) => r.idempotencyKey === "grant_plan_credits_inv_3",
+      ).length,
+      1,
+    );
+  });
+
+  it("in-cycle usage after renewal is never mispriced as overage", async () => {
+    // The renewal gap the reviewer flagged mispriced in-cycle usage as overage
+    // (or hard-blocked non-overage plans) because expire committed before
+    // grant. With expire+grant atomic, a debit right after renewal prices
+    // entirely against the fresh allotment: zero overage, correct balance.
+    await ledger.grantCredits({
+      stripeCustomerId: "cus_gap",
+      amountMicros: ledger.usdToMicros(10),
+      idempotencyKey: "g_prev",
+    });
+    await ledger.renewCycle({
+      stripeCustomerId: "cus_gap",
+      grantMicros: ledger.usdToMicros(20),
+      expireIdempotencyKey: "expire_inv_gap",
+      grantIdempotencyKey: "grant_plan_credits_inv_gap",
+      cycleId: "sub_gap:2026",
+    });
+    const debit = await ledger.debitUsage({
+      stripeCustomerId: "cus_gap",
+      rawMicros: ledger.usdToMicros(5),
+      creditMarkup: 1,
+      overageMarkup: 1.5,
+      idempotencyKey: "post_renew",
+      overagesEnabled: true,
+    });
+    assert.equal(ledger.microsToUsd(debit.creditDebitMicros), 5);
+    assert.equal(ledger.microsToUsd(debit.overageMicros), 0);
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_gap"), 15);
+    assert.equal(
+      ledger.microsToUsd(await ledger.getOverageTotalMicros("cus_gap")),
+      0,
+    );
+  });
+});
+
 describe("ledger debit is idempotent under concurrent same-key retries", () => {
   beforeEach(() => {
     state.db = fakeDb();

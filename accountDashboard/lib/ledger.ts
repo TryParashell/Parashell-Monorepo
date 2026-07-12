@@ -416,6 +416,115 @@ export async function expireBalance(params: {
   });
 }
 
+/**
+ * Atomically end the previous cycle and grant the new one in a SINGLE
+ * transaction: expire whatever balance is left (rollover off) and grant the new
+ * allotment together. Because both entries commit atomically, a concurrent
+ * debit's snapshot sees either the OLD balance (renewal not yet committed) or
+ * the fully-renewed balance (expire + grant both visible) — never the
+ * zero-balance intermediate that existed when expire committed before grant.
+ * That closes the renewal window where in-cycle usage was mispriced as overage
+ * or hard-blocked for non-overage plans.
+ *
+ * Both writes are individually idempotent (unique `idempotency_key` +
+ * `onConflictDoNothing`), so a webhook replay never double-expires or
+ * double-grants; the `expire` amount is derived from the locked balance.
+ */
+export async function renewCycle(params: {
+  stripeCustomerId: string;
+  grantMicros: bigint;
+  expireIdempotencyKey: string;
+  grantIdempotencyKey: string;
+  cycleId?: string | null;
+  expireMetadata?: Record<string, unknown>;
+  grantMetadata?: Record<string, unknown>;
+}): Promise<{ expiredMicros: bigint; grantedMicros: bigint }> {
+  const {
+    stripeCustomerId,
+    grantMicros,
+    expireIdempotencyKey,
+    grantIdempotencyKey,
+  } = params;
+  if (!stripeCustomerId) {
+    throw new Error("stripeCustomerId is required to renew a cycle");
+  }
+  if (!expireIdempotencyKey || !grantIdempotencyKey) {
+    throw new Error("expire and grant idempotency keys are required");
+  }
+
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    // Lock the customer's rows so concurrent debits serialize on this renewal
+    // and cannot observe a partial (expire-only) state.
+    const locked = await tx
+      .select({
+        entryType: creditLedger.entryType,
+        amountMicros: creditLedger.amountMicros,
+        idempotencyKey: creditLedger.idempotencyKey,
+      })
+      .from(creditLedger)
+      .where(sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId}`)
+      .for("update");
+
+    const alreadyExpired = locked.some(
+      (row) => row.idempotencyKey === expireIdempotencyKey,
+    );
+    const balanceMicros = spendableBalance(locked);
+
+    // Expire the remaining balance (rollover off). Skip when a prior run
+    // already expired this cycle or there is nothing left to expire.
+    let expiredMicros = 0n;
+    if (!alreadyExpired && balanceMicros > 0n) {
+      const ins = await tx
+        .insert(creditLedger)
+        .values({
+          stripeCustomerId,
+          entryType: "expire",
+          amountMicros: -balanceMicros,
+          cycleId: params.cycleId ?? null,
+          idempotencyKey: expireIdempotencyKey,
+          metadata: params.expireMetadata ?? {},
+        })
+        .onConflictDoNothing({ target: creditLedger.idempotencyKey })
+        .returning({ id: creditLedger.id });
+      if (ins.length > 0) {
+        expiredMicros = balanceMicros;
+      }
+    }
+
+    // Grant the new allotment in the same transaction.
+    let grantedMicros = 0n;
+    if (grantMicros > 0n) {
+      const ins = await tx
+        .insert(creditLedger)
+        .values({
+          stripeCustomerId,
+          entryType: "grant",
+          amountMicros: grantMicros,
+          cycleId: params.cycleId ?? null,
+          idempotencyKey: grantIdempotencyKey,
+          metadata: params.grantMetadata ?? {},
+        })
+        .onConflictDoNothing({ target: creditLedger.idempotencyKey })
+        .returning({ id: creditLedger.id });
+      if (ins.length > 0) {
+        grantedMicros = grantMicros;
+      }
+    }
+
+    logMutation("renew_cycle", {
+      customer: stripeCustomerId,
+      expireIdempotencyKey,
+      grantIdempotencyKey,
+      cycleId: params.cycleId ?? null,
+      expiredMicros: expiredMicros.toString(),
+      grantedMicros: grantedMicros.toString(),
+    });
+
+    return { expiredMicros, grantedMicros };
+  });
+}
+
 /** Sum of overage debits for a customer (positive micro-USD) for reconciliation. */
 export async function getOverageTotalMicros(
   stripeCustomerId: string,
