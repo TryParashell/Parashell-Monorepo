@@ -73,3 +73,85 @@ describe("computeBilledUsd", () => {
     );
   });
 });
+
+const M = 1_000_000n;
+const usd = (n) => BigInt(Math.round(n * 1_000_000));
+
+describe("computeBilledMicros (integer ledger split)", () => {
+  it("applies the credit markup while credits remain", () => {
+    const r = markup.computeBilledMicros({
+      rawMicros: usd(0.1),
+      balanceMicros: usd(100),
+      creditMarkup: 1.25,
+      overageMarkup: 1.5,
+      overagesEnabled: false,
+    });
+    assert.equal(r.billedMicros, usd(0.125));
+    assert.equal(r.creditPortionMicros, usd(0.125));
+    assert.equal(r.overagePortionMicros, 0n);
+  });
+
+  it("applies the overage markup once credits are exhausted", () => {
+    const r = markup.computeBilledMicros({
+      rawMicros: usd(0.1),
+      balanceMicros: 0n,
+      creditMarkup: 1.25,
+      overageMarkup: 1.5,
+      overagesEnabled: true,
+    });
+    assert.equal(r.billedMicros, usd(0.15));
+    assert.equal(r.creditPortionMicros, 0n);
+    assert.equal(r.overagePortionMicros, usd(0.15));
+  });
+
+  it("splits a completion straddling the credit boundary", () => {
+    const r = markup.computeBilledMicros({
+      rawMicros: usd(0.2),
+      balanceMicros: usd(0.125),
+      creditMarkup: 1.25,
+      overageMarkup: 1.5,
+      overagesEnabled: true,
+    });
+    assert.equal(r.billedMicros, usd(0.275));
+    assert.equal(r.creditPortionMicros, usd(0.125));
+    assert.equal(r.overagePortionMicros, usd(0.15));
+  });
+
+  it("never bills past the balance when overages are disabled", () => {
+    const r = markup.computeBilledMicros({
+      rawMicros: usd(0.2),
+      balanceMicros: usd(0.125),
+      creditMarkup: 1.25,
+      overageMarkup: 1.5,
+      overagesEnabled: false,
+    });
+    assert.equal(r.billedMicros, usd(0.125));
+    assert.equal(r.overagePortionMicros, 0n);
+  });
+
+  it("returns zero for non-positive raw cost", () => {
+    const r = markup.computeBilledMicros({
+      rawMicros: 0n,
+      balanceMicros: usd(10),
+      creditMarkup: 1.25,
+      overageMarkup: 1.5,
+      overagesEnabled: true,
+    });
+    assert.equal(r.billedMicros, 0n);
+  });
+
+  it("stays in integers with no float drift over many small debits", () => {
+    let total = 0n;
+    for (let i = 0; i < 1000; i++) {
+      total += markup.computeBilledMicros({
+        rawMicros: usd(0.000001),
+        balanceMicros: usd(100),
+        creditMarkup: 1.25,
+        overageMarkup: 1.5,
+        overagesEnabled: false,
+      }).billedMicros;
+    }
+    assert.equal(total, 1000n);
+    void M;
+  });
+});

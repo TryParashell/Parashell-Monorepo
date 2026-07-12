@@ -1,58 +1,61 @@
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { getUserByWorkosId } from "@/lib/user";
-import { getCreditBalance } from "@/lib/credits";
-import { getSubscriptionState } from "@/lib/subscription";
-import { PLANS } from "@/lib/plans";
+import { getBillingOverview } from "@/lib/billing-overview";
+import { PLANS, planAllowsOverages } from "@/lib/plans";
 import { SubscriptionCards } from "@/components/subscription-cards";
+import { BillingUsageSummary } from "@/components/billing-usage-summary";
+import { UpcomingInvoiceCard } from "@/components/upcoming-invoice-card";
 
 export default async function BillingPage() {
   const { user } = await withAuth({ ensureSignedIn: true });
   const dbUser = await getUserByWorkosId(user.id);
 
   const stripeCustomerId = dbUser?.stripeCustomerId ?? null;
-  const subscription = await getSubscriptionState(stripeCustomerId);
-  const currentPlan = subscription.planSlug;
-  const subscriptionStatus = subscription.status;
-  const creditBalance = stripeCustomerId
-    ? await getCreditBalance(stripeCustomerId)
-    : 0;
+  const overview = await getBillingOverview({
+    stripeCustomerId,
+    overagesEnabled: dbUser?.overagesEnabled ?? false,
+    overageLimitMicros: dbUser?.monthlyOverageLimitMicros ?? null,
+  });
+
+  const { subscription } = overview;
+  const overagesEnabled = Boolean(
+    overview.overagesEnabled &&
+    subscription.isActive &&
+    planAllowsOverages(subscription.planSlug),
+  );
 
   return (
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Billing</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Manage your subscription and billing details.
+          Manage your subscription, usage, and invoices.
         </p>
       </div>
-      <div className="flex items-center gap-4 rounded-lg border border-border bg-muted/50 p-4">
-        <div>
-          <p className="text-sm text-muted-foreground">Credit Balance</p>
-          <p className="text-2xl font-bold text-foreground">
-            ${creditBalance.toFixed(2)}
-          </p>
-        </div>
-        {subscription.currentPeriodEnd && (
-          <div className="ml-auto text-right">
-            <p className="text-sm text-muted-foreground">
-              {subscription.cancelAtPeriodEnd
-                ? "Plan ends"
-                : "Current period ends"}
-            </p>
-            <p className="text-sm font-medium text-foreground">
-              {subscription.currentPeriodEnd.toLocaleDateString("en-US", {
-                month: "long",
-                day: "numeric",
-                year: "numeric",
-              })}
-            </p>
-          </div>
-        )}
-      </div>
+
+      <BillingUsageSummary
+        creditBalanceUsd={overview.creditBalanceUsd}
+        overageUsedUsd={overview.overageUsedUsd}
+        overageLimitUsd={overview.overageLimitUsd}
+        overagesEnabled={overagesEnabled}
+        planName={subscription.planSlug}
+        periodEnd={subscription.currentPeriodEnd}
+        cancelAtPeriodEnd={subscription.cancelAtPeriodEnd}
+      />
+
+      <UpcomingInvoiceCard
+        invoice={overview.upcomingInvoice}
+        canManage={
+          Boolean(stripeCustomerId) &&
+          subscription.isActive &&
+          subscription.planSlug !== "free"
+        }
+      />
+
       <SubscriptionCards
         plans={PLANS}
-        currentPlan={currentPlan}
-        subscriptionStatus={subscriptionStatus}
+        currentPlan={subscription.planSlug}
+        subscriptionStatus={subscription.status}
         stripeCustomerId={stripeCustomerId}
       />
     </div>

@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { verifyInternalSecret } from "@/lib/internal-auth";
-import { getCreditBalance } from "@/lib/credits";
 import { reportUsage } from "@/lib/billing-meter";
 import { authorizeUsage } from "@/lib/billing-authorize";
 import { getOverageMarkup } from "@/lib/pricing-markup";
-import { reserveAndBill, releaseReservation } from "@/lib/usage-reservation";
+import { debitLedgerUsage } from "@/lib/ledger-usage";
+import { microsToUsd, usdToMicros, markOverageMetered } from "@/lib/ledger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,6 +15,37 @@ type UsageBody = {
   amountUsd?: unknown;
   idempotencyKey?: unknown;
 };
+
+const METER_FLAG_MAX_ATTEMPTS = 3;
+
+// Persist the `metered` flag on the overage ledger entry after Stripe has
+// already accepted the meter event. A failure here must never surface as a
+// request error (that would trigger a double-meter on retry), so we retry a
+// bounded number of times and, on persistent failure, log critically and give
+// up — the meter event is already in Stripe and reconciliation covers drift.
+async function markOverageMeteredWithRetry(
+  stripeCustomerId: string,
+  idempotencyKey: string,
+  userId: string,
+): Promise<void> {
+  for (let attempt = 1; attempt <= METER_FLAG_MAX_ATTEMPTS; attempt++) {
+    try {
+      await markOverageMetered({ stripeCustomerId, idempotencyKey });
+      return;
+    } catch (err) {
+      if (attempt === METER_FLAG_MAX_ATTEMPTS) {
+        console.error(
+          `[internal-billing] CRITICAL: overage metered to Stripe but failed ` +
+            `to flag ledger entry for ${userId} (${idempotencyKey}) after ` +
+            `${METER_FLAG_MAX_ATTEMPTS} attempts; a later retry may re-meter. ` +
+            `Reconciliation will surface any drift:`,
+          err instanceof Error ? err.message : err,
+        );
+        return;
+      }
+    }
+  }
+}
 
 export async function POST(request: NextRequest) {
   if (!verifyInternalSecret(request)) {
@@ -58,43 +89,81 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const billedUsd = await reserveAndBill({
+  const debit = await debitLedgerUsage({
     stripeCustomerId,
     rawUsd: amountUsd,
-    balanceUsd: decision.balanceUsd,
     creditMarkup: decision.creditMarkup,
     overageMarkup: getOverageMarkup(),
     overagesEnabled: decision.overagesEnabled,
+    overageLimitMicros:
+      decision.overageLimitUsd != null
+        ? usdToMicros(decision.overageLimitUsd)
+        : null,
     idempotencyKey,
+    cycleId: decision.cycleId,
   });
 
-  try {
-    const result = await reportUsage({
-      stripeCustomerId,
-      amountUsd: billedUsd,
-      idempotencyKey,
-    });
-    const balanceUsd = await getCreditBalance(stripeCustomerId);
-    return NextResponse.json(
-      {
-        reported: result.reported,
-        units: result.units,
-        rawUsd: amountUsd,
-        billedUsd,
-        overagesEnabled: decision.overagesEnabled,
-        balanceUsd,
-      },
-      { headers: { "Cache-Control": "no-store" } },
-    );
-  } catch (err) {
-    console.error(
-      `[internal-billing] usage report failed for ${userId}:`,
-      err instanceof Error ? err.message : err,
-    );
-    await releaseReservation({ stripeCustomerId, idempotencyKey });
-    return NextResponse.json(
-      { error: "Failed to report usage" },
-      { status: 500 },
-    );
+  const overageUsd = microsToUsd(debit.overageMicros);
+  let reported = false;
+  let units = 0;
+  // Meter to Stripe whenever there is unmetered overage — including idempotent
+  // replays (`applied === false`) whose earlier meter attempt failed and left
+  // the ledger entry recorded but unflagged. Gating on `applied` alone would
+  // silently drop that billable overage. `overageAlreadyMetered` guards against
+  // re-metering an overage that was already invoiced.
+  if (overageUsd > 0 && !debit.overageAlreadyMetered) {
+    let meterResult: { reported: boolean; units: number };
+    try {
+      meterResult = await reportUsage({
+        stripeCustomerId,
+        amountUsd: overageUsd,
+        idempotencyKey,
+      });
+    } catch (err) {
+      // The meter event was never accepted by Stripe, so nothing is invoiced
+      // yet. Return 500 so the backend retries with the same idempotencyKey;
+      // the replay finds the overage still unflagged and re-meters it.
+      console.error(
+        `[internal-billing] overage meter report failed for ${userId}:`,
+        err instanceof Error ? err.message : err,
+      );
+      return NextResponse.json(
+        { error: "Failed to report usage" },
+        { status: 500 },
+      );
+    }
+
+    reported = meterResult.reported;
+    units = meterResult.units;
+
+    // Stripe has now accepted the meter event, so the overage is invoiced. The
+    // flag write is a SEPARATE concern: if it fails we must NOT return an error,
+    // because a retry would replay with overageAlreadyMetered:false and send a
+    // second meter event (Stripe's `identifier` dedup is only a rolling window)
+    // — double-billing an already-invoiced overage. Retry the flag write a few
+    // times and, if it still fails, log critically but return success. The
+    // reconciliation endpoint catches any residual drift.
+    await markOverageMeteredWithRetry(stripeCustomerId, idempotencyKey, userId);
+  } else if (overageUsd > 0 && debit.overageAlreadyMetered) {
+    // Overage already metered on a prior attempt; report it as such without
+    // sending a duplicate meter event.
+    reported = true;
   }
+
+  return NextResponse.json(
+    {
+      reported,
+      units,
+      applied: debit.applied,
+      rawUsd: amountUsd,
+      billedUsd: microsToUsd(debit.creditDebitMicros + debit.overageMicros),
+      creditUsd: microsToUsd(debit.creditDebitMicros),
+      overageUsd,
+      overageBlockedUsd: microsToUsd(debit.overageBlockedMicros),
+      overagesEnabled: decision.overagesEnabled,
+      overageLimitUsd: decision.overageLimitUsd,
+      balanceUsd: microsToUsd(debit.balanceAfterMicros),
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

@@ -1,5 +1,5 @@
-import { getStripe } from "@/lib/stripe";
 import type { Plan } from "@/lib/plans";
+import { getLedgerBalanceUsd, grantCredits, usdToMicros } from "@/lib/ledger";
 
 const STRIPE_CUSTOMER_ID_PATTERN = /^cus_[A-Za-z0-9]{14,50}$/;
 
@@ -9,103 +9,57 @@ function validateStripeCustomerId(id: string): void {
   }
 }
 
+// The ledger is the always-on source of truth, but it is only correct once the
+// one-time backfill has seeded each customer's balance from their prior Stripe
+// credit grants. Deploying against an un-backfilled ledger would silently read
+// every balance as 0 and hard-block or misprice paying customers. This guard
+// makes that a loud, fail-closed error instead of silent data loss: production
+// must set BILLING_LEDGER_BACKFILLED=true (after `pnpm billing:backfill
+// --commit`) before the ledger read paths are trusted. It is a one-time deploy
+// assertion, not a runtime legacy/ledger toggle.
+function assertLedgerBackfilled(): void {
+  if (process.env.NODE_ENV !== "production") {
+    return;
+  }
+  if (process.env.BILLING_LEDGER_BACKFILLED !== "true") {
+    throw new Error(
+      "credit_ledger has not been marked backfilled: set " +
+        "BILLING_LEDGER_BACKFILLED=true after running `pnpm billing:backfill " +
+        "--commit` against this database. Refusing to read a possibly-empty " +
+        "ledger balance for a paying customer.",
+    );
+  }
+}
+
 export async function grantPlanCredits(params: {
   stripeCustomerId: string;
   plan: Plan;
   idempotencyKey: string;
-  expiresAt: Date | null;
+  cycleId?: string | null;
 }): Promise<void> {
-  const { stripeCustomerId, plan, idempotencyKey, expiresAt } = params;
+  const { stripeCustomerId, plan, idempotencyKey } = params;
   validateStripeCustomerId(stripeCustomerId);
 
-  const value = Math.round(plan.includedCredits * 100);
-  if (value <= 0) {
+  if (plan.includedCredits <= 0) {
     return;
   }
-
   if (!idempotencyKey) {
     throw new Error("idempotencyKey is required to grant plan credits");
   }
 
-  const stripe = await getStripe();
-
-  const expiresAtSeconds =
-    expiresAt && expiresAt.getTime() > Date.now()
-      ? Math.floor(expiresAt.getTime() / 1000)
-      : undefined;
-
-  await stripe.billing.creditGrants.create(
-    {
-      customer: stripeCustomerId,
-      name: `${plan.name} plan credits`,
-      category: "promotional",
-      amount: {
-        type: "monetary",
-        monetary: { currency: "usd", value },
-      },
-      applicability_config: {
-        scope: { price_type: "metered" },
-      },
-      ...(expiresAtSeconds ? { expires_at: expiresAtSeconds } : {}),
-      metadata: {
-        plan_slug: plan.slug,
-      },
-    },
-    { idempotencyKey },
-  );
+  await grantCredits({
+    stripeCustomerId,
+    amountMicros: usdToMicros(plan.includedCredits),
+    idempotencyKey: `grant_${idempotencyKey}`,
+    cycleId: params.cycleId ?? null,
+    metadata: { plan_slug: plan.slug, source: "plan_grant" },
+  });
 }
 
 export async function getCreditBalance(
   stripeCustomerId: string,
 ): Promise<number> {
   validateStripeCustomerId(stripeCustomerId);
-
-  const stripe = await getStripe();
-
-  try {
-    const summary = await stripe.billing.creditBalanceSummary.retrieve({
-      customer: stripeCustomerId,
-      filter: {
-        type: "applicability_scope",
-        applicability_scope: { price_type: "metered" },
-      },
-    });
-
-    const balance = summary.balances?.[0];
-    if (!balance) {
-      return 0;
-    }
-
-    return (balance.available_balance.monetary?.value ?? 0) / 100;
-  } catch (err) {
-    console.error(
-      `[credits] Failed to retrieve credit balance for ${stripeCustomerId}:`,
-      err instanceof Error ? err.message : err,
-    );
-    return 0;
-  }
-}
-
-export async function voidActiveGrants(
-  stripeCustomerId: string,
-): Promise<void> {
-  validateStripeCustomerId(stripeCustomerId);
-
-  const stripe = await getStripe();
-  const grants = await stripe.billing.creditGrants.list({
-    customer: stripeCustomerId,
-  });
-
-  for (const grant of grants.data) {
-    if (grant.voided_at === null) {
-      try {
-        await stripe.billing.creditGrants.voidGrant(grant.id);
-      } catch (err) {
-        console.error(
-          `[credits] Failed to void grant ${grant.id} for ${stripeCustomerId}:`,
-          err instanceof Error ? err.message : err,
-        );
-      }
-    }
-  }
+  assertLedgerBackfilled();
+  return getLedgerBalanceUsd(stripeCustomerId);
 }

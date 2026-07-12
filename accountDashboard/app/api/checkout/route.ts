@@ -6,7 +6,7 @@ import { getUserByWorkosId } from "@/lib/user";
 import { ensureStripeCustomer } from "@/lib/stripe-provisioning";
 import { getSubscriptionState } from "@/lib/subscription";
 import { PLANS, STRIPE_OVERAGE_PRICE_ID } from "@/lib/plans";
-import { voidActiveGrants } from "@/lib/credits";
+import { expireBalance } from "@/lib/ledger";
 
 export async function GET(request: NextRequest) {
   const { user } = await withAuth({ ensureSignedIn: true });
@@ -57,7 +57,12 @@ export async function GET(request: NextRequest) {
   ) {
     try {
       await stripe.subscriptions.cancel(subscription.subscriptionId);
-      await voidActiveGrants(stripeCustomerId);
+      await expireBalance({
+        stripeCustomerId,
+        idempotencyKey: `expire_plan_switch_${subscription.subscriptionId}`,
+        cycleId: subscription.subscriptionId,
+        metadata: { source: "free_plan_switch" },
+      });
     } catch (err) {
       console.error(
         `[checkout] Failed to cancel free subscription for user ${user.id}:`,

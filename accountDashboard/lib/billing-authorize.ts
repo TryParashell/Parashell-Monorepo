@@ -1,22 +1,27 @@
 import { getUserByWorkosId } from "@/lib/user";
-import { getSubscriptionState } from "@/lib/subscription";
+import { getSubscriptionState, cycleIdFor } from "@/lib/subscription";
 import { getCreditBalance } from "@/lib/credits";
 import { getPlanBySlug, planAllowsOverages } from "@/lib/plans";
 import { getCreditMarkup } from "@/lib/pricing-markup";
+import { getOverageTotalMicros, microsToUsd } from "@/lib/ledger";
 
 const BALANCE_EPSILON_USD = 0.000001;
 
 export type BillingDecision = {
   allowed: boolean;
-  reason: "credits" | "overage" | "exhausted" | "no_account";
+  reason: "credits" | "overage" | "spend_limit" | "exhausted" | "no_account";
   balanceUsd: number;
   overagesEnabled: boolean;
+  overageLimitUsd: number | null;
+  overageUsedUsd: number;
+  overageRemainingUsd: number | null;
   creditMarkup: number;
   planSlug: string;
   planName: string;
   isActive: boolean;
   currency: "usd";
   stripeCustomerId: string | null;
+  cycleId: string | null;
 };
 
 export async function authorizeUsage(
@@ -33,11 +38,34 @@ export async function authorizeUsage(
     balanceUsd = await getCreditBalance(stripeCustomerId);
   }
 
-  const overagesEnabled = Boolean(
+  const cycleId = cycleIdFor(subscription);
+
+  const overagesAllowed = Boolean(
     dbUser?.overagesEnabled &&
     subscription.isActive &&
     planAllowsOverages(subscription.planSlug),
   );
+
+  const overageLimitMicros = dbUser?.monthlyOverageLimitMicros ?? null;
+  const overageLimitUsd =
+    overageLimitMicros !== null ? microsToUsd(overageLimitMicros) : null;
+
+  let overageUsedUsd = 0;
+  if (stripeCustomerId) {
+    overageUsedUsd = microsToUsd(
+      await getOverageTotalMicros(stripeCustomerId, cycleId),
+    );
+  }
+
+  const overageRemainingUsd =
+    overageLimitUsd !== null
+      ? Math.max(overageLimitUsd - overageUsedUsd, 0)
+      : null;
+
+  const spendLimitReached =
+    overageRemainingUsd !== null && overageRemainingUsd <= BALANCE_EPSILON_USD;
+
+  const overagesEnabled = overagesAllowed && !spendLimitReached;
 
   const hasCredits = balanceUsd > BALANCE_EPSILON_USD;
   const allowed = hasCredits || overagesEnabled;
@@ -49,6 +77,8 @@ export async function authorizeUsage(
     reason = "credits";
   } else if (overagesEnabled) {
     reason = "overage";
+  } else if (overagesAllowed && spendLimitReached) {
+    reason = "spend_limit";
   } else {
     reason = "exhausted";
   }
@@ -58,11 +88,15 @@ export async function authorizeUsage(
     reason,
     balanceUsd,
     overagesEnabled,
+    overageLimitUsd,
+    overageUsedUsd,
+    overageRemainingUsd,
     creditMarkup: getCreditMarkup(),
     planSlug: subscription.planSlug,
     planName: plan?.name ?? "Hobby",
     isActive: subscription.isActive,
     currency: "usd",
     stripeCustomerId,
+    cycleId,
   };
 }

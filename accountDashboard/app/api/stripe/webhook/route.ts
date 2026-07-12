@@ -3,7 +3,8 @@ import type { NextRequest } from "next/server";
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 import { getPlanByStripePriceId, type Plan } from "@/lib/plans";
-import { grantPlanCredits, voidActiveGrants } from "@/lib/credits";
+import { grantPlanCredits } from "@/lib/credits";
+import { expireBalance, renewCycle, usdToMicros } from "@/lib/ledger";
 import { linkStripeCustomer } from "@/lib/user";
 import {
   claimWebhookEvent,
@@ -116,11 +117,33 @@ async function handleInvoicePaid(
     return;
   }
 
+  const periodEnd = resolvePeriodEnd(subscription);
+  const cycleId = `${subscription.id}:${
+    periodEnd ? periodEnd.toISOString() : "none"
+  }`;
+
+  if (invoice.billing_reason === "subscription_cycle") {
+    const grantMicros = usdToMicros(plan.includedCredits);
+    await renewCycle({
+      stripeCustomerId: customerId,
+      grantMicros,
+      expireIdempotencyKey: `expire_${invoice.id}`,
+      grantIdempotencyKey: `grant_plan_credits_${invoice.id}`,
+      cycleId,
+      expireMetadata: {
+        source: "cycle_renewal",
+        invoice_id: invoice.id ?? null,
+      },
+      grantMetadata: { plan_slug: plan.slug, source: "plan_grant" },
+    });
+    return;
+  }
+
   await grantPlanCredits({
     stripeCustomerId: customerId,
     plan,
     idempotencyKey: `plan_credits_${invoice.id}`,
-    expiresAt: resolvePeriodEnd(subscription),
+    cycleId,
   });
 }
 
@@ -151,7 +174,12 @@ async function handleSubscriptionDeleted(
   if (!customerId) {
     return;
   }
-  await voidActiveGrants(customerId);
+  await expireBalance({
+    stripeCustomerId: customerId,
+    idempotencyKey: `expire_sub_deleted_${subscription.id}`,
+    cycleId: subscription.id,
+    metadata: { source: "subscription_deleted" },
+  });
 }
 
 async function handleCheckoutCompleted(
