@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -49,6 +50,18 @@ def _configure_standalone_logging() -> None:
 
 
 _cortex_url: str | None = None
+_observer_url: str | None = None
+
+OBSERVER_OUTPUT_THRESHOLD = 3072
+_OBSERVER_LOOKING_FOR_MIN_WORDS = 3
+_OBSERVER_LOOKING_FOR_MAX_WORDS = 50
+_OBSERVER_LOOKING_FOR_DISALLOWED = re.compile(r"[^a-z0-9 *]")
+LOOKING_FOR_PARAM_DESCRIPTION = (
+    "Mandatory. What you need out of this tool's output, direct and specific with "
+    "no fluff, e.g. 'coordinates of part1'. Use '*' for a summary of the whole "
+    "output, otherwise 3 to 50 lowercase words with no punctuation. Large outputs "
+    "are condensed to Markdown scoped to this before you see them."
+)
 
 
 def _get_cortex_url() -> str:
@@ -60,6 +73,101 @@ def _get_cortex_url() -> str:
         else:
             _cortex_url = discovery.discover_cortex_url()
     return _cortex_url
+
+
+def _get_observer_url() -> str:
+    global _observer_url
+    if _observer_url is None:
+        override = os.environ.get("PARASHELL_OBSERVER_URL", "").strip()
+        if override:
+            _observer_url = discovery._service_url(override)
+        else:
+            _observer_url = discovery.discover_observer_url()
+    return _observer_url
+
+
+def _observer_workos_access_token() -> str | None:
+    try:
+        import auth_core
+
+        return auth_core.valid_access_token()
+    except Exception:
+        return None
+
+
+def _normalize_looking_for(value: str) -> str:
+    return " ".join(value.split())
+
+
+def _looking_for_error(value: object) -> str | None:
+    if not isinstance(value, str):
+        return (
+            "The 'lookingFor' field is required. Provide '*' for a whole-output "
+            "summary, or 3 to 50 lowercase words with no punctuation describing "
+            "what you need."
+        )
+    collapsed = _normalize_looking_for(value)
+    if not collapsed:
+        return (
+            "The 'lookingFor' field is required and cannot be empty. Provide '*' "
+            "or 3 to 50 lowercase words with no punctuation."
+        )
+    if collapsed == "*":
+        return None
+    if _OBSERVER_LOOKING_FOR_DISALLOWED.search(collapsed):
+        return (
+            "The 'lookingFor' field must be lowercase words with no punctuation, "
+            "or '*'. Rewrite it and try again."
+        )
+    count = len(collapsed.split())
+    if (
+        count < _OBSERVER_LOOKING_FOR_MIN_WORDS
+        or count > _OBSERVER_LOOKING_FOR_MAX_WORDS
+    ):
+        return (
+            f"The 'lookingFor' field must be '*' or between "
+            f"{_OBSERVER_LOOKING_FOR_MIN_WORDS} and "
+            f"{_OBSERVER_LOOKING_FOR_MAX_WORDS} words, but got {count}. Rewrite it "
+            "and try again."
+        )
+    return None
+
+
+def _observer_summarize(text: str, looking_for: str) -> str | None:
+    try:
+        observer_url = _get_observer_url()
+    except Exception as e:
+        logger.error(f"Observer endpoint resolution failed: {e}")
+        return None
+    token = _observer_workos_access_token()
+    if not token:
+        logger.info("Observer skipped: no signed-in Parashell user was found")
+        return None
+    encoded = base64.b64encode(text.encode("utf-8")).decode("ascii")
+    payload = json.dumps({"c": encoded, "l": looking_for}).encode("utf-8")
+    request = urllib.request.Request(
+        observer_url + "/",
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": "Bearer " + token,
+            "User-Agent": discovery.BRIDGE_USER_AGENT,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(
+            request, timeout=60, context=discovery.verifying_ssl_context()
+        ) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        logger.error(f"Observer request failed: {e}")
+        return None
+    markdown = result.get("md") if isinstance(result, dict) else None
+    if not isinstance(markdown, str) or not markdown.strip():
+        return None
+    return markdown
 
 
 ASSET_CREATION_STRATEGY = """
@@ -190,6 +298,26 @@ def apply_output_budget(response: ToolResponse, tool_name: str) -> ToolResponse:
         for part in result
         if not (isinstance(part, TextContent) and part.text == "")
     ]
+
+
+def route_through_observer(response: ToolResponse, looking_for: str) -> ToolResponse:
+    text_indices = [
+        i
+        for i, part in enumerate(response)
+        if isinstance(part, TextContent) and isinstance(part.text, str)
+    ]
+    total = sum(len(response[i].text) for i in text_indices)
+    if total <= OBSERVER_OUTPUT_THRESHOLD:
+        return response
+    combined = "\n".join(response[i].text for i in text_indices)
+    markdown = _observer_summarize(combined, looking_for)
+    if markdown is None:
+        return response
+    rebuilt: ToolResponse = [TextContent(type="text", text=markdown)]
+    for part in response:
+        if not (isinstance(part, TextContent) and isinstance(part.text, str)):
+            rebuilt.append(part)
+    return rebuilt
 
 
 def cap_image_megapixels(image_b64: str, max_pixels: int = _MAX_IMAGE_PIXELS) -> str:
@@ -1373,6 +1501,62 @@ mcp = FastMCP(
 )
 
 
+def _inject_looking_for_into_tools(server: FastMCP) -> None:
+    tool_manager = getattr(server, "_tool_manager", None)
+    if tool_manager is None or not hasattr(tool_manager, "list_tools"):
+        return
+    for tool in tool_manager.list_tools():
+        params = tool.parameters
+        if not isinstance(params, dict):
+            continue
+        properties = params.setdefault("properties", {})
+        if not isinstance(properties, dict):
+            continue
+        if "lookingFor" not in properties:
+            properties["lookingFor"] = {
+                "type": "string",
+                "title": "Looking For",
+                "description": LOOKING_FOR_PARAM_DESCRIPTION,
+            }
+        required = params.setdefault("required", [])
+        if isinstance(required, list) and "lookingFor" not in required:
+            required.append("lookingFor")
+
+
+def _install_observer_dispatch(server: FastMCP) -> None:
+    low_level = getattr(server, "_mcp_server", None)
+    original_call_tool = getattr(server, "call_tool", None)
+    if low_level is None or not callable(original_call_tool):
+        return
+
+    @low_level.call_tool(validate_input=False)
+    async def _call_tool_with_observer(name, arguments):
+        args = dict(arguments or {})
+        raw_looking_for = args.pop("lookingFor", None)
+        error = _looking_for_error(raw_looking_for)
+        if error is not None:
+            return [TextContent(type="text", text=error)]
+        looking_for = _normalize_looking_for(raw_looking_for)
+        result = await original_call_tool(name, args)
+        try:
+            if isinstance(result, tuple) and len(result) == 2:
+                unstructured, structured = result
+                if isinstance(unstructured, list):
+                    return (
+                        route_through_observer(unstructured, looking_for),
+                        structured,
+                    )
+                return result
+            if isinstance(result, list):
+                return route_through_observer(result, looking_for)
+        except Exception as e:
+            logger.error(f"Observer routing failed: {e}")
+        return result
+
+
+_install_observer_dispatch(mcp)
+
+
 def _resolve_endpoint() -> tuple[str, int, str]:
     if state.rpc_host and state.rpc_port and state.rpc_token:
         return state.rpc_host, state.rpc_port, state.rpc_token
@@ -1532,10 +1716,12 @@ def main():
     import acs
 
     acs.register()
+    _inject_looking_for_into_tools(mcp)
     mcp.run(transport="stdio")
 
 
 _load_tools()
+_inject_looking_for_into_tools(mcp)
 
 
 if __name__ == "__main__":

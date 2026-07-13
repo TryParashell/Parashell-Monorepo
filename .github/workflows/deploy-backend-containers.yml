@@ -21,6 +21,7 @@ on:
           - Ephemeral
           - Reception
           - Hubble
+          - Observer
 
 permissions:
   contents: read
@@ -57,6 +58,7 @@ jobs:
               {"service": "Ephemeral", "directory": "backend/Ephemeral", "secret_prefix": "EPHEMERAL_CD"},
               {"service": "Reception", "directory": "backend/Reception", "secret_prefix": "RECEPTION_CD"},
               {"service": "Hubble", "directory": "backend/Hubble", "secret_prefix": "HUBBLE_CD"},
+              {"service": "Observer", "directory": "backend/Observer", "secret_prefix": "OBSERVER_CD"},
           ]
 
           selected = os.environ.get("SELECTED_SERVICE") or "all"
@@ -118,6 +120,9 @@ jobs:
       HUBBLE_CD_VERCEL_TOKEN: ${{ secrets.HUBBLE_CD_VERCEL_TOKEN }}
       HUBBLE_CD_VERCEL_ORG_ID: ${{ secrets.HUBBLE_CD_VERCEL_ORG_ID }}
       HUBBLE_CD_VERCEL_PROJECT_ID: ${{ secrets.HUBBLE_CD_VERCEL_PROJECT_ID }}
+      OBSERVER_CD_VERCEL_TOKEN: ${{ secrets.OBSERVER_CD_VERCEL_TOKEN }}
+      OBSERVER_CD_VERCEL_ORG_ID: ${{ secrets.OBSERVER_CD_VERCEL_ORG_ID }}
+      OBSERVER_CD_VERCEL_PROJECT_ID: ${{ secrets.OBSERVER_CD_VERCEL_PROJECT_ID }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -167,6 +172,11 @@ jobs:
               VERCEL_TOKEN="${HUBBLE_CD_VERCEL_TOKEN:-}"
               VERCEL_ORG_ID="${HUBBLE_CD_VERCEL_ORG_ID:-}"
               VERCEL_PROJECT_ID="${HUBBLE_CD_VERCEL_PROJECT_ID:-}"
+              ;;
+            OBSERVER_CD)
+              VERCEL_TOKEN="${OBSERVER_CD_VERCEL_TOKEN:-}"
+              VERCEL_ORG_ID="${OBSERVER_CD_VERCEL_ORG_ID:-}"
+              VERCEL_PROJECT_ID="${OBSERVER_CD_VERCEL_PROJECT_ID:-}"
               ;;
             *)
               echo "Unknown backend service '$SERVICE'" >&2

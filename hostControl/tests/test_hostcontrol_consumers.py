@@ -34,6 +34,7 @@ BACKEND_CONSUMERS = {
     "ephemeral": REPO_ROOT / "backend" / "Ephemeral" / "main.py",
     "reception": REPO_ROOT / "backend" / "Reception" / "main.py",
     "hubble": REPO_ROOT / "backend" / "Hubble" / "main.py",
+    "observer": REPO_ROOT / "backend" / "Observer" / "main.py",
 }
 MODULE_SERVICE_CALLERS = {
     "agent_config": REPO_ROOT / "modules" / "src" / "agent" / "agent_config.py",

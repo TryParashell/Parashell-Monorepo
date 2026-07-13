@@ -32,6 +32,9 @@ Doppler should sync these values to GitHub Actions repository secrets:
 - `HUBBLE_CD_VERCEL_TOKEN`
 - `HUBBLE_CD_VERCEL_ORG_ID`
 - `HUBBLE_CD_VERCEL_PROJECT_ID`
+- `OBSERVER_CD_VERCEL_TOKEN`
+- `OBSERVER_CD_VERCEL_ORG_ID`
+- `OBSERVER_CD_VERCEL_PROJECT_ID`
 
 Use project-scoped Vercel tokens when possible. The org ID is usually the same
 for all three services if they live under the same Vercel team.
@@ -91,6 +94,20 @@ Hubble runs a Camoufox (stealth Firefox) browser to scrape the FreeCAD forum, so
 its image installs `xvfb` plus the Firefox runtime dependencies and fetches the
 Camoufox browser at build time. It runs as a non-root user, so its Vercel
 project must set `PORT=8080`.
+
+`backend/Observer`:
+
+- `PORT=8080`
+- `OPENROUTER_API_KEY`
+- `OBSERVER_PRESET`
+- `LANGFUSE_PUBLIC_KEY`
+- `LANGFUSE_SECRET_KEY`
+- `LANGFUSE_HOST`
+- Optional: `WORKOS_JWKS_URL`, `WORKOS_JWT_ISSUER`, `WORKOS_JWT_AUDIENCE`,
+  `OBSERVER_PROMPT_NAME`, `OBSERVER_PROMPT_LABEL`, `OPENROUTER_BASE_URL`,
+  `OR_SITE_URL`, `OR_APP_NAME`, `OPENROUTER_TIMEOUT_SECONDS`
+
+Observer runs as a non-root user, so its Vercel project must set `PORT=8080`.
 
 The WorkOS client id is resolved from HostControl service `wos` extra data
 (`client_id`) for all backend services and must not be configured separately in

@@ -26,6 +26,7 @@ BRIDGE_VERSION = "0.1.2"
 BRIDGE_USER_AGENT = "PS-Bridge/" + BRIDGE_VERSION
 
 CORTEX_SERVICE_ID = "ctx"
+OBSERVER_SERVICE_ID = "obs"
 APP_SERVICE_ID = "app"
 RECEPTION_SERVICE_ID = "rec"
 HUBBLE_SERVICE_ID = "hub"
@@ -309,6 +310,10 @@ def _fetch_hostcontrol_host(service_id: str) -> str:
 
 def discover_cortex_url() -> str:
     return _service_url(_fetch_hostcontrol_host(CORTEX_SERVICE_ID))
+
+
+def discover_observer_url() -> str:
+    return _service_url(_fetch_hostcontrol_host(OBSERVER_SERVICE_ID))
 
 
 def discover_app_url() -> str:

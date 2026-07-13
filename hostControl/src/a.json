@@ -49,6 +49,12 @@
         "article_path": "/get-article"
       }
     },
+    "obs": {
+      "name": "observer",
+      "desc": "Summarizes large bridge tool outputs into scoped Markdown",
+      "host": "api7.parashell.cloud",
+      "ver": 0
+    },
     "wos": {
       "name": "oauth",
       "desc": "WorkOS Auth",
