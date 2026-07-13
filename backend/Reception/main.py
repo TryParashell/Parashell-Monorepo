@@ -9,6 +9,7 @@ import jwt
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
+from favicon import register_favicon_routes
 from core import (
     FeatureRequest,
     ReportError,
@@ -178,6 +179,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+register_favicon_routes(app)
 
 
 @app.get("/healthz")

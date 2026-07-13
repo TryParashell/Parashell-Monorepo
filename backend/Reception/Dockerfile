@@ -9,7 +9,8 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY core.py main.py ./
+COPY core.py main.py favicon.py ./
+COPY favicon.ico favicon.png favicon.svg ./
 
 RUN useradd --create-home --uid 10001 appuser
 USER appuser

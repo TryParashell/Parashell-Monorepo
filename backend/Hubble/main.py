@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 import docs as docs_module
 import forum as forum_module
 import wiki as wiki_module
+from favicon import register_favicon_routes
 from core import (
     ArticlePagination,
     ArticleSummary,
@@ -203,6 +204,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+register_favicon_routes(app)
 
 
 @app.get("/healthz")
