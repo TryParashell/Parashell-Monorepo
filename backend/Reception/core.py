@@ -371,6 +371,8 @@ def create_github_issue(
     except (URLError, OSError, ValueError) as exc:
         raise ReportError(502, "failed to reach GitHub") from exc
 
+    if not isinstance(document, dict):
+        raise ReportError(502, "GitHub returned an unexpected response")
     number = document.get("number")
     url = document.get("html_url")
     if not isinstance(number, int) or not isinstance(url, str):

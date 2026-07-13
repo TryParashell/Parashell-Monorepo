@@ -34,7 +34,7 @@ _WOS_SERVICE_ID = "wos"
 
 def _require_env(name: str) -> str:
     value = os.environ.get(name)
-    if not value:
+    if not value or not value.strip():
         raise RuntimeError("missing required environment variable: " + name)
     return value
 

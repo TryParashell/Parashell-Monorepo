@@ -33,13 +33,18 @@ class BytesResponse:
         return False
 
 
+def _clear_hostcontrol_caches():
+    for name in ("_hostcontrol_document", "_workos_client_id"):
+        clear = getattr(getattr(main, name, None), "cache_clear", None)
+        if callable(clear):
+            clear()
+
+
 @pytest.fixture(autouse=True)
 def clear_hostcontrol_cache():
-    main._hostcontrol_document.cache_clear()
-    main._workos_client_id.cache_clear()
+    _clear_hostcontrol_caches()
     yield
-    main._hostcontrol_document.cache_clear()
-    main._workos_client_id.cache_clear()
+    _clear_hostcontrol_caches()
 
 
 @pytest.fixture
@@ -111,7 +116,9 @@ def test_document_context_rejects_object_count_bounds(object_count):
         core.DocumentContext(object_count=object_count)
 
 
-@pytest.mark.parametrize("extra", [{"unexpected": True}, {"document_context": {"extra": "nope"}}])
+@pytest.mark.parametrize(
+    "extra", [{"unexpected": True}, {"document_context": {"extra": "nope"}}]
+)
 def test_models_forbid_unknown_fields(extra):
     data = {
         "title": "Unknown fields fail",
@@ -160,7 +167,9 @@ def test_quote_block_switches_fence_when_text_contains_backticks():
 
 
 def test_issue_labels_adds_defaults_and_dedupes_extra_labels(minimal_report):
-    assert core.issue_labels(minimal_report, [" triage ", "agent-report", "triage", ""]) == [
+    assert core.issue_labels(
+        minimal_report, [" triage ", "agent-report", "triage", ""]
+    ) == [
         "agent-report",
         "category:export",
         "severity:high",
@@ -214,7 +223,10 @@ def test_resolve_reporter_email_prefers_claim_email_without_network(monkeypatch)
         raise AssertionError("network should not be called")
 
     monkeypatch.setattr(core, "urlopen", fail_urlopen)
-    assert core.resolve_reporter_email({"email": " dev@example.com "}, "u", "key") == "dev@example.com"
+    assert (
+        core.resolve_reporter_email({"email": " dev@example.com "}, "u", "key")
+        == "dev@example.com"
+    )
 
 
 @pytest.mark.parametrize("claims", [{}, {"email": "not-an-email"}, {"email": 123}])
@@ -246,7 +258,9 @@ def test_resolve_reporter_email_ignores_bad_workos_payloads(monkeypatch, payload
     assert core.resolve_reporter_email({}, "user_123", "secret") is None
 
 
-@pytest.mark.parametrize("error", [URLError("down"), OSError("down"), ValueError("bad")])
+@pytest.mark.parametrize(
+    "error", [URLError("down"), OSError("down"), ValueError("bad")]
+)
 def test_resolve_reporter_email_ignores_workos_lookup_errors(monkeypatch, error):
     def fake_urlopen(*args, **kwargs):
         raise error
@@ -267,7 +281,9 @@ def test_create_github_issue_posts_expected_payload(monkeypatch):
         return BytesResponse({"number": 42, "html_url": "https://github.test/issue/42"})
 
     monkeypatch.setattr(core, "urlopen", fake_urlopen)
-    result = core.create_github_issue("owner/repo", "ghs_token", "Title", "Body", ["bug"])
+    result = core.create_github_issue(
+        "owner/repo", "ghs_token", "Title", "Body", ["bug"]
+    )
     assert result.issue_number == 42
     assert result.issue_url == "https://github.test/issue/42"
     assert result.reporter_email is None
@@ -298,7 +314,9 @@ def test_create_github_issue_maps_http_errors(monkeypatch, code, detail):
     assert detail in exc.value.detail
 
 
-@pytest.mark.parametrize("error", [URLError("down"), OSError("down"), ValueError("bad")])
+@pytest.mark.parametrize(
+    "error", [URLError("down"), OSError("down"), ValueError("bad")]
+)
 def test_create_github_issue_maps_transport_and_json_errors(monkeypatch, error):
     def fake_urlopen(*args, **kwargs):
         raise error
@@ -308,7 +326,9 @@ def test_create_github_issue_maps_transport_and_json_errors(monkeypatch, error):
         core.create_github_issue("owner/repo", "token", "Title", "Body", [])
 
 
-@pytest.mark.parametrize("payload", [{"number": "42", "html_url": "url"}, {"number": 42}, []])
+@pytest.mark.parametrize(
+    "payload", [{"number": "42", "html_url": "url"}, {"number": 42}, []]
+)
 def test_create_github_issue_rejects_unexpected_response(monkeypatch, payload):
     monkeypatch.setattr(core, "urlopen", lambda *args, **kwargs: BytesResponse(payload))
     with pytest.raises(core.ReportError, match="unexpected response"):
@@ -380,7 +400,9 @@ def test_hostcontrol_document_rejects_bad_payloads(monkeypatch, payload):
         main._hostcontrol_document()
 
 
-@pytest.mark.parametrize("error", [URLError("down"), OSError("down"), ValueError("bad")])
+@pytest.mark.parametrize(
+    "error", [URLError("down"), OSError("down"), ValueError("bad")]
+)
 def test_hostcontrol_document_maps_fetch_errors(monkeypatch, error):
     def fake_urlopen(*args, **kwargs):
         raise error
@@ -409,7 +431,10 @@ def test_hostcontrol_extra_returns_stripped_value(monkeypatch):
     monkeypatch.setattr(
         main,
         "_hostcontrol_document",
-        lambda: {"schema": 1, "services": {"wos": {"extra_data": {"client_id": " client_123 "}}}},
+        lambda: {
+            "schema": 1,
+            "services": {"wos": {"extra_data": {"client_id": " client_123 "}}},
+        },
     )
     assert main._hostcontrol_extra("wos", "client_id") == "client_123"
 
@@ -447,9 +472,17 @@ def test_settings_rejects_bad_github_repo(monkeypatch):
 def test_verify_workos_token_accepts_valid_claims():
     request = SimpleNamespace(
         headers={"authorization": "Bearer token"},
-        app=SimpleNamespace(state=SimpleNamespace(jwks_client=SimpleNamespace(get_signing_key_from_jwt=lambda token: SimpleNamespace(key="key")))),
+        app=SimpleNamespace(
+            state=SimpleNamespace(
+                jwks_client=SimpleNamespace(
+                    get_signing_key_from_jwt=lambda token: SimpleNamespace(key="key")
+                )
+            )
+        ),
     )
-    settings = SimpleNamespace(workos_audience="aud", workos_issuer="https://issuer", workos_client_id="client")
+    settings = SimpleNamespace(
+        workos_audience="aud", workos_issuer="https://issuer", workos_client_id="client"
+    )
 
     def fake_decode(*args, **kwargs):
         return {"sub": "user", "iss": "https://issuer/", "client_id": "client"}
@@ -474,9 +507,17 @@ def test_verify_workos_token_accepts_valid_claims():
 def test_verify_workos_token_rejects_bad_claims(claims):
     request = SimpleNamespace(
         headers={"authorization": "Bearer token"},
-        app=SimpleNamespace(state=SimpleNamespace(jwks_client=SimpleNamespace(get_signing_key_from_jwt=lambda token: SimpleNamespace(key="key")))),
+        app=SimpleNamespace(
+            state=SimpleNamespace(
+                jwks_client=SimpleNamespace(
+                    get_signing_key_from_jwt=lambda token: SimpleNamespace(key="key")
+                )
+            )
+        ),
     )
-    settings = SimpleNamespace(workos_audience="aud", workos_issuer="https://issuer", workos_client_id="client")
+    settings = SimpleNamespace(
+        workos_audience="aud", workos_issuer="https://issuer", workos_client_id="client"
+    )
     original = main.jwt.decode
     main.jwt.decode = lambda *args, **kwargs: claims
     try:
@@ -502,9 +543,21 @@ def test_report_endpoint_creates_issue(monkeypatch):
         github_token="token",
         extra_labels=["triage"],
     )
-    monkeypatch.setattr(main, "_verify_workos_token", lambda request, settings: {"sub": "user_123", "email": "u@example.com"})
-    monkeypatch.setattr(main, "resolve_reporter_email", lambda claims, user_id, key: "u@example.com")
-    monkeypatch.setattr(main, "create_github_issue", lambda *args: core.ReportResult(issue_number=7, issue_url="https://issue", reporter_email=None))
+    monkeypatch.setattr(
+        main,
+        "_verify_workos_token",
+        lambda request, settings: {"sub": "user_123", "email": "u@example.com"},
+    )
+    monkeypatch.setattr(
+        main, "resolve_reporter_email", lambda claims, user_id, key: "u@example.com"
+    )
+    monkeypatch.setattr(
+        main,
+        "create_github_issue",
+        lambda *args: core.ReportResult(
+            issue_number=7, issue_url="https://issue", reporter_email=None
+        ),
+    )
     client = TestClient(main.app)
     response = client.put(
         "/report",
@@ -518,12 +571,18 @@ def test_report_endpoint_creates_issue(monkeypatch):
         },
     )
     assert response.status_code == 200
-    assert response.json() == {"issue_number": 7, "issue_url": "https://issue", "reporter_email": "u@example.com"}
+    assert response.json() == {
+        "issue_number": 7,
+        "issue_url": "https://issue",
+        "reporter_email": "u@example.com",
+    }
 
 
 def test_report_endpoint_rejects_disallowed_user(monkeypatch):
     main.app.state.settings = SimpleNamespace(allowed_users=frozenset({"allowed"}))
-    monkeypatch.setattr(main, "_verify_workos_token", lambda request, settings: {"sub": "blocked"})
+    monkeypatch.setattr(
+        main, "_verify_workos_token", lambda request, settings: {"sub": "blocked"}
+    )
     client = TestClient(main.app)
     response = client.put(
         "/report",
@@ -547,8 +606,12 @@ def test_report_endpoint_maps_github_report_errors(monkeypatch):
         github_token="token",
         extra_labels=[],
     )
-    monkeypatch.setattr(main, "_verify_workos_token", lambda request, settings: {"sub": "user_123"})
-    monkeypatch.setattr(main, "resolve_reporter_email", lambda claims, user_id, key: None)
+    monkeypatch.setattr(
+        main, "_verify_workos_token", lambda request, settings: {"sub": "user_123"}
+    )
+    monkeypatch.setattr(
+        main, "resolve_reporter_email", lambda claims, user_id, key: None
+    )
 
     def fail_issue(*args):
         raise core.ReportError(502, "failed to reach GitHub")
@@ -594,7 +657,13 @@ def valid_report_payload(**overrides):
     return payload
 
 
-def install_report_route_fakes(monkeypatch, *, claims=None, reporter_email="reporter@example.com", issue_result=None):
+def install_report_route_fakes(
+    monkeypatch,
+    *,
+    claims=None,
+    reporter_email="reporter@example.com",
+    issue_result=None,
+):
     main.app.state.settings = SimpleNamespace(
         allowed_users=frozenset(),
         workos_api_key="workos_key",
@@ -605,14 +674,29 @@ def install_report_route_fakes(monkeypatch, *, claims=None, reporter_email="repo
     monkeypatch.setattr(
         main,
         "_verify_workos_token",
-        lambda request, settings: claims or {"sub": "user_123", "email": reporter_email},
+        lambda request, settings: claims
+        or {"sub": "user_123", "email": reporter_email},
     )
-    monkeypatch.setattr(main, "resolve_reporter_email", lambda claims, user_id, key: reporter_email)
+    monkeypatch.setattr(
+        main, "resolve_reporter_email", lambda claims, user_id, key: reporter_email
+    )
     captured = {}
 
     def fake_create_github_issue(repo, token, title, body, labels):
-        captured.update({"repo": repo, "token": token, "title": title, "body": body, "labels": labels})
-        return issue_result or core.ReportResult(issue_number=99, issue_url="https://github.test/issues/99", reporter_email=None)
+        captured.update(
+            {
+                "repo": repo,
+                "token": token,
+                "title": title,
+                "body": body,
+                "labels": labels,
+            }
+        )
+        return issue_result or core.ReportResult(
+            issue_number=99,
+            issue_url="https://github.test/issues/99",
+            reporter_email=None,
+        )
 
     monkeypatch.setattr(main, "create_github_issue", fake_create_github_issue)
     return captured
@@ -665,11 +749,16 @@ def test_report_endpoint_sends_rich_github_issue_payload(monkeypatch):
         ({"category": "unknown"}, "Input should be"),
         ({"severity": "urgent"}, "Input should be"),
         ({"document_context": {"object_count": -1}}, "greater than or equal to 0"),
-        ({"reproduction_steps": ["" ]}, "reproduction_steps entries cannot be empty"),
-        ({"reproduction_steps": ["x" * 501]}, "each reproduction step must be 500 characters or fewer"),
+        ({"reproduction_steps": [""]}, "reproduction_steps entries cannot be empty"),
+        (
+            {"reproduction_steps": ["x" * 501]},
+            "each reproduction step must be 500 characters or fewer",
+        ),
     ],
 )
-def test_report_endpoint_rejects_bad_payloads_before_github(monkeypatch, payload_update, expected_detail):
+def test_report_endpoint_rejects_bad_payloads_before_github(
+    monkeypatch, payload_update, expected_detail
+):
     captured = install_report_route_fakes(monkeypatch)
     payload = valid_report_payload()
     payload.update(payload_update)
@@ -704,7 +793,9 @@ def test_report_endpoint_auth_failure_stops_before_email_and_github(monkeypatch)
     assert response.headers["www-authenticate"] == 'Bearer realm="parashell"'
 
 
-def test_report_endpoint_uses_workos_email_fallback_when_claim_has_no_email(monkeypatch):
+def test_report_endpoint_uses_workos_email_fallback_when_claim_has_no_email(
+    monkeypatch,
+):
     captured = install_report_route_fakes(
         monkeypatch,
         claims={"sub": "user_without_email"},
@@ -723,7 +814,11 @@ def test_report_endpoint_uses_workos_email_fallback_when_claim_has_no_email(monk
 
 def test_report_endpoint_omits_duplicate_configured_labels(monkeypatch):
     captured = install_report_route_fakes(monkeypatch)
-    main.app.state.settings.extra_labels = ["agent-report", " category:tool_failure ", "ops"]
+    main.app.state.settings.extra_labels = [
+        "agent-report",
+        " category:tool_failure ",
+        "ops",
+    ]
     response = TestClient(main.app).put(
         "/report",
         headers={"authorization": "Bearer token"},
@@ -768,7 +863,9 @@ def test_verify_workos_token_passes_expected_jwt_decode_options(monkeypatch):
         app=SimpleNamespace(
             state=SimpleNamespace(
                 jwks_client=SimpleNamespace(
-                    get_signing_key_from_jwt=lambda token: SimpleNamespace(key="public-key")
+                    get_signing_key_from_jwt=lambda token: SimpleNamespace(
+                        key="public-key"
+                    )
                 )
             )
         ),
@@ -778,7 +875,11 @@ def test_verify_workos_token_passes_expected_jwt_decode_options(monkeypatch):
 
     def fake_decode(token, key, **kwargs):
         captured.update({"token": token, "key": key, **kwargs})
-        return {"sub": "user_123", "iss": "https://issuer.test/", "client_id": "client_123"}
+        return {
+            "sub": "user_123",
+            "iss": "https://issuer.test/",
+            "client_id": "client_123",
+        }
 
     monkeypatch.setattr(main.jwt, "decode", fake_decode)
     assert main._verify_workos_token(request, settings)["sub"] == "user_123"
@@ -796,7 +897,9 @@ def test_verify_workos_token_disables_audience_check_when_not_configured(monkeyp
         app=SimpleNamespace(
             state=SimpleNamespace(
                 jwks_client=SimpleNamespace(
-                    get_signing_key_from_jwt=lambda token: SimpleNamespace(key="public-key")
+                    get_signing_key_from_jwt=lambda token: SimpleNamespace(
+                        key="public-key"
+                    )
                 )
             )
         ),
@@ -806,7 +909,11 @@ def test_verify_workos_token_disables_audience_check_when_not_configured(monkeyp
 
     def fake_decode(token, key, **kwargs):
         captured.update(kwargs)
-        return {"sub": "user_123", "iss": "https://issuer.test", "client_id": "client_123"}
+        return {
+            "sub": "user_123",
+            "iss": "https://issuer.test",
+            "client_id": "client_123",
+        }
 
     monkeypatch.setattr(main.jwt, "decode", fake_decode)
     main._verify_workos_token(request, settings)
@@ -814,14 +921,22 @@ def test_verify_workos_token_disables_audience_check_when_not_configured(monkeyp
     assert captured["options"]["verify_aud"] is False
 
 
-def test_report_endpoint_real_auth_rejects_missing_bearer_before_downstream(monkeypatch):
+def test_report_endpoint_real_auth_rejects_missing_bearer_before_downstream(
+    monkeypatch,
+):
     install_real_auth_route_state(
         monkeypatch,
-        claims={"sub": "user_123", "iss": "https://issuer.test", "client_id": "client_123"},
+        claims={
+            "sub": "user_123",
+            "iss": "https://issuer.test",
+            "client_id": "client_123",
+        },
     )
 
     def fail_if_called(*args, **kwargs):
-        raise AssertionError("downstream integrations must not run without a bearer token")
+        raise AssertionError(
+            "downstream integrations must not run without a bearer token"
+        )
 
     monkeypatch.setattr(main, "resolve_reporter_email", fail_if_called)
     monkeypatch.setattr(main, "create_github_issue", fail_if_called)
@@ -833,12 +948,20 @@ def test_report_endpoint_real_auth_rejects_missing_bearer_before_downstream(monk
 def test_report_endpoint_real_auth_rejects_unexpected_issuer_before_github(monkeypatch):
     install_real_auth_route_state(
         monkeypatch,
-        claims={"sub": "user_123", "iss": "https://evil.example", "client_id": "client_123"},
+        claims={
+            "sub": "user_123",
+            "iss": "https://evil.example",
+            "client_id": "client_123",
+        },
     )
-    monkeypatch.setattr(main, "resolve_reporter_email", lambda *args: "reporter@example.com")
+    monkeypatch.setattr(
+        main, "resolve_reporter_email", lambda *args: "reporter@example.com"
+    )
 
     def fail_if_called(*args, **kwargs):
-        raise AssertionError("GitHub must not be called for a token from the wrong issuer")
+        raise AssertionError(
+            "GitHub must not be called for a token from the wrong issuer"
+        )
 
     monkeypatch.setattr(main, "create_github_issue", fail_if_called)
     response = TestClient(main.app).put(
@@ -847,18 +970,28 @@ def test_report_endpoint_real_auth_rejects_unexpected_issuer_before_github(monke
         json=valid_report_payload(),
     )
     assert response.status_code == 401
-    assert response.json()["detail"] == "bearer token was issued by an unexpected issuer"
+    assert (
+        response.json()["detail"] == "bearer token was issued by an unexpected issuer"
+    )
 
 
-def test_report_endpoint_real_auth_rejects_unallowed_subject_before_email_lookup(monkeypatch):
+def test_report_endpoint_real_auth_rejects_unallowed_subject_before_email_lookup(
+    monkeypatch,
+):
     install_real_auth_route_state(
         monkeypatch,
         settings=make_route_settings(allowed_users=frozenset({"allowed_user"})),
-        claims={"sub": "blocked_user", "iss": "https://issuer.test", "client_id": "client_123"},
+        claims={
+            "sub": "blocked_user",
+            "iss": "https://issuer.test",
+            "client_id": "client_123",
+        },
     )
 
     def fail_if_called(*args, **kwargs):
-        raise AssertionError("email and GitHub integrations must not run for a disallowed subject")
+        raise AssertionError(
+            "email and GitHub integrations must not run for a disallowed subject"
+        )
 
     monkeypatch.setattr(main, "resolve_reporter_email", fail_if_called)
     monkeypatch.setattr(main, "create_github_issue", fail_if_called)
@@ -871,18 +1004,42 @@ def test_report_endpoint_real_auth_rejects_unallowed_subject_before_email_lookup
     assert response.json()["detail"] == "user is not permitted to report"
 
 
-def test_report_endpoint_real_auth_allows_valid_subject_and_sets_reporter_email(monkeypatch):
+def test_report_endpoint_real_auth_allows_valid_subject_and_sets_reporter_email(
+    monkeypatch,
+):
     install_real_auth_route_state(
         monkeypatch,
-        settings=make_route_settings(allowed_users=frozenset({"user_123"}), extra_labels=["ops"]),
-        claims={"sub": "user_123", "iss": "https://issuer.test", "client_id": "client_123"},
+        settings=make_route_settings(
+            allowed_users=frozenset({"user_123"}), extra_labels=["ops"]
+        ),
+        claims={
+            "sub": "user_123",
+            "iss": "https://issuer.test",
+            "client_id": "client_123",
+        },
     )
-    monkeypatch.setattr(main, "resolve_reporter_email", lambda claims, user_id, key: "looked-up@example.com")
+    monkeypatch.setattr(
+        main,
+        "resolve_reporter_email",
+        lambda claims, user_id, key: "looked-up@example.com",
+    )
     captured = {}
 
     def fake_create_github_issue(repo, token, title, body, labels):
-        captured.update({"repo": repo, "token": token, "title": title, "body": body, "labels": labels})
-        return core.ReportResult(issue_number=5, issue_url="https://github.test/issues/5", reporter_email=None)
+        captured.update(
+            {
+                "repo": repo,
+                "token": token,
+                "title": title,
+                "body": body,
+                "labels": labels,
+            }
+        )
+        return core.ReportResult(
+            issue_number=5,
+            issue_url="https://github.test/issues/5",
+            reporter_email=None,
+        )
 
     monkeypatch.setattr(main, "create_github_issue", fake_create_github_issue)
     response = TestClient(main.app).put(
@@ -892,7 +1049,12 @@ def test_report_endpoint_real_auth_allows_valid_subject_and_sets_reporter_email(
     )
     assert response.status_code == 200
     assert response.json()["reporter_email"] == "looked-up@example.com"
-    assert captured["labels"] == ["agent-report", "category:performance", "severity:low", "ops"]
+    assert captured["labels"] == [
+        "agent-report",
+        "category:performance",
+        "severity:low",
+        "ops",
+    ]
     assert "looked-up@example.com" in captured["body"]
 
 
@@ -901,7 +1063,9 @@ def test_create_github_issue_sets_required_github_headers(monkeypatch):
 
     def fake_urlopen(request, timeout):
         captured["headers"] = dict(request.header_items())
-        return BytesResponse({"number": 101, "html_url": "https://github.test/issues/101"})
+        return BytesResponse(
+            {"number": 101, "html_url": "https://github.test/issues/101"}
+        )
 
     monkeypatch.setattr(core, "urlopen", fake_urlopen)
     core.create_github_issue("owner/repo", "token", "Title", "Body", ["agent-report"])
@@ -920,7 +1084,10 @@ def test_resolve_reporter_email_sets_required_workos_headers(monkeypatch):
         return BytesResponse({"email": "fallback@example.com"})
 
     monkeypatch.setattr(core, "urlopen", fake_urlopen)
-    assert core.resolve_reporter_email({}, "user_abc", "workos_secret") == "fallback@example.com"
+    assert (
+        core.resolve_reporter_email({}, "user_abc", "workos_secret")
+        == "fallback@example.com"
+    )
     assert captured["method"] == "GET"
     assert captured["headers"]["Authorization"] == "Bearer workos_secret"
     assert captured["headers"]["Accept"] == "application/json"
@@ -945,7 +1112,9 @@ def test_lifespan_initializes_settings_and_jwks_client(monkeypatch):
             assert main.app.state.settings.github_repo == "owner/repo"
             assert main.app.state.settings.extra_labels == ["ops", "triage"]
             assert main.app.state.settings.workos_client_id == "client_from_hostcontrol"
-            assert created_jwks_urls == ["https://api.workos.com/sso/jwks/client_from_hostcontrol"]
+            assert created_jwks_urls == [
+                "https://api.workos.com/sso/jwks/client_from_hostcontrol"
+            ]
             assert isinstance(main.app.state.jwks_client, FakeJwksClient)
 
     import asyncio
