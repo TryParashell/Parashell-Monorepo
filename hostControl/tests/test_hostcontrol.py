@@ -25,12 +25,24 @@ DEPLOY_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "deploy-hostcontrol.yml"
 TEST_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "hostcontrol-tests.yml"
 PUBLIC_HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 PUBLIC_SCHEMA_URL = "https://hostcontrol.parashell.cloud/schema.json"
-EXPECTED_SERVICES = ("ctx", "eph", "api", "elo", "wos", "app", "img", "rec", "hub")
+EXPECTED_SERVICES = (
+    "ctx",
+    "eph",
+    "api",
+    "elo",
+    "wos",
+    "app",
+    "img",
+    "rec",
+    "hub",
+    "obs",
+)
 EXPECTED_SERVICE_FIELDS = {
     "ctx": ("name", "desc", "host", "ver"),
     "eph": ("name", "desc", "host", "ver"),
     "elo": ("name", "desc", "host", "ver"),
     "img": ("name", "desc", "host", "ver"),
+    "obs": ("name", "desc", "host", "ver"),
     "api": ("name", "desc", "host", "ver", "extra_data"),
     "rec": ("name", "desc", "host", "ver", "extra_data"),
     "wos": ("name", "desc", "host", "ver", "extra_data"),

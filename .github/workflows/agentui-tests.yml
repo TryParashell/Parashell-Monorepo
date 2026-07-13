@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+    paths:
+      - "agentUi/**"
+      - ".github/workflows/agentui-tests.yml"
   pull_request:
     branches:
       - main

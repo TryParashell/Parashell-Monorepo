@@ -18,7 +18,18 @@
     "services": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["ctx", "eph", "api", "elo", "wos", "app", "img", "rec", "hub", "obs"],
+      "required": [
+        "ctx",
+        "eph",
+        "api",
+        "elo",
+        "wos",
+        "app",
+        "img",
+        "rec",
+        "hub",
+        "obs"
+      ],
       "properties": {
         "ctx": {
           "$ref": "#/$defs/plainService"
@@ -45,6 +56,9 @@
           "$ref": "#/$defs/appService"
         },
         "img": {
+          "$ref": "#/$defs/plainService"
+        },
+        "obs": {
           "$ref": "#/$defs/plainService"
         }
       }
