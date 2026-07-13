@@ -48,6 +48,10 @@ AGENTUI_HOSTCONTROL_ROUTES = {
     "offload": REPO_ROOT / "agentUi" / "app" / "api" / "offload" / "route.ts",
     "access_token": REPO_ROOT / "agentUi" / "lib" / "auth" / "access-token.ts",
     "ephemeral_offload": REPO_ROOT / "agentUi" / "lib" / "ephemeral-offload.ts",
+    "model_pricing": REPO_ROOT / "agentUi" / "lib" / "model-pricing.server.ts",
+}
+BACKEND_SERVICE_CALLERS = {
+    "billing_client": REPO_ROOT / "backend" / "API" / "billing_client.py",
 }
 
 
@@ -220,6 +224,16 @@ class DownstreamServiceCallerTests(unittest.TestCase):
                 self.assertIn(service_id, DOCUMENT["services"])
                 self.assertIn(f'= "{service_id}"', content)
 
+    def test_backend_service_callers_reference_existing_hostcontrol_services(
+        self,
+    ) -> None:
+        expected = {"billing_client": ("app",)}
+        for name, service_ids in expected.items():
+            content = BACKEND_SERVICE_CALLERS[name].read_text(encoding="utf-8")
+            for service_id in service_ids:
+                self.assertIn(service_id, DOCUMENT["services"])
+                self.assertIn(f'"{service_id}"', content)
+
     def test_agentui_routes_resolve_services_that_exist_in_hostcontrol(self) -> None:
         checks = {
             "chat": "resolveOpenAiBaseUrl",
@@ -249,6 +263,10 @@ class DownstreamServiceCallerTests(unittest.TestCase):
             *(
                 path.relative_to(REPO_ROOT).as_posix()
                 for path in MODULE_SERVICE_CALLERS.values()
+            ),
+            *(
+                path.relative_to(REPO_ROOT).as_posix()
+                for path in BACKEND_SERVICE_CALLERS.values()
             ),
             *(
                 path.relative_to(REPO_ROOT).as_posix()
