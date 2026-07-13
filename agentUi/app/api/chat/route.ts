@@ -262,48 +262,72 @@ export async function POST(req: Request) {
           ? previousMessageId
           : lastMessageId;
 
+      try {
+        await saveUiMessages(userId, chatId, [
+          { message: responseMessage, parentId: responseParentId },
+        ]);
+      } catch (err) {
+        console.error("[chat] failed to persist response message", err);
+      }
+
       const usageModelId = responseModelId ?? selectedModel;
       const inputTokens = toTokenCount(finalUsage?.inputTokens);
       const outputTokens = toTokenCount(finalUsage?.outputTokens);
-      const resolvedCostUsd =
+
+      let resolvedCostUsd =
         typeof usageCostUsd === "number" && Number.isFinite(usageCostUsd)
           ? usageCostUsd
-          : await computeCompletionCostUsd(
-              auth.token,
-              usageModelId,
-              finalUsage,
-            );
+          : null;
+      if (resolvedCostUsd === null) {
+        try {
+          resolvedCostUsd = await computeCompletionCostUsd(
+            auth.token,
+            usageModelId,
+            finalUsage,
+          );
+        } catch (err) {
+          console.error("[chat] failed to compute completion cost", err);
+        }
+      }
 
       if (
         inputTokens === null ||
         outputTokens === null ||
         resolvedCostUsd === null
       ) {
-        throw new Error(
-          `Refusing to persist completion without definite usage/cost: ` +
-            `model=${usageModelId} input=${inputTokens} ` +
-            `output=${outputTokens} cost=${resolvedCostUsd}`,
+        console.error(
+          "[chat] skipping completion_usage: missing definite usage or cost",
+          {
+            chatId,
+            messageId: responseMessage.id,
+            model: usageModelId,
+            inputTokens,
+            outputTokens,
+            costUsd: resolvedCostUsd,
+          },
         );
+        return;
       }
 
       const totalTokens =
         toTokenCount(finalUsage?.totalTokens) ?? inputTokens + outputTokens;
 
-      await saveUiMessages(userId, chatId, [
-        { message: responseMessage, parentId: responseParentId },
-      ]);
-      await recordCompletionUsage(userId, chatId, {
-        messageId: responseMessage.id,
-        parentId: responseParentId,
-        modelId: usageModelId,
-        inputTokens,
-        outputTokens,
-        totalTokens,
-        reasoningTokens: toTokenCount(finalUsage?.reasoningTokens),
-        cachedInputTokens: toTokenCount(finalUsage?.cachedInputTokens),
-        costUsd: resolvedCostUsd,
-        text: extractAssistantText(responseMessage),
-      });
+      try {
+        await recordCompletionUsage(userId, chatId, {
+          messageId: responseMessage.id,
+          parentId: responseParentId,
+          modelId: usageModelId,
+          inputTokens,
+          outputTokens,
+          totalTokens,
+          reasoningTokens: toTokenCount(finalUsage?.reasoningTokens),
+          cachedInputTokens: toTokenCount(finalUsage?.cachedInputTokens),
+          costUsd: resolvedCostUsd,
+          text: extractAssistantText(responseMessage),
+        });
+      } catch (err) {
+        console.error("[chat] failed to record authoritative usage", err);
+      }
     },
     messageMetadata: ({ part }) => {
       if (part.type === "finish-step") {
