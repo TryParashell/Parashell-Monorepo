@@ -8,6 +8,12 @@ dependencies = [
     "httpx>=0.27,<1",
 ]
 
+[tool.uv]
+constraint-dependencies = [
+    "litellm>=1.84.0",
+    "pycparser<3",
+]
+
 [dependency-groups]
 dev = [
     "fastapi",
