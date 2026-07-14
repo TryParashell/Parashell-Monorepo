@@ -145,6 +145,29 @@ def test_markdown_response_truncates_oversized_markdown():
     assert len(result["md"]) == MAX_MARKDOWN_CHARS
 
 
+_TRUNCATION_NOTE = (
+    "The output was truncated for context window safety, "
+    "try being more specific in the *lookingFor* field."
+)
+
+
+def test_markdown_response_appends_truncation_note_when_truncated():
+    result = markdown_response("here is a partial answer", truncated=True)
+    assert result["md"] == "here is a partial answer\n\n" + _TRUNCATION_NOTE
+
+
+def test_markdown_response_note_stands_alone_for_empty_truncated_output():
+    result = markdown_response("", truncated=True)
+    assert result["md"] == _TRUNCATION_NOTE
+
+
+def test_markdown_response_keeps_note_and_respects_limit_when_truncated():
+    result = markdown_response("z" * (MAX_MARKDOWN_CHARS + 500), truncated=True)
+    assert result["md"].endswith(_TRUNCATION_NOTE)
+    assert "..." in result["md"]
+    assert len(result["md"]) <= MAX_MARKDOWN_CHARS
+
+
 def test_generate_agent_token_shape_and_uniqueness():
     tokens = {generate_agent_token() for _ in range(100)}
     assert len(tokens) == 100

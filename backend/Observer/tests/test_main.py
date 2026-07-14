@@ -198,8 +198,9 @@ def test_run_inference_success(monkeypatch, fresh_main, response, expected):
                 client, DummySettings(), [{"role": "user", "content": "hi"}]
             )
 
-    content, data = asyncio.run(call())
+    content, data, truncated = asyncio.run(call())
     assert content == expected
+    assert truncated is False
     assert requests[0].url == "https://openrouter.test/api/v1/chat/completions"
     assert json.loads(requests[0].content)["model"] == "@preset/preset"
     assert requests[0].headers["authorization"] == "Bearer or-key"
@@ -230,6 +231,58 @@ def test_run_inference_rejects_provider_failures(monkeypatch, fresh_main, respon
     with pytest.raises(HTTPException) as exc:
         asyncio.run(call())
     assert exc.value.status_code == 502
+
+
+@pytest.mark.parametrize(
+    ("response", "expected_content"),
+    [
+        (
+            httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {"content": "partial answer"},
+                            "finish_reason": "length",
+                        }
+                    ]
+                },
+            ),
+            "partial answer",
+        ),
+        (
+            httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"content": ""}, "finish_reason": "length"}]
+                },
+            ),
+            "",
+        ),
+        (
+            httpx.Response(
+                200,
+                json={"choices": [{"message": {}, "finish_reason": "length"}]},
+            ),
+            "",
+        ),
+    ],
+)
+def test_run_inference_does_not_502_on_length_stop(
+    monkeypatch, fresh_main, response, expected_content
+):
+    main = fresh_main
+
+    async def handler(request):
+        return response
+
+    async def call():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await main._run_inference(client, DummySettings(), [])
+
+    content, _data, truncated = asyncio.run(call())
+    assert content == expected_content
+    assert truncated is True
 
 
 class RecordingContext:
@@ -309,9 +362,11 @@ def test_observe_pipeline_decodes_validates_infers_traces_and_returns_markdown(
         assert messages == [
             {"role": "user", "content": "scan a very large tool output body"}
         ]
-        return "# Box\n\nThe box is 10x20x30.", {
-            "usage": {"prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7}
-        }
+        return (
+            "# Box\n\nThe box is 10x20x30.",
+            {"usage": {"prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7}},
+            False,
+        )
 
     monkeypatch.setattr(main, "generate_agent_token", lambda: "agent-token")
     monkeypatch.setattr(

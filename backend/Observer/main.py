@@ -177,15 +177,22 @@ async def _run_inference(http_client: httpx.AsyncClient, settings: Settings, mes
         )
     try:
         data = response.json()
-        content = data["choices"][0]["message"]["content"]
+        choice = data["choices"][0]
     except (ValueError, KeyError, IndexError, TypeError) as exc:
         logger.exception("malformed inference response")
         raise HTTPException(
             status_code=502, detail="malformed inference response"
         ) from exc
-    if not isinstance(content, str) or not content.strip():
+    if not isinstance(choice, dict):
+        raise HTTPException(status_code=502, detail="malformed inference response")
+    truncated = choice.get("finish_reason") == "length"
+    message = choice.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, str):
+        content = ""
+    if not content.strip() and not truncated:
         raise HTTPException(status_code=502, detail="empty inference response")
-    return content, data
+    return content, data, truncated
 
 
 @asynccontextmanager
@@ -308,12 +315,12 @@ async def observe(payload: ObserveRequest, request: Request):
             input=messages,
             prompt=prompt,
         ) as generation:
-            content, data = await _run_inference(
+            content, data, truncated = await _run_inference(
                 request.app.state.http_client, settings, messages
             )
             generation.update(output=content, usage_details=_extract_usage(data))
 
-        result = markdown_response(content)
+        result = markdown_response(content, truncated=truncated)
         span.update_trace(output=result)
 
     return result

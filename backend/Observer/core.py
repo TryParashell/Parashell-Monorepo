@@ -19,6 +19,11 @@ _INPUT_CONTENT_BUDGET = MAX_INPUT_BYTES - _INPUT_ELLIPSIS_BYTES
 
 MAX_MARKDOWN_CHARS = 3069
 _MARKDOWN_ELLIPSIS = "..."
+_TRUNCATION_NOTE = (
+    "The output was truncated for context window safety, "
+    "try being more specific in the *lookingFor* field."
+)
+_TRUNCATION_SUFFIX = "\n\n" + _TRUNCATION_NOTE
 _LOOKING_FOR_WILDCARD = "*"
 _LOOKING_FOR_MIN_WORDS = 3
 _LOOKING_FOR_MAX_WORDS = 50
@@ -83,5 +88,14 @@ def truncate_markdown(markdown: str) -> str:
     return markdown[:keep] + _MARKDOWN_ELLIPSIS
 
 
-def markdown_response(raw_markdown: str) -> dict:
-    return {"md": truncate_markdown(raw_markdown.strip())}
+def markdown_response(raw_markdown: str, truncated: bool = False) -> dict:
+    body = raw_markdown.strip()
+    if not truncated:
+        return {"md": truncate_markdown(body)}
+    budget = MAX_MARKDOWN_CHARS - len(_TRUNCATION_SUFFIX)
+    if budget <= 0:
+        return {"md": _TRUNCATION_NOTE[:MAX_MARKDOWN_CHARS]}
+    if len(body) > budget:
+        keep = budget - len(_MARKDOWN_ELLIPSIS)
+        body = body[:keep] + _MARKDOWN_ELLIPSIS
+    return {"md": (body + _TRUNCATION_SUFFIX).strip()}
