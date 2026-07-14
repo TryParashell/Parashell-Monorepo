@@ -1,9 +1,13 @@
+FROM ghcr.io/astral-sh/uv:0.11.7 AS uvbin
 FROM python:3.12-slim-bookworm AS fetch
 
-ENV PIP_NO_CACHE_DIR=1 \
-    XDG_CACHE_HOME=/opt/camoufox-cache
+ENV XDG_CACHE_HOME=/opt/camoufox-cache \
+    PATH="/app/.venv/bin:$PATH"
 
-RUN pip install --no-cache-dir camoufox==0.4.11
+WORKDIR /app
+COPY --from=uvbin /uv /usr/local/bin/uv
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
 
 RUN python -m camoufox fetch \
     && python -c "from camoufox.pkgman import camoufox_path; print('camoufox baked at', camoufox_path(download_if_missing=False))"
@@ -16,9 +20,9 @@ FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PIP_NO_CACHE_DIR=1 \
     XDG_CACHE_HOME=/opt/camoufox-cache \
     HUBBLE_CAMOUFOX_HEADLESS=virtual \
+    PATH="/app/.venv/bin:$PATH" \
     PORT=8080
 
 WORKDIR /app
@@ -27,8 +31,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends xvfb \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+COPY --from=uvbin /uv /usr/local/bin/uv
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project \
+    && rm /usr/local/bin/uv
 RUN python -m playwright install-deps firefox
 
 COPY --from=fetch /buckets/0/ /opt/camoufox-cache/camoufox/

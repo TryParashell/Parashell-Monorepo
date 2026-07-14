@@ -4,9 +4,10 @@ FROM litellm/litellm:main-latest
 ENV USE_AIOHTTP_TRANSPORT="True" \
     PORT=80
 
-COPY requirements.txt /app/requirements.txt
+COPY pyproject.toml uv.lock /app/
 COPY --from=uvbin /uv /usr/local/bin/uv
-RUN uv pip install --python /app/.venv/bin/python --no-cache -r /app/requirements.txt \
+RUN cd /app \
+    && uv sync --frozen --no-dev --no-install-project --inexact \
     && rm /usr/local/bin/uv
 
 COPY startup.py /app/startup.py

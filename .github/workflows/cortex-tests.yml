@@ -43,16 +43,17 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pytest ruff
+        run: uv sync --frozen
 
       - name: Compile Cortex source and tests
         run: python -m compileall -q .
 
       - name: Run Cortex pytest suite
-        run: python -m pytest
+        run: uv run pytest
 
       - name: Run Ruff syntax checks
-        run: ruff check --select E9,F63,F7 .
+        run: uv run ruff check --select E9,F63,F7 .

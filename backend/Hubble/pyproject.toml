@@ -1,0 +1,23 @@
+[project]
+name = "parashell-hubble"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "apify-fingerprint-datapoints==0.11.0",
+    "browserforge==1.2.4",
+    "camoufox==0.4.11",
+    "certifi==2025.1.31",
+    "cssselect==1.3.0",
+    "fastapi==0.115.6",
+    "lxml==6.0.2",
+    "playwright==1.49.1",
+    "pydantic==2.10.4",
+    "pyjwt[crypto]==2.13.0",
+    "uvicorn[standard]==0.34.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx",
+    "pytest",
+]

@@ -465,4 +465,8 @@ def test_app_registers_health_scan_and_favicon_routes(fresh_main):
     assert "favicon.ico" in route_text
     assert "favicon.png" in route_text
     assert "favicon.svg" in route_text
-    assert any(route[1] == "/" for route in routes if isinstance(route, tuple) and len(route) >= 2)
+    assert any(
+        getattr(route, "path", None) == "/"
+        or (isinstance(route, tuple) and len(route) >= 2 and route[1] == "/")
+        for route in routes
+    )
