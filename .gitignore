@@ -1980,3 +1980,6 @@ hs_err_pid*
 
 # Hoplite internal review-loop artifacts (never commit)
 .context/
+
+# Scratch/verification harnesses (never commit)
+.tmp_*
