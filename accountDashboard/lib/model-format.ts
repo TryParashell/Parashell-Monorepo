@@ -11,5 +11,18 @@ export function modelProvider(model: string): string {
 }
 
 export function modelLabel(model: string): string {
-  return stripModelPrefix(model);
+  const stripped = stripModelPrefix(model);
+  let result = "";
+  for (let index = 0; index < stripped.length; index += 1) {
+    const char = stripped[index];
+    const previous = index > 0 ? stripped[index - 1] : "";
+    const atBoundary =
+      index === 0 ||
+      previous === "-" ||
+      previous === "/" ||
+      previous === "_" ||
+      (previous >= "0" && previous <= "9");
+    result += atBoundary ? char.toUpperCase() : char;
+  }
+  return result;
 }
