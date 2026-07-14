@@ -52,7 +52,7 @@ EXPECTED_SERVICE_FIELDS = {
 EXPECTED_EXTRA_FIELDS = {
     "api": ("schema", "oai_compat"),
     "rec": ("report_path",),
-    "hub": ("gather_path", "article_path"),
+    "hub": ("gather_path", "article_path", "fetch_path", "search_path"),
     "obs": ("toolWhitelist",),
     "wos": (
         "client_id",
