@@ -4950,6 +4950,10 @@ def _discover_importable_modules(directory):
     )
 
 
+def _is_foreign_binary_import_error(exc, name):
+    return exc.name is None or exc.name == name
+
+
 def _load_rpc_methods():
     global _rpc_methods_loaded
     if _rpc_methods_loaded:
@@ -4966,11 +4970,13 @@ def _load_rpc_methods():
         try:
             importlib.import_module(name)
         except ImportError as exc:
-            FreeCAD.Console.PrintWarning(
-                f"Parashell MCP: skipping incompatible rpc method module "
-                f"'{name}': {exc}\n"
-            )
-            continue
+            if _is_foreign_binary_import_error(exc, name):
+                FreeCAD.Console.PrintWarning(
+                    f"Parashell MCP: skipping foreign-platform rpc method "
+                    f"binary '{name}': {exc}\n"
+                )
+                continue
+            raise
         loaded += 1
     if loaded == 0:
         raise RuntimeError(

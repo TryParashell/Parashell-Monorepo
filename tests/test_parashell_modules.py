@@ -100,6 +100,10 @@ def test_module_loader_skips_unloadable_foreign_binary(
     reported by ``pkgutil.iter_modules`` yet fails to import. The loader must
     catch that ImportError, skip the module, and still register every native
     module instead of aborting the whole bridge.
+
+    The failing import's ``exc.name`` equals the module being loaded (the
+    extension file itself is what cannot load), which is how the loader tells a
+    foreign binary apart from a native module with a broken internal dependency.
     """
     sys.path.insert(0, str(BRIDGE_DIR))
     sys.modules.pop("bridge", None)
@@ -123,6 +127,60 @@ def test_module_loader_skips_unloadable_foreign_binary(
     assert bridge._tools_loaded is True
     assert "native_tool" in sys.modules
     assert "foreign_tool" not in sys.modules
+
+
+def test_module_loader_propagates_broken_native_dependency(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A native module with a broken internal import must NOT be hidden.
+
+    Regression guard for the foreign-binary skip path: it must only swallow the
+    ImportError raised when the discovered module itself cannot load (a foreign
+    or otherwise unloadable extension, whose ``exc.name`` is the module name or
+    ``None``). A native ``.py`` tool whose own body imports a missing dependency
+    raises ``ModuleNotFoundError`` naming that *other* module, and silently
+    skipping it would let a genuinely broken tool vanish while the bridge starts
+    'successfully'. The loader must let that error propagate.
+    """
+    sys.path.insert(0, str(BRIDGE_DIR))
+    sys.modules.pop("bridge", None)
+    bridge = importlib.import_module("bridge")
+
+    tools_dir = tmp_path / "tools"
+    tools_dir.mkdir()
+    # A native tool whose own import line references a dependency that is absent.
+    (tools_dir / "broken_tool.py").write_text(
+        "import a_dependency_that_does_not_exist_xyz\n", encoding="utf-8"
+    )
+
+    monkeypatch.setattr(bridge, "_TOOLS_DIR", str(tools_dir))
+    monkeypatch.setattr(bridge, "_tools_loaded", False)
+    monkeypatch.syspath_prepend(str(tools_dir))
+    sys.modules.pop("broken_tool", None)
+
+    with pytest.raises(ModuleNotFoundError) as excinfo:
+        bridge._load_tools()
+
+    assert excinfo.value.name == "a_dependency_that_does_not_exist_xyz"
+    assert bridge._tools_loaded is False
+
+
+def test_is_foreign_binary_import_error_discriminates_by_name() -> None:
+    """The discriminator skips only self-failures, never a named missing dep."""
+    sys.path.insert(0, str(BRIDGE_DIR))
+    sys.modules.pop("bridge", None)
+    bridge = importlib.import_module("bridge")
+
+    # Foreign/unloadable extension: the module we asked for is the one that
+    # failed, so exc.name matches (or is None when the loader supplies no name).
+    self_failure = ImportError("wrong ELF class", name="rpc_ping")
+    assert bridge._is_foreign_binary_import_error(self_failure, "rpc_ping") is True
+    nameless_failure = ImportError("file too short")
+    assert bridge._is_foreign_binary_import_error(nameless_failure, "rpc_ping") is True
+
+    # Broken internal dependency: a different module is missing -> never skip.
+    dep_failure = ModuleNotFoundError("No module named 'numpy'", name="numpy")
+    assert bridge._is_foreign_binary_import_error(dep_failure, "rpc_ping") is False
 
 
 def test_bridge_helper_responses_are_strict_json_and_text() -> None:

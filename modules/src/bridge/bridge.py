@@ -1740,6 +1740,10 @@ def _discover_importable_modules(directory: str) -> list[str]:
     )
 
 
+def _is_foreign_binary_import_error(exc: ImportError, name: str) -> bool:
+    return exc.name is None or exc.name == name
+
+
 def _load_tools() -> None:
     global _tools_loaded
     if _tools_loaded:
@@ -1756,10 +1760,12 @@ def _load_tools() -> None:
         try:
             importlib.import_module(name)
         except ImportError as exc:
-            logger.warning(
-                "Skipping incompatible Bridge tool module '%s': %s", name, exc
-            )
-            continue
+            if _is_foreign_binary_import_error(exc, name):
+                logger.warning(
+                    "Skipping foreign-platform Bridge tool binary '%s': %s", name, exc
+                )
+                continue
+            raise
         loaded += 1
     if loaded == 0:
         raise RuntimeError(f"No Bridge tool modules were importable in {_TOOLS_DIR}")
