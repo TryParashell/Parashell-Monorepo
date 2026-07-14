@@ -738,6 +738,8 @@ def test_non_calculator_mcp_tools_keep_rpc_backends() -> None:
         "read_spreadsheet",
         "report_issue",
         "suggest_feature",
+        "web_search",
+        "web_fetch",
     }
     for tool_file, function in TOOL_METHOD_CASES:
         if function.name.startswith("calc_") or function.name in intentionally_local:
