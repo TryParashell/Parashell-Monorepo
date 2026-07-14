@@ -34,7 +34,7 @@ const tsFiles = appFiles.filter((file) => /\.(?:ts|tsx)$/.test(file));
 const routeFiles = appFiles.filter((file) => file.includes(`${path.sep}app${path.sep}api${path.sep}`) && file.endsWith('route.ts'));
 const componentFiles = appFiles.filter((file) => file.includes(`${path.sep}components${path.sep}`) && file.endsWith('.tsx'));
 const clientHookFiles = appFiles.filter((file) => file.endsWith('.tsx') || file.includes(`${path.sep}hooks${path.sep}`));
-const workflows = new Map(await Promise.all(['agentui-tests.yml', 'react-doctor.yml'].map(async (name) => {
+const workflows = new Map(await Promise.all(['agentui-tests.yml', 'react-doctor-agentui.yml'].map(async (name) => {
   const file = path.join(workflowRoot, name);
   return [name, await readFile(file, 'utf8')];
 })));
@@ -77,22 +77,16 @@ describe('AgentUI pipeline is wired to run meaningful gates', () => {
     assert.match(workflows.get('agentui-tests.yml'), /working-directory: agentUi\n\s+run: pnpm test:pipeline/);
   });
 
-  it('React Doctor CI watches each React TypeScript application directory', () => {
-    const workflow = workflows.get('react-doctor.yml');
-    for (const directory of ['agentUi', 'accountDashboard', 'landingPage', 'landingPageOld']) {
-      assert.match(workflow, new RegExp(`"${directory}/\\*\\*"`));
-    }
+  it('React Doctor CI watches the AgentUI application directory', () => {
+    assert.match(workflows.get('react-doctor-agentui.yml'), /"agentUi\/\*\*"/);
   });
 
-  it('React Doctor CI scans each React TypeScript application directory', () => {
-    const workflow = workflows.get('react-doctor.yml');
-    for (const directory of ['agentUi', 'accountDashboard', 'landingPage', 'landingPageOld']) {
-      assert.match(workflow, new RegExp(`directory: ${directory}`));
-    }
+  it('React Doctor CI scans the AgentUI application directory', () => {
+    assert.match(workflows.get('react-doctor-agentui.yml'), /working-directory: agentUi/);
   });
 
   it('React Doctor CI uses changed-scope regression scans', () => {
-    assert.match(workflows.get('react-doctor.yml'), /npx react-doctor@latest --verbose --scope changed/);
+    assert.match(workflows.get('react-doctor-agentui.yml'), /npx react-doctor@latest --verbose --scope changed/);
   });
 });
 
