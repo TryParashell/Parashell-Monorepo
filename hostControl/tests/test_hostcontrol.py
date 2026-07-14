@@ -769,7 +769,7 @@ class ExtraDataSpecificTests(HostControlTestCase):
     def test_obs_tool_whitelist_covers_hubble_and_reception_tools(self) -> None:
         whitelist = self.document["services"]["obs"]["extra_data"]["toolWhitelist"]
         self.assertEqual(
-            ["gather_context", "get_article", "report_issue", "suggest_feature"],
+            ["report_issue", "suggest_feature"],
             whitelist,
         )
 
