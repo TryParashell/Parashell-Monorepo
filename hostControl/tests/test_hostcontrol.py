@@ -42,7 +42,7 @@ EXPECTED_SERVICE_FIELDS = {
     "eph": ("name", "desc", "host", "ver"),
     "elo": ("name", "desc", "host", "ver"),
     "img": ("name", "desc", "host", "ver"),
-    "obs": ("name", "desc", "host", "ver"),
+    "obs": ("name", "desc", "host", "ver", "extra_data"),
     "api": ("name", "desc", "host", "ver", "extra_data"),
     "rec": ("name", "desc", "host", "ver", "extra_data"),
     "wos": ("name", "desc", "host", "ver", "extra_data"),
@@ -53,6 +53,7 @@ EXPECTED_EXTRA_FIELDS = {
     "api": ("schema", "oai_compat"),
     "rec": ("report_path",),
     "hub": ("gather_path", "article_path"),
+    "obs": ("toolWhitelist",),
     "wos": (
         "client_id",
         "api_base",
@@ -168,6 +169,23 @@ class HostControlTestCase(unittest.TestCase):
                         extra.get("loopback_host"), str
                     ) or not HOST_RE.match(extra["loopback_host"]):
                         errors.append("wos.extra_data.loopback_host malformed")
+                if service == "obs":
+                    whitelist = extra.get("toolWhitelist")
+                    if not isinstance(whitelist, list) or not whitelist:
+                        errors.append(
+                            "obs.extra_data.toolWhitelist must be a non-empty list"
+                        )
+                    else:
+                        for tool in whitelist:
+                            if not isinstance(tool, str) or not tool.strip():
+                                errors.append(
+                                    "obs.extra_data.toolWhitelist entries "
+                                    "must be non-empty text"
+                                )
+                        if len(set(whitelist)) != len(whitelist):
+                            errors.append(
+                                "obs.extra_data.toolWhitelist entries must be unique"
+                            )
         return errors
 
     def assert_schema_valid(self, document: dict) -> None:
@@ -597,6 +615,24 @@ class SchemaFileContractTests(HostControlTestCase):
         self.assertIs(extra["additionalProperties"], False)
         self.assertEqual(list(EXPECTED_EXTRA_FIELDS["app"]), extra["required"])
 
+    def test_schema_observer_extra_data_contract_is_closed(self) -> None:
+        extra = self.schema["$defs"]["observerService"]["properties"]["extra_data"]
+        self.assertIs(extra["additionalProperties"], False)
+        self.assertEqual(list(EXPECTED_EXTRA_FIELDS["obs"]), extra["required"])
+
+    def test_schema_observer_tool_whitelist_is_unique_non_empty_string_array(
+        self,
+    ) -> None:
+        whitelist = self.schema["$defs"]["observerService"]["properties"]["extra_data"][
+            "properties"
+        ]["toolWhitelist"]
+        self.assertEqual("array", whitelist["type"])
+        self.assertEqual(1, whitelist["minItems"])
+        self.assertIs(whitelist["uniqueItems"], True)
+        self.assertEqual(
+            "#/$defs/nonEmptyString", whitelist["items"]["$ref"]
+        )
+
 
 class WorkflowSafetyTests(HostControlTestCase):
     @classmethod
@@ -729,6 +765,34 @@ class ExtraDataSpecificTests(HostControlTestCase):
         self.assertNotEqual(
             "/", self.document["services"]["app"]["extra_data"]["setup_path"]
         )
+
+    def test_obs_tool_whitelist_covers_hubble_and_reception_tools(self) -> None:
+        whitelist = self.document["services"]["obs"]["extra_data"]["toolWhitelist"]
+        self.assertEqual(
+            ["gather_context", "get_article", "report_issue", "suggest_feature"],
+            whitelist,
+        )
+
+    def test_obs_tool_whitelist_entries_are_unique_non_empty_strings(self) -> None:
+        whitelist = self.document["services"]["obs"]["extra_data"]["toolWhitelist"]
+        self.assertTrue(whitelist)
+        self.assertEqual(len(set(whitelist)), len(whitelist))
+        for tool in whitelist:
+            self.assertIsInstance(tool, str)
+            self.assertTrue(tool.strip())
+
+    def test_obs_empty_tool_whitelist_fails(self) -> None:
+        mutated = copy.deepcopy(self.document)
+        mutated["services"]["obs"]["extra_data"]["toolWhitelist"] = []
+        self.assert_schema_invalid(mutated)
+
+    def test_obs_duplicate_tool_whitelist_entries_fail(self) -> None:
+        mutated = copy.deepcopy(self.document)
+        mutated["services"]["obs"]["extra_data"]["toolWhitelist"] = [
+            "gather_context",
+            "gather_context",
+        ]
+        self.assert_schema_invalid(mutated)
 
 
 if __name__ == "__main__":
