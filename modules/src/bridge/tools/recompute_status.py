@@ -49,12 +49,7 @@ def recompute_status(
     ctx: Context,
     job_id: str,
 ) -> list[TextContent | ImageContent]:
-    """Poll the status of an asynchronous recompute_document job.
-
-    Pass the job_id returned by recompute_document when a recompute exceeded the
-    async threshold. Reports progress (objects done, current object), the stalled
-    object on a soft timeout, or the final per-document result when complete.
-    """
+    """poll recompute status"""
     try:
         parashell = get_parashell_connection()
         res = parashell.recompute_status(job_id)

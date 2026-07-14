@@ -70,14 +70,7 @@ def recompute_document(
     soft_timeout: float | None = None,
     async_threshold: float | None = None,
 ) -> list[TextContent | ImageContent]:
-    """Recompute a document object-by-object in dependency order.
-
-    Reports per-object health when it finishes. If it exceeds soft_timeout it
-    returns a partial-progress report naming the object it stalled on instead of
-    hanging. If it exceeds async_threshold it returns a job_id you can poll with
-    recompute_status instead of blocking. soft_timeout and async_threshold are in
-    seconds; leave them None to use the configured defaults.
-    """
+    """recompute document"""
     try:
         parashell = get_parashell_connection()
         res = parashell.recompute_document(
