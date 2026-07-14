@@ -2187,8 +2187,8 @@ class _DeferredGuiTask:
         self.fn = fn
 
 
-RECOMPUTE_DEFAULT_SOFT_TIMEOUT = 12.0
-RECOMPUTE_DEFAULT_ASYNC_THRESHOLD = 15.0
+RECOMPUTE_DEFAULT_SOFT_TIMEOUT = 30.0
+RECOMPUTE_DEFAULT_ASYNC_THRESHOLD = 8.0
 RECOMPUTE_MIN_SOFT_TIMEOUT = 0.5
 RECOMPUTE_SLICE_BUDGET = 0.4
 RECOMPUTE_JOB_TTL = 900.0
@@ -2362,6 +2362,7 @@ def _begin_recompute_state(job: dict[str, Any]) -> dict[str, Any] | str:
                 "objects": ordered,
                 "index": 0,
                 "recomputed": 0,
+                "skipped": 0,
                 "errors": [],
                 "done": False,
             }
@@ -2371,7 +2372,7 @@ def _begin_recompute_state(job: dict[str, Any]) -> dict[str, Any] | str:
     return {"docs": doc_states, "objects_total": total}
 
 
-def _recompute_one(doc, obj, force: bool) -> str | None:
+def _recompute_one(doc, obj, force: bool) -> tuple[str, str | None]:
     try:
         if not force:
             needs = "Touched" in list(getattr(obj, "State", []) or [])
@@ -2381,11 +2382,11 @@ def _recompute_one(doc, obj, force: bool) -> str | None:
                 except Exception:
                     needs = True
             if not needs:
-                return None
+                return "skipped", None
         doc.recomputeFeature(obj)
-        return None
+        return "recomputed", None
     except Exception as e:
-        return str(e)
+        return "error", str(e)
 
 
 def _finalize_recompute_results(state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -2404,6 +2405,7 @@ def _finalize_recompute_results(state: dict[str, Any]) -> list[dict[str, Any]]:
             {
                 "document": entry["document"],
                 "objects_recomputed": entry["recomputed"],
+                "objects_skipped": entry["skipped"],
                 "object_count": len(entry["objects"]),
                 "unhealthy_count": len(unhealthy),
                 "unhealthy_objects": unhealthy,
@@ -2450,14 +2452,16 @@ def _advance_recompute(job: dict[str, Any], slice_deadline: float) -> bool:
 
             obj = objects[entry["index"]]
             job["current_object"] = getattr(obj, "Name", "?")
-            err = _recompute_one(d, obj, job["force"])
-            if err is not None:
+            outcome, err = _recompute_one(d, obj, job["force"])
+            if outcome == "error":
                 entry["errors"].append(
                     {"object": getattr(obj, "Name", "?"), "error": err}
                 )
-            else:
+            elif outcome == "recomputed":
                 entry["recomputed"] += 1
                 job["objects_recomputed"] += 1
+            else:
+                entry["skipped"] += 1
             entry["index"] += 1
         entry["done"] = True
 

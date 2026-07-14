@@ -1974,3 +1974,6 @@ hs_err_pid*
 
 # ImageProcessor DiskCache
 **/App_Data/cache/
+
+# Hoplite thread attachments (may contain PII); never commit
+.hoplite/attachments/
