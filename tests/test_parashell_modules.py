@@ -158,7 +158,7 @@ def test_every_tool_module_has_matching_rpc_module_or_intentional_calc_namespace
         for path in (MODULE_SOURCE / "bridge" / "rpc_methods").glob("rpc_*.py")
     }
     toolbar_files = {f"{operation['tool_name']}.py" for operation in TOOLBAR_OPERATIONS}
-    assert "run_toolbar_operation.py" in rpc_names
+    assert toolbar_files <= rpc_names
     missing = []
     for tool_file in tool_files:
         if tool_file.name.startswith("calc_") or tool_file.name in {
@@ -176,8 +176,6 @@ def test_every_tool_module_has_matching_rpc_module_or_intentional_calc_namespace
             "report_issue.py",
             "suggest_feature.py",
         }:
-            continue
-        if tool_file.name in toolbar_files:
             continue
         if tool_file.name not in rpc_names:
             missing.append(tool_file.name)

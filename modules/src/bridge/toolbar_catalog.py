@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 AUDIT_REPOSITORY = "https://github.com/FreeCAD/FreeCAD.git"
 AUDIT_COMMIT = "46a04980691fdf0d59c27a6fc41135777908dde3"
 AUDIT_DATE = "2026-07-14"
@@ -9192,6 +9194,26 @@ TOOLBAR_OPERATIONS = (
         "channel": "background",
         "description": "set spreadsheet background color",
     },
+)
+
+
+def _lower_snake_case(value: str) -> str:
+    value = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", value)
+    value = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", value)
+    value = re.sub(r"([A-Za-z])([0-9]+)", r"\1_\2", value)
+    value = re.sub(r"([0-9]+)([A-Za-z])", r"\1_\2", value)
+    value = re.sub(r"_+", "_", value).lower().strip("_")
+    value = re.sub(r"_(\d+)_d(?=_|$)", r"_\1d", value)
+    return re.sub(r"(?<=[a-z])_(\d{2,})(?=_|$)", r"\1", value)
+
+
+TOOLBAR_OPERATIONS = tuple(
+    {
+        **entry,
+        "freecad_name": entry["tool_name"],
+        "tool_name": _lower_snake_case(entry["tool_name"]),
+    }
+    for entry in TOOLBAR_OPERATIONS
 )
 
 TOOLBAR_OPERATION_BY_NAME = {entry["tool_name"]: entry for entry in TOOLBAR_OPERATIONS}

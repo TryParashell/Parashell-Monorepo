@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from mcp.types import TextContent
 
-from bridge import get_parashell_connection, logger, text_response
+from bridge import logger, text_response
 
 
 def toolbar_failure_text(tool_name: str, exc: Exception) -> list[TextContent]:
@@ -23,16 +23,3 @@ def toolbar_result_text(result: object) -> list[TextContent]:
         count = int(result.get("affected", 0))
         return text_response(f"{label} {action} for {count} selected cell range(s)")
     return text_response(f"{label} started")
-
-
-def run_toolbar_tool(
-    tool_name: str,
-    color: list[float] | None = None,
-    clear: bool = False,
-) -> list[TextContent]:
-    result = get_parashell_connection().run_toolbar_operation(
-        tool_name,
-        color,
-        clear,
-    )
-    return toolbar_result_text(result)
