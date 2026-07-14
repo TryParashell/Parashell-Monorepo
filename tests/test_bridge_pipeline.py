@@ -724,7 +724,10 @@ def test_rpc_method_names_are_unique() -> None:
 
 
 def test_non_calculator_mcp_tools_keep_rpc_backends() -> None:
+    from toolbar_catalog import TOOLBAR_OPERATIONS
+
     rpc_names = {function.name.removeprefix("_") for _, function in RPC_METHOD_CASES}
+    toolbar_names = {operation["tool_name"] for operation in TOOLBAR_OPERATIONS}
     missing = []
     intentionally_local = {
         "capture_view_baseline",
@@ -743,6 +746,8 @@ def test_non_calculator_mcp_tools_keep_rpc_backends() -> None:
     }
     for tool_file, function in TOOL_METHOD_CASES:
         if function.name.startswith("calc_") or function.name in intentionally_local:
+            continue
+        if function.name in toolbar_names and "run_toolbar_operation" in rpc_names:
             continue
         if function.name not in rpc_names:
             missing.append(function.name)

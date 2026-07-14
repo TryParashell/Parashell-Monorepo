@@ -82,6 +82,49 @@ def test_toolbar_catalog_has_every_audited_operation() -> None:
     }
 
 
+def test_every_toolbar_operation_has_its_own_tool_module() -> None:
+    from toolbar_catalog import TOOLBAR_OPERATIONS
+
+    expected = {entry["tool_name"] for entry in TOOLBAR_OPERATIONS}
+    actual = {
+        path.stem
+        for path in (BRIDGE_DIR / "tools").glob("*.py")
+        if path.stem in expected
+    }
+
+    assert actual == expected
+    assert not (BRIDGE_DIR / "tools" / "run_toolbar_operation.py").exists()
+
+
+@pytest.mark.parametrize(
+    "tool_name",
+    [
+        "Std_New",
+        "Std_DrawStyleHiddenLine",
+        "Part_SelectFilter",
+        "FEM_PostCreateFunctions_Box",
+        "Spreadsheet_ForegroundColor",
+        "Spreadsheet_BackgroundColor",
+    ],
+)
+def test_toolbar_tool_module_declares_one_matching_public_function(
+    tool_name: str,
+) -> None:
+    import ast
+
+    path = BRIDGE_DIR / "tools" / f"{tool_name}.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
+
+    assert [function.name for function in functions] == [tool_name]
+    assert any(
+        isinstance(decorator, ast.Call)
+        and isinstance(decorator.func, ast.Attribute)
+        and decorator.func.attr == "tool"
+        for decorator in functions[0].decorator_list
+    )
+
+
 def test_toolbar_command_executes_exact_index(monkeypatch: pytest.MonkeyPatch) -> None:
     command = FakeCommand()
     module, _ = _load_rpc_module(monkeypatch, command)
