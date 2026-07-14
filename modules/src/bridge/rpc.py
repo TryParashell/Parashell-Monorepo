@@ -2243,15 +2243,24 @@ def _prune_recompute_jobs_locked() -> None:
     ]
     for job_id in stale:
         _recompute_jobs.pop(job_id, None)
-    if len(_recompute_jobs) > RECOMPUTE_JOB_LIMIT:
-        finished = sorted(
-            (job["_updated_monotonic"], job_id)
-            for job_id, job in _recompute_jobs.items()
-            if job["status"] in ("complete", "error", "timed_out")
-        )
-        while len(_recompute_jobs) > RECOMPUTE_JOB_LIMIT and finished:
-            _, job_id = finished.pop(0)
-            _recompute_jobs.pop(job_id, None)
+    if len(_recompute_jobs) <= RECOMPUTE_JOB_LIMIT:
+        return
+    finished = sorted(
+        (job["_updated_monotonic"], job_id)
+        for job_id, job in _recompute_jobs.items()
+        if job["status"] in ("complete", "error", "timed_out")
+    )
+    while len(_recompute_jobs) > RECOMPUTE_JOB_LIMIT and finished:
+        _, job_id = finished.pop(0)
+        _recompute_jobs.pop(job_id, None)
+    if len(_recompute_jobs) <= RECOMPUTE_JOB_LIMIT:
+        return
+    unfinished = sorted(
+        (job["_started_monotonic"], job_id) for job_id, job in _recompute_jobs.items()
+    )
+    while len(_recompute_jobs) > RECOMPUTE_JOB_LIMIT and unfinished:
+        _, job_id = unfinished.pop(0)
+        _recompute_jobs.pop(job_id, None)
 
 
 def _new_recompute_job(
@@ -2283,8 +2292,8 @@ def _new_recompute_job(
         "_updated_monotonic": now,
     }
     with _recompute_jobs_lock:
-        _prune_recompute_jobs_locked()
         _recompute_jobs[job_id] = job
+        _prune_recompute_jobs_locked()
     return job
 
 
