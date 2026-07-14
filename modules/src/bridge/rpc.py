@@ -2193,9 +2193,11 @@ RECOMPUTE_MIN_SOFT_TIMEOUT = 0.5
 RECOMPUTE_SLICE_BUDGET = 0.4
 RECOMPUTE_JOB_TTL = 900.0
 RECOMPUTE_JOB_LIMIT = 64
+RECOMPUTE_TRANSPORT_MARGIN = 5.0
 
 _recompute_jobs: dict[str, dict[str, Any]] = {}
 _recompute_jobs_lock = threading.Lock()
+_recompute_job_seq = 0
 
 
 def _recompute_env_float(name: str, default: float) -> float:
@@ -2233,6 +2235,16 @@ def _resolve_recompute_async_threshold(value: float | None) -> float:
     return max(RECOMPUTE_MIN_SOFT_TIMEOUT, value)
 
 
+def _bound_recompute_async_threshold(
+    async_threshold: float, transport_timeout: float
+) -> float:
+    ceiling = max(
+        RECOMPUTE_MIN_SOFT_TIMEOUT,
+        float(transport_timeout) - RECOMPUTE_TRANSPORT_MARGIN,
+    )
+    return min(async_threshold, ceiling)
+
+
 _RECOMPUTE_LIVE_STATUSES = ("pending", "running")
 _RECOMPUTE_FINISHED_STATUSES = ("complete", "error", "timed_out")
 
@@ -2254,12 +2266,12 @@ def _prune_recompute_jobs_locked() -> None:
     if len(_recompute_jobs) <= RECOMPUTE_JOB_LIMIT:
         return
     finished = sorted(
-        (job["_updated_monotonic"], job_id)
+        (job["_updated_monotonic"], job["_seq"], job_id)
         for job_id, job in _recompute_jobs.items()
         if job["status"] in _RECOMPUTE_FINISHED_STATUSES
     )
     while len(_recompute_jobs) > RECOMPUTE_JOB_LIMIT and finished:
-        _, job_id = finished.pop(0)
+        _, _, job_id = finished.pop(0)
         _recompute_jobs.pop(job_id, None)
 
 
@@ -2288,9 +2300,11 @@ def _new_recompute_job(
         "error": None,
         "detail": None,
         "_state": None,
+        "_seq": 0,
         "_started_monotonic": now,
         "_updated_monotonic": now,
     }
+    global _recompute_job_seq
     with _recompute_jobs_lock:
         _prune_recompute_jobs_locked()
         live = sum(
@@ -2303,6 +2317,8 @@ def _new_recompute_job(
                 f"Too many recompute jobs in flight ({live}); "
                 f"limit is {RECOMPUTE_JOB_LIMIT}. Retry once running jobs finish."
             )
+        _recompute_job_seq += 1
+        job["_seq"] = _recompute_job_seq
         _recompute_jobs[job_id] = job
         # Evict oldest finished jobs (never live ones) to keep the total bounded.
         _prune_recompute_jobs_locked()

@@ -14,6 +14,7 @@ def recompute_document(
 ) -> dict[str, Any]:
     soft_timeout = _resolve_recompute_soft_timeout(soft_timeout)
     async_threshold = _resolve_recompute_async_threshold(async_threshold)
+    async_threshold = _bound_recompute_async_threshold(async_threshold, self.TIMEOUT)
 
     try:
         job = _new_recompute_job(

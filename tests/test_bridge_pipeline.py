@@ -1235,6 +1235,42 @@ def test_recompute_registry_evicts_finished_before_rejecting(
     assert rpc._recompute_job_snapshot(finished[0]["job_id"]) is None
 
 
+def test_recompute_async_threshold_bound_keeps_default_below_transport_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    transport_timeout = rpc.FreeCADRPC.TIMEOUT
+
+    default_threshold = rpc._resolve_recompute_async_threshold(None)
+    bounded_default = rpc._bound_recompute_async_threshold(
+        default_threshold, transport_timeout
+    )
+    assert bounded_default == default_threshold
+    assert bounded_default < transport_timeout
+
+
+def test_recompute_async_threshold_bound_clamps_values_at_or_above_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    transport_timeout = rpc.FreeCADRPC.TIMEOUT
+    ceiling = transport_timeout - rpc.RECOMPUTE_TRANSPORT_MARGIN
+
+    for requested in (transport_timeout, transport_timeout + 60.0, 10_000.0):
+        bounded = rpc._bound_recompute_async_threshold(requested, transport_timeout)
+        assert bounded == ceiling
+        assert bounded < transport_timeout
+
+
+def test_recompute_async_threshold_bound_never_drops_below_minimum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+
+    bounded = rpc._bound_recompute_async_threshold(8.0, 1.0)
+    assert bounded == rpc.RECOMPUTE_MIN_SOFT_TIMEOUT
+
+
 def test_calc_evaluate_tool_returns_strict_json_from_calcinator_stub() -> None:
     module = _load_tool_module("calc_evaluate")
 
