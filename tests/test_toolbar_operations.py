@@ -144,6 +144,30 @@ def test_toolbar_command_initializes_owning_workbench(
     assert activated == ["PartWorkbench"]
 
 
+def test_partgui_injection_initializes_part_workbench(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    command = FakeCommand()
+    module, rpc = _load_rpc_module(monkeypatch)
+    activated = []
+    rpc.FreeCADGui.listWorkbenches = lambda: {"PartWorkbench": object()}
+    rpc.FreeCADGui.activateWorkbench = lambda name: activated.append(name) or True
+    rpc.FreeCADGui.Command.get = lambda _: command if activated else None
+    result = module._run_command_operation(
+        {
+            "tool_name": "Part_SelectFilter",
+            "label": "Selection filter",
+            "kind": "command",
+            "command": "Part_SelectFilter",
+            "index": 0,
+            "workbench": "PartGui global injections into shared toolbars",
+        }
+    )
+
+    assert result["success"] is True
+    assert activated == ["PartWorkbench"]
+
+
 def test_spreadsheet_color_applies_selected_ranges_transactionally(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

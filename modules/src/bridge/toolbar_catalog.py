@@ -17,6 +17,7 @@ WORKBENCH_IDS = {
     "OpenSCAD workbench": "OpenSCADWorkbench",
     "Part Design workbench": "PartDesignWorkbench",
     "Part workbench": "PartWorkbench",
+    "PartGui global injections into shared toolbars": "PartWorkbench",
     "Points workbench": "PointsWorkbench",
     "Reverse Engineering workbench": "ReverseEngineeringWorkbench",
     "Robot workbench": "RobotWorkbench",
