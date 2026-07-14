@@ -1977,3 +1977,6 @@ hs_err_pid*
 
 # Hoplite thread attachments (may contain PII); never commit
 .hoplite/attachments/
+
+# Hoplite internal review-loop artifacts (never commit)
+.context/
