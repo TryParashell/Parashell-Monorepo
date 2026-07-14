@@ -25,7 +25,7 @@ def compiled_initgui_basename(module: str) -> str:
 
 
 def _profiling_enabled() -> bool:
-    return os.environ.get("PARASHELL_CYTHON_PROFILE", "1").strip().lower() in (
+    return os.environ.get("PARASHELL_CYTHON_PROFILE", "0").strip().lower() in (
         "1",
         "true",
         "yes",
@@ -33,7 +33,34 @@ def _profiling_enabled() -> bool:
     )
 
 
-def render_setup_script(extensions: list[tuple[str, str]]) -> str:
+def _configure_ccache(env: dict[str, str]) -> bool:
+    if sys.platform.startswith("win"):
+        return False
+    ccache = shutil.which("ccache")
+    if not ccache:
+        return False
+    base_cc = env.get("CC", "cc").strip() or "cc"
+    base_cxx = env.get("CXX", "c++").strip() or "c++"
+    if "ccache" not in base_cc:
+        env["CC"] = f"{ccache} {base_cc}"
+    if "ccache" not in base_cxx:
+        env["CXX"] = f"{ccache} {base_cxx}"
+    return True
+
+
+def _build_jobs() -> int:
+    override = os.environ.get("PARASHELL_CYTHON_JOBS", "").strip()
+    if override:
+        try:
+            value = int(override)
+        except ValueError:
+            value = 0
+        if value > 0:
+            return value
+    return os.cpu_count() or 1
+
+
+def render_setup_script(extensions: list[tuple[str, str]], nthreads: int) -> str:
     profile = _profiling_enabled()
     macros = '[("CYTHON_TRACE", "1"), ("CYTHON_TRACE_NOGIL", "1")]' if profile else "[]"
     ext_lines = "\n".join(
@@ -58,7 +85,11 @@ def render_setup_script(extensions: list[tuple[str, str]]) -> str:
         "}\n"
         "setup(\n"
         '    name="parashell_cython_module",\n'
-        "    ext_modules=cythonize(extensions, compiler_directives=compiler_directives),\n"
+        "    ext_modules=cythonize(\n"
+        "        extensions,\n"
+        "        compiler_directives=compiler_directives,\n"
+        f"        nthreads={nthreads},\n"
+        "    ),\n"
         ")\n"
     )
 
@@ -160,8 +191,9 @@ def compile_module(
         if not extensions:
             raise SystemExit(f"No Python source files to compile in {source_dir}")
 
+        jobs = _build_jobs()
         setup_path = work_dir / "setup_cython.py"
-        setup_path.write_text(render_setup_script(extensions), encoding="utf-8")
+        setup_path.write_text(render_setup_script(extensions, jobs), encoding="utf-8")
 
         for _src, cython_name in extensions:
             if "." in cython_name:
@@ -171,9 +203,17 @@ def compile_module(
         env = os.environ.copy()
         for flag in ("CFLAGS", "CXXFLAGS"):
             env[flag] = re.sub(r"\s-g\b", "", env.get(flag, "")) + " -g0"
+        _configure_ccache(env)
 
         subprocess.run(
-            [sys.executable, setup_path.name, "build_ext", "--inplace"],
+            [
+                sys.executable,
+                setup_path.name,
+                "build_ext",
+                "--inplace",
+                "-j",
+                str(jobs),
+            ],
             cwd=str(work_dir),
             check=True,
             env=env,
