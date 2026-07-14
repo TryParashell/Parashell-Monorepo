@@ -109,12 +109,10 @@ class Settings:
             or f"https://api.workos.com/sso/jwks/{self.workos_client_id}"
         )
         self.workos_issuer = (
-            os.environ.get("WORKOS_JWT_ISSUER", "https://api.workos.com")
-            or "https://api.workos.com"
-        ).strip()
-        self.workos_audience = (
-            os.environ.get("WORKOS_JWT_AUDIENCE", "") or ""
-        ).strip()
+            os.environ.get("WORKOS_JWT_ISSUER", "").strip()
+            or f"https://api.workos.com/user_management/{self.workos_client_id}"
+        )
+        self.workos_audience = (os.environ.get("WORKOS_JWT_AUDIENCE", "") or "").strip()
 
 
 class ScanRequest(BaseModel):
