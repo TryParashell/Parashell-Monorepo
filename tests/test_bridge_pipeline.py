@@ -1086,6 +1086,7 @@ def test_recompute_document_tool_reports_running_job(
     text = response[0].text
     assert "job-123" in text
     assert "recompute_status" in text
+    assert "120/500" in text
 
 
 def test_recompute_status_tool_reports_progress(

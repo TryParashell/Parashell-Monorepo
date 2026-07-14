@@ -15,7 +15,7 @@ from bridge import (
 def _format_recompute_report(res: dict) -> str:
     status = res.get("status", "complete" if res.get("success") else "error")
     results = res.get("results", []) or []
-    total_recomputed = sum(int(r.get("objects_recomputed", 0)) for r in results)
+    total_recomputed = int(res.get("objects_recomputed", 0))
     total_unhealthy = sum(int(r.get("unhealthy_count", 0)) for r in results)
     objects_total = res.get("objects_total")
     elapsed = res.get("elapsed_seconds")

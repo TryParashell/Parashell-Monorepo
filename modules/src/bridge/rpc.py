@@ -2472,17 +2472,28 @@ def _advance_recompute(job: dict[str, Any], slice_deadline: float) -> bool:
     return True
 
 
+def _run_one_recompute_resume(job_id: str) -> None:
+    with _recompute_jobs_lock:
+        job = _recompute_jobs.get(job_id)
+    if job is None or job["status"] != "running":
+        return
+    slice_deadline = time.monotonic() + RECOMPUTE_SLICE_BUDGET
+    finished = _advance_recompute(job, slice_deadline)
+    job["elapsed_seconds"] = round(time.monotonic() - job["_started_monotonic"], 3)
+    if not finished:
+        _schedule_recompute_resume(job_id)
+
+
 def _schedule_recompute_resume(job_id: str) -> None:
+    try:
+        QtCore = _resolve_qtcore()
+        QtCore.QTimer.singleShot(0, lambda: _run_one_recompute_resume(job_id))
+        return
+    except Exception:
+        pass
+
     def resume(_response_slot):
-        with _recompute_jobs_lock:
-            job = _recompute_jobs.get(job_id)
-        if job is None or job["status"] != "running":
-            return
-        slice_deadline = time.monotonic() + RECOMPUTE_SLICE_BUDGET
-        finished = _advance_recompute(job, slice_deadline)
-        job["elapsed_seconds"] = round(time.monotonic() - job["_started_monotonic"], 3)
-        if not finished:
-            _schedule_recompute_resume(job_id)
+        _run_one_recompute_resume(job_id)
 
     rpc_request_queue.put(_DeferredGuiTask(resume))
 
