@@ -143,10 +143,21 @@
     @apply border-border outline-ring/50;
   }
   html {
-    scrollbar-gutter: stable;
+    overscroll-behavior-y: none;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
   }
   body {
     @apply bg-background text-foreground;
+    overscroll-behavior-y: none;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar {
+    display: none;
   }
   .container {
     width: 100%;
