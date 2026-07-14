@@ -44,7 +44,7 @@ COPY --from=fetch /buckets/9/ /opt/camoufox-cache/camoufox/
 
 RUN python -c "from camoufox.pkgman import camoufox_path; print('camoufox present at', camoufox_path(download_if_missing=False))"
 
-COPY core.py main.py browser.py forum.py wiki.py docs.py favicon.py ./
+COPY core.py main.py browser.py forum.py wiki.py docs.py web.py favicon.py ./
 COPY favicon.ico favicon.png favicon.svg ./
 
 RUN useradd --create-home --uid 10001 appuser
