@@ -4941,6 +4941,27 @@ _RPC_METHODS_DIR = os.path.join(
 _rpc_methods_loaded = False
 
 
+def _discover_importable_modules(directory):
+    suffixes = tuple(importlib.machinery.SOURCE_SUFFIXES) + tuple(
+        sorted(importlib.machinery.EXTENSION_SUFFIXES, key=len, reverse=True)
+    )
+    seen = set()
+    names = []
+    for entry in sorted(os.listdir(directory)):
+        if entry.startswith("_"):
+            continue
+        stem = None
+        for suffix in suffixes:
+            if entry.endswith(suffix):
+                stem = entry[: -len(suffix)]
+                break
+        if stem is None or "." in stem or stem in seen:
+            continue
+        seen.add(stem)
+        names.append(stem)
+    return names
+
+
 def _load_rpc_methods():
     global _rpc_methods_loaded
     if _rpc_methods_loaded:
@@ -4949,23 +4970,7 @@ def _load_rpc_methods():
         raise RuntimeError(f"rpc_methods directory missing: {_RPC_METHODS_DIR}")
     if _RPC_METHODS_DIR not in sys.path:
         sys.path.insert(0, _RPC_METHODS_DIR)
-    suffixes = tuple(importlib.machinery.SOURCE_SUFFIXES) + tuple(
-        importlib.machinery.EXTENSION_SUFFIXES
-    )
-    seen = set()
-    names = []
-    for entry in sorted(os.listdir(_RPC_METHODS_DIR)):
-        if entry.startswith("_"):
-            continue
-        stem = None
-        for suffix in suffixes:
-            if entry.endswith(suffix):
-                stem = entry[: -len(suffix)]
-                break
-        if stem is None or stem in seen:
-            continue
-        seen.add(stem)
-        names.append(stem)
+    names = _discover_importable_modules(_RPC_METHODS_DIR)
     if not names:
         raise RuntimeError(f"No rpc method modules found in {_RPC_METHODS_DIR}")
     for name in names:
