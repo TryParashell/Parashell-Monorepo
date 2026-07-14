@@ -39,6 +39,7 @@ BACKEND_CONSUMERS = {
 MODULE_SERVICE_CALLERS = {
     "agent_config": REPO_ROOT / "modules" / "src" / "agent" / "agent_config.py",
     "bridge_discovery": REPO_ROOT / "modules" / "src" / "bridge" / "discovery.py",
+    "bridge_observer": REPO_ROOT / "modules" / "src" / "bridge" / "bridge.py",
     "auth_config": REPO_ROOT / "modules" / "src" / "auth" / "auth_config.py",
     "agent_init_gui": REPO_ROOT / "modules" / "src" / "agent" / "InitGui.py",
 }
