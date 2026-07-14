@@ -8,13 +8,13 @@ import urllib.error
 import urllib.request
 
 DEFAULT_URL = "https://api7.parashell.cloud"
-DEFAULT_LOOKING_FOR = "coordinates of part1"
+DEFAULT_LOOKING_FOR = "*"
 DEFAULT_TEXT = (
     "Objects in document Unnamed:\n"
     + "\n".join(
         f"- Box{i} (Part::Box) Length=10 Width=20 Height=30 "
         f"Placement=[x={i} y={i * 2} z={i * 3}]"
-        for i in range(1, 60)
+        for i in range(1, 997)
     )
 )
 
