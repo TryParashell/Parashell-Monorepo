@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import base64
 import importlib
+import importlib.machinery
 import json
 import sys
 from pathlib import Path
@@ -10,6 +11,17 @@ from pathlib import Path
 import pytest
 
 from parashell_test_support import BRIDGE_DIR, MODULE_SOURCE, load_module_from_path
+
+# Extension suffixes as reported by CPython 3.11 on each target platform. The CI
+# assembles all three platforms' tagged binaries into one addon folder, so at
+# runtime every platform sees the other two platforms' extensions alongside its
+# own. The discovery loop must derive one clean, importable stem per module and
+# ignore foreign-platform binaries.
+_PLATFORM_EXTENSION_SUFFIXES = {
+    "linux": [".cpython-311-x86_64-linux-gnu.so", ".abi3.so", ".so"],
+    "macos": [".cpython-311-darwin.so", ".abi3.so", ".so"],
+    "windows": [".cp311-win_amd64.pyd", ".pyd"],
+}
 
 SOURCE_FILES = sorted(MODULE_SOURCE.rglob("*.py"))
 MODULE_DIRS = {"agent", "auth", "bridge"}
@@ -33,6 +45,47 @@ def test_all_parashell_source_files_are_discovered() -> None:
 def test_all_parashell_source_files_compile(source_file: Path) -> None:
     source = source_file.read_text(encoding="utf-8")
     compile(source, str(source_file), "exec")
+
+
+@pytest.mark.parametrize("platform", sorted(_PLATFORM_EXTENSION_SUFFIXES))
+def test_module_discovery_ignores_foreign_platform_binaries(
+    platform: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Discovery must yield one clean stem per module on every OS.
+
+    Regression guard: the CI ships Linux (.so), macOS (.so), and Windows (.pyd)
+    binaries in the same synced addon folder. Stripping only the generic '.so'
+    off a foreign-platform file used to produce dotted, un-importable stems like
+    'rpc_ping.cpython-311-darwin' that aborted the whole loader on Linux/macOS
+    (it happened to work on Windows because '.so' matches no Windows suffix).
+    """
+    sys.path.insert(0, str(BRIDGE_DIR))
+    sys.modules.pop("bridge", None)
+    bridge = importlib.import_module("bridge")
+
+    monkeypatch.setattr(
+        importlib.machinery,
+        "EXTENSION_SUFFIXES",
+        list(_PLATFORM_EXTENSION_SUFFIXES[platform]),
+    )
+
+    # Two compiled modules, each present as all three platforms' tagged binaries,
+    # plus a plain-Python skip-compiled helper and ignorable dunder/pycache noise.
+    for stem in ("rpc_ping", "rpc_get_object"):
+        (tmp_path / f"{stem}.cpython-311-x86_64-linux-gnu.so").touch()
+        (tmp_path / f"{stem}.cpython-311-darwin.so").touch()
+        (tmp_path / f"{stem}.cp311-win_amd64.pyd").touch()
+    (tmp_path / "acs.py").touch()
+    (tmp_path / "__init__.cpython-311-x86_64-linux-gnu.so").touch()
+    (tmp_path / "rpc_ping.cpython-311-x86_64-linux-gnu.so.pyc").touch()
+
+    discovered = bridge._discover_importable_modules(str(tmp_path))
+
+    assert discovered == ["acs", "rpc_get_object", "rpc_ping"]
+    # Every stem must be a bare, importable top-level module name (no dotted
+    # foreign-platform tags leaking through).
+    assert all("." not in name for name in discovered)
+    assert not any(name.startswith("_") for name in discovered)
 
 
 def test_bridge_helper_responses_are_strict_json_and_text() -> None:

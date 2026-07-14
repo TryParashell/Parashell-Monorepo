@@ -1731,6 +1731,27 @@ _TOOLS_DIR = os.path.join(_BRIDGE_DIR, "tools")
 _tools_loaded = False
 
 
+def _discover_importable_modules(directory: str) -> list[str]:
+    suffixes = tuple(importlib.machinery.SOURCE_SUFFIXES) + tuple(
+        sorted(importlib.machinery.EXTENSION_SUFFIXES, key=len, reverse=True)
+    )
+    seen: set[str] = set()
+    names: list[str] = []
+    for entry in sorted(os.listdir(directory)):
+        if entry.startswith("_"):
+            continue
+        stem = None
+        for suffix in suffixes:
+            if entry.endswith(suffix):
+                stem = entry[: -len(suffix)]
+                break
+        if stem is None or "." in stem or stem in seen:
+            continue
+        seen.add(stem)
+        names.append(stem)
+    return names
+
+
 def _load_tools() -> None:
     global _tools_loaded
     if _tools_loaded:
@@ -1739,23 +1760,7 @@ def _load_tools() -> None:
         raise RuntimeError(f"Bridge tools directory missing: {_TOOLS_DIR}")
     if _TOOLS_DIR not in sys.path:
         sys.path.insert(0, _TOOLS_DIR)
-    suffixes = tuple(importlib.machinery.SOURCE_SUFFIXES) + tuple(
-        importlib.machinery.EXTENSION_SUFFIXES
-    )
-    seen: set[str] = set()
-    names: list[str] = []
-    for entry in sorted(os.listdir(_TOOLS_DIR)):
-        if entry.startswith("_"):
-            continue
-        stem = None
-        for suffix in suffixes:
-            if entry.endswith(suffix):
-                stem = entry[: -len(suffix)]
-                break
-        if stem is None or stem in seen:
-            continue
-        seen.add(stem)
-        names.append(stem)
+    names = _discover_importable_modules(_TOOLS_DIR)
     if not names:
         raise RuntimeError(f"No Bridge tool modules found in {_TOOLS_DIR}")
     for name in names:
