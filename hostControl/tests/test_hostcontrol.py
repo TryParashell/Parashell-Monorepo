@@ -651,10 +651,9 @@ class WorkflowSafetyTests(HostControlTestCase):
     def test_test_workflow_runs_unittest_discovery(self) -> None:
         self.assertIn("python -m unittest discover -s tests -v", self.test_workflow)
 
-    def test_test_workflow_installs_local_requirements_file(self) -> None:
-        self.assertIn(
-            "python -m pip install -r requirements-test.txt", self.test_workflow
-        )
+    def test_test_workflow_syncs_locked_uv_environment(self) -> None:
+        self.assertIn("uv sync --frozen --no-group deploy", self.test_workflow)
+        self.assertIn("astral-sh/setup-uv@v6", self.test_workflow)
 
     def test_deploy_workflow_path_filter_references_real_filename(self) -> None:
         self.assertIn(
@@ -678,7 +677,8 @@ class WorkflowSafetyTests(HostControlTestCase):
         test_index = self.deploy_workflow.index("Run HostControl P0 test suite")
         self.assertLess(test_index, upload_index)
         self.assertIn(
-            "python3 -m unittest discover -s hostControl/tests -v", self.deploy_workflow
+            "uv run --project hostControl --no-group deploy python -m unittest discover -s hostControl/tests -v",
+            self.deploy_workflow,
         )
 
     def test_deploy_workflow_no_longer_depends_on_network_jsonschema_install(
@@ -709,12 +709,10 @@ class RepositoryHygieneTests(HostControlTestCase):
         )
         self.assertEqual(["src/a.json", "src/schema.json"], json_files)
 
-    def test_requirements_file_keeps_suite_standard_library_only(self) -> None:
-        content = (ROOT / "requirements-test.txt").read_text(encoding="utf-8").strip()
-        self.assertEqual(
-            "# HostControl P0 tests currently use only Python's standard library.",
-            content,
-        )
+    def test_test_environment_uses_uv_project_metadata(self) -> None:
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('name = "parashell-host-control"', pyproject)
+        self.assertIn("dependencies = []", pyproject)
 
     def test_test_suite_does_not_make_live_http_requests(self) -> None:
         content = Path(__file__).read_text(encoding="utf-8")

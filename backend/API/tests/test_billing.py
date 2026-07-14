@@ -1,4 +1,5 @@
 import asyncio
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -84,6 +85,7 @@ class _FakeResponse:
     def __init__(self, status_code, payload):
         self.status_code = status_code
         self._payload = payload
+        self.text = "" if payload is None else json.dumps(payload)
 
     def json(self):
         if self._payload is None:
@@ -799,7 +801,8 @@ class _SequenceAsyncClient:
         ]
         if isinstance(status, Exception):
             raise status
-        return _FakeResponse(status, {})
+        payload = {"reported": True} if status == 200 else {}
+        return _FakeResponse(status, payload)
 
 
 def test_report_usage_retries_then_succeeds(monkeypatch):

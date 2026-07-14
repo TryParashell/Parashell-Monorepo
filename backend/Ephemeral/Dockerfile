@@ -1,13 +1,16 @@
+FROM ghcr.io/astral-sh/uv:0.11.7 AS uvbin
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PIP_NO_CACHE_DIR=1
+    PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
 
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+COPY --from=uvbin /uv /usr/local/bin/uv
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project \
+    && rm /usr/local/bin/uv
 
 COPY core.py favicon.py main.py ./
 COPY favicon.ico favicon.png favicon.svg ./

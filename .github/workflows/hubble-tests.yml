@@ -32,14 +32,15 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
       - name: Install dependencies
         working-directory: backend/Hubble
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pytest httpx
+        run: uv sync --frozen
 
       - name: Compile Hubble sources and tests
         run: python -m compileall -q backend/Hubble tests/backend/Hubble
 
       - name: Run Hubble tests
-        run: python -m pytest tests/backend/Hubble -q --strict-markers --strict-config
+        run: uv run --project backend/Hubble pytest tests/backend/Hubble -q --strict-markers --strict-config
