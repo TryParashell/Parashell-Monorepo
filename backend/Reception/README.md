@@ -28,5 +28,5 @@ the result as a markdown GitHub issue.
 ## Local Testing
 
 ```powershell
-doppler run -- uvicorn main:app --port 8090
+doppler run -- uv run uvicorn main:app --port 8090
 ```

@@ -23,5 +23,5 @@ fewer and is truncated to 3069 characters with an appended ellipsis.
 # Local Testing:
 
 ```powershell
-doppler run uvicorn main:app
+doppler run -- uv run uvicorn main:app
 ```

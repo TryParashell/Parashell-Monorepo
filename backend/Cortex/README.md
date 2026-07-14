@@ -1,5 +1,5 @@
 # Local Testing:
 
 ```powershell
-doppler run uvicorn main:app
+doppler run -- uv run uvicorn main:app
 ```

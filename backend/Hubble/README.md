@@ -129,7 +129,7 @@ Returns ranked results, each with `title`, `url`, optional `published_date` /
 ## Local Testing
 
 ```powershell
-doppler run -- uvicorn main:app --port 8090
+doppler run -- uv run uvicorn main:app --port 8090
 ```
 
 The Camoufox browser must be fetched once locally with `python -m camoufox fetch`.
