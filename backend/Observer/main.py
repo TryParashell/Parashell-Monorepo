@@ -138,6 +138,7 @@ def _compile_messages(
             tool_output=tool_output,
         )
     except Exception as exc:
+        logger.exception("failed to load prompt")
         raise HTTPException(status_code=502, detail="failed to load prompt") from exc
     if isinstance(compiled, str):
         messages = [{"role": "user", "content": compiled}]
@@ -165,8 +166,14 @@ async def _run_inference(http_client: httpx.AsyncClient, settings: Settings, mes
             headers=headers,
         )
     except httpx.HTTPError as exc:
+        logger.exception("inference request failed")
         raise HTTPException(status_code=502, detail="inference request failed") from exc
     if response.status_code >= 400:
+        logger.error(
+            "inference provider returned %s: %s",
+            response.status_code,
+            response.text[:2000],
+        )
         raise HTTPException(
             status_code=502, detail="inference provider returned an error"
         )
@@ -174,6 +181,7 @@ async def _run_inference(http_client: httpx.AsyncClient, settings: Settings, mes
         data = response.json()
         content = data["choices"][0]["message"]["content"]
     except (ValueError, KeyError, IndexError, TypeError) as exc:
+        logger.exception("malformed inference response")
         raise HTTPException(
             status_code=502, detail="malformed inference response"
         ) from exc
