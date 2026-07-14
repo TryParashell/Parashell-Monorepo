@@ -72,6 +72,10 @@ jobs:
           key: cython-${{ matrix.module }}-${{ matrix.os }}
           max-size: 6G
 
+      - name: Set up sccache
+        if: runner.os == 'Windows'
+        uses: mozilla-actions/sccache-action@v0.0.6
+
       - name: Install build dependencies
         shell: bash
         run: |
@@ -84,6 +88,7 @@ jobs:
           MODULE: ${{ matrix.module }}
           OS_NAME: ${{ matrix.os }}
           SKIP_COMPILE_JSON: ${{ toJson(matrix.skip_compile) }}
+          SCCACHE_GHA_ENABLED: ${{ runner.os == 'Windows' && 'true' || 'false' }}
         run: |
           python .github/scripts/cython_compile.py \
             --module "$MODULE" \

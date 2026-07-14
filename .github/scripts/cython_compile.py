@@ -34,8 +34,6 @@ def _profiling_enabled() -> bool:
 
 
 def _configure_ccache(env: dict[str, str]) -> bool:
-    if sys.platform.startswith("win"):
-        return False
     ccache = shutil.which("ccache")
     if not ccache:
         return False
@@ -46,6 +44,23 @@ def _configure_ccache(env: dict[str, str]) -> bool:
     if "ccache" not in base_cxx:
         env["CXX"] = f"{ccache} {base_cxx}"
     return True
+
+
+def _configure_windows_cache(env: dict[str, str]) -> bool:
+    existing = env.get("CYTHON_COMPILER_LAUNCHER", "").strip()
+    if existing:
+        return True
+    launcher = shutil.which("sccache") or shutil.which("ccache")
+    if not launcher:
+        return False
+    env["CYTHON_COMPILER_LAUNCHER"] = launcher
+    return True
+
+
+def _configure_compiler_cache(env: dict[str, str]) -> bool:
+    if sys.platform.startswith("win"):
+        return _configure_windows_cache(env)
+    return _configure_ccache(env)
 
 
 def _build_jobs() -> int:
@@ -75,15 +90,29 @@ def render_setup_script(extensions: list[tuple[str, str]], nthreads: int) -> str
     if profile:
         directives += '    "profile": True,\n    "linetrace": True,\n'
     return (
-        "from setuptools import setup, Extension\n"
-        "from Cython.Build import cythonize\n"
+        "import os\n"
         "import multiprocessing\n"
+        "from setuptools import setup, Extension\n"
+        "from setuptools.command.build_ext import build_ext as _build_ext\n"
+        "from Cython.Build import cythonize\n"
         "extensions = [\n"
         f"{ext_lines}\n"
         "]\n"
         "compiler_directives = {\n"
         f"{directives}"
         "}\n"
+        "class build_ext(_build_ext):\n"
+        "    def build_extensions(self):\n"
+        '        launcher = os.environ.get("CYTHON_COMPILER_LAUNCHER", "").strip()\n'
+        '        if launcher and getattr(self.compiler, "compiler_type", "") == "msvc":\n'
+        "            self.compiler.initialize()\n"
+        "            inner_spawn = self.compiler.spawn\n"
+        "            def spawn(cmd, **kwargs):\n"
+        '                if cmd and os.path.basename(str(cmd[0])).lower() == "cl.exe":\n'
+        "                    cmd = [launcher, *cmd]\n"
+        "                return inner_spawn(cmd, **kwargs)\n"
+        "            self.compiler.spawn = spawn\n"
+        "        super().build_extensions()\n"
         'if __name__ == "__main__":\n'
         "    multiprocessing.freeze_support()\n"
         "    setup(\n"
@@ -93,6 +122,7 @@ def render_setup_script(extensions: list[tuple[str, str]], nthreads: int) -> str
         "            compiler_directives=compiler_directives,\n"
         f"            nthreads={nthreads},\n"
         "        ),\n"
+        '        cmdclass={"build_ext": build_ext},\n'
         "    )\n"
     )
 
@@ -206,7 +236,7 @@ def compile_module(
         env = os.environ.copy()
         for flag in ("CFLAGS", "CXXFLAGS"):
             env[flag] = re.sub(r"\s-g\b", "", env.get(flag, "")) + " -g0"
-        _configure_ccache(env)
+        _configure_compiler_cache(env)
 
         subprocess.run(
             [
