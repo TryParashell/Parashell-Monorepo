@@ -212,12 +212,19 @@ export async function updateSubagent(
   return rows[0] ? toRecord(rows[0]) : null;
 }
 
+export type KillResult = {
+  root: SubagentRecord | null;
+  affected: SubagentRecord[];
+};
+
 export async function killSubagent(
   userId: string,
   id: string,
-): Promise<SubagentRecord | null> {
-  const sql = await getSql();
-  const descendants = await collectDescendantIds(userId, id);
+): Promise<KillResult> {
+  const [sql, descendants] = await Promise.all([
+    getSql(),
+    collectDescendantIds(userId, id),
+  ]);
   const ids = [id, ...descendants];
   const rows = await sql<SubagentRow[]>`
     UPDATE "subagents" SET
@@ -227,11 +234,13 @@ export async function killSubagent(
       AND "status" NOT IN ('completed', 'failed')
     RETURNING *
   `;
-  const target = rows.find((row) => row.id === id);
+  const affected = rows.map(toRecord);
+  const target = affected.find((record) => record.id === id);
   if (target) {
-    return toRecord(target);
+    return { root: target, affected };
   }
-  return getSubagent(userId, id);
+  const root = await getSubagent(userId, id);
+  return { root, affected: root ? [...affected, root] : affected };
 }
 
 async function collectDescendantIds(
@@ -347,12 +356,13 @@ export async function saveSubagentMessages(
     let headId: string | null = null;
 
     for (const item of items) {
+      const providedId = item.message.id;
       const messageId =
-        typeof item.message.id === "string" && item.message.id.length > 0
-          ? item.message.id
+        typeof providedId === "string" && providedId.length > 0
+          ? providedId
           : randomUUID();
       const message =
-        messageId === item.message.id
+        messageId === providedId
           ? item.message
           : { ...item.message, id: messageId };
       const payload = tx.json(
@@ -387,8 +397,10 @@ export async function addInjection(
   subagentId: string,
   content: string,
 ): Promise<SubagentInjection | null> {
-  const sql = await getSql();
-  const owned = await getSubagent(userId, subagentId);
+  const [sql, owned] = await Promise.all([
+    getSql(),
+    getSubagent(userId, subagentId),
+  ]);
   if (!owned) {
     return null;
   }
@@ -414,8 +426,10 @@ export async function claimInjections(
   userId: string,
   subagentId: string,
 ): Promise<SubagentInjection[]> {
-  const sql = await getSql();
-  const owned = await getSubagent(userId, subagentId);
+  const [sql, owned] = await Promise.all([
+    getSql(),
+    getSubagent(userId, subagentId),
+  ]);
   if (!owned) {
     return [];
   }

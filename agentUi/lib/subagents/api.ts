@@ -102,9 +102,14 @@ export async function apiUpdateSubagent(
   return body.subagent;
 }
 
+export type KillSubagentResult = {
+  subagent: SubagentRecord;
+  killed: SubagentRecord[];
+};
+
 export async function apiKillSubagent(
   id: string,
-): Promise<SubagentRecord | null> {
+): Promise<KillSubagentResult | null> {
   const response = await fetch(`/api/subagents/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: authHeaders(),
@@ -115,8 +120,14 @@ export async function apiKillSubagent(
   if (!response.ok) {
     throw new Error(await readError(response, "Failed to stop subagent."));
   }
-  const body = (await response.json()) as { subagent: SubagentRecord };
-  return body.subagent;
+  const body = (await response.json()) as {
+    subagent: SubagentRecord;
+    killed?: SubagentRecord[];
+  };
+  return {
+    subagent: body.subagent,
+    killed: Array.isArray(body.killed) ? body.killed : [body.subagent],
+  };
 }
 
 export async function apiInjectSubagentContext(

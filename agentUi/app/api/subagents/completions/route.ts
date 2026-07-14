@@ -101,13 +101,10 @@ export async function POST(req: Request) {
     });
   }
 
-  const ancestors = await getBranchTranscript(
-    userId,
-    subagentId,
-    parentId ?? null,
-  );
-
-  const injections = await claimInjections(userId, subagentId);
+  const [ancestors, injections] = await Promise.all([
+    getBranchTranscript(userId, subagentId, parentId ?? null),
+    claimInjections(userId, subagentId),
+  ]);
   const injectionMessages: UIMessage[] = injections.map((injection) => ({
     id: injection.id,
     role: "user",

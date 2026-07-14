@@ -15,7 +15,6 @@ import type {
   SubagentRecord,
   SubagentSpawnInput,
   SubagentStatus,
-  SubagentThoughtPart,
   SubagentTranscriptEntry,
 } from "@/lib/subagents/types";
 import { isTerminalStatus } from "@/lib/subagents/types";
@@ -75,6 +74,30 @@ function toView(record: SubagentRecord): SubagentView {
   };
 }
 
+function collectLocalDescendantIds(
+  subagents: Record<string, SubagentView>,
+  rootId: string,
+): string[] {
+  const childrenByParent = new Map<string, string[]>();
+  for (const view of Object.values(subagents)) {
+    if (!view.parentSubagentId) continue;
+    const list = childrenByParent.get(view.parentSubagentId) ?? [];
+    list.push(view.id);
+    childrenByParent.set(view.parentSubagentId, list);
+  }
+  const result: string[] = [];
+  const seen = new Set<string>([rootId]);
+  const queue = [...(childrenByParent.get(rootId) ?? [])];
+  while (queue.length > 0) {
+    const current = queue.shift() as string;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    result.push(current);
+    queue.push(...(childrenByParent.get(current) ?? []));
+  }
+  return result;
+}
+
 export const useSubagentStore = create<SubagentStore>((set, get) => ({
   subagents: {},
   runtimes: {},
@@ -87,12 +110,14 @@ export const useSubagentStore = create<SubagentStore>((set, get) => ({
       set((state) => {
         const subagents = { ...state.subagents };
         const order = [...state.order];
+        const seen = new Set(order);
         for (const record of records) {
           const existing = subagents[record.id];
           subagents[record.id] = existing
             ? { ...existing, ...record }
             : toView(record);
-          if (!order.includes(record.id)) {
+          if (!seen.has(record.id)) {
+            seen.add(record.id);
             order.push(record.id);
           }
         }
@@ -204,23 +229,39 @@ export const useSubagentStore = create<SubagentStore>((set, get) => ({
   },
 
   kill: async (id) => {
-    const handle = get().runtimes[id];
-    if (handle) {
-      handle.cancel();
-    }
-    for (const [otherId, view] of Object.entries(get().subagents)) {
-      if (view.parentSubagentId === id) {
-        const childHandle = get().runtimes[otherId];
-        if (childHandle) childHandle.cancel();
-      }
+    const descendantIds = collectLocalDescendantIds(get().subagents, id);
+    const affectedIds = [id, ...descendantIds];
+    for (const affectedId of affectedIds) {
+      const handle = get().runtimes[affectedId];
+      if (handle) handle.cancel();
     }
     try {
-      const updated = await apiKillSubagent(id);
-      if (updated) {
-        get().registerRecord(updated);
+      const result = await apiKillSubagent(id);
+      if (result) {
+        for (const record of result.killed) {
+          get().registerRecord(record);
+        }
       }
     } catch (err) {
       reportError(err);
+    } finally {
+      set((state) => {
+        const subagents = { ...state.subagents };
+        let changed = false;
+        for (const affectedId of affectedIds) {
+          const current = subagents[affectedId];
+          if (current && !isTerminalStatus(current.status)) {
+            subagents[affectedId] = {
+              ...current,
+              status: "killed",
+              isStreaming: false,
+              updatedAt: Date.now(),
+            };
+            changed = true;
+          }
+        }
+        return changed ? { subagents } : state;
+      });
     }
   },
 

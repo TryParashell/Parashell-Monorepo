@@ -88,9 +88,9 @@ export async function DELETE(
   }
 
   const { id } = await params;
-  const subagent = await killSubagent(auth.userId, id);
-  if (!subagent) {
+  const { root, affected } = await killSubagent(auth.userId, id);
+  if (!root) {
     return Response.json({ error: "Subagent not found." }, { status: 404 });
   }
-  return Response.json({ subagent });
+  return Response.json({ subagent: root, killed: affected });
 }
