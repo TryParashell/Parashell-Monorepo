@@ -77,20 +77,23 @@ def render_setup_script(extensions: list[tuple[str, str]], nthreads: int) -> str
     return (
         "from setuptools import setup, Extension\n"
         "from Cython.Build import cythonize\n"
+        "import multiprocessing\n"
         "extensions = [\n"
         f"{ext_lines}\n"
         "]\n"
         "compiler_directives = {\n"
         f"{directives}"
         "}\n"
-        "setup(\n"
-        '    name="parashell_cython_module",\n'
-        "    ext_modules=cythonize(\n"
-        "        extensions,\n"
-        "        compiler_directives=compiler_directives,\n"
-        f"        nthreads={nthreads},\n"
-        "    ),\n"
-        ")\n"
+        'if __name__ == "__main__":\n'
+        "    multiprocessing.freeze_support()\n"
+        "    setup(\n"
+        '        name="parashell_cython_module",\n'
+        "        ext_modules=cythonize(\n"
+        "            extensions,\n"
+        "            compiler_directives=compiler_directives,\n"
+        f"            nthreads={nthreads},\n"
+        "        ),\n"
+        "    )\n"
     )
 
 
