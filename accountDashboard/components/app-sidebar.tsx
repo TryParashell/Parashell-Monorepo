@@ -9,6 +9,7 @@ import {
   Download,
   LogOut,
   ChevronsUpDown,
+  MessagesSquare,
 } from "lucide-react";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import {
@@ -23,6 +24,11 @@ import {
 
 const navMain = [
   { title: "Overview", href: "/dashboard", icon: LayoutDashboard },
+  {
+    title: "Completions",
+    href: "/dashboard/completions",
+    icon: MessagesSquare,
+  },
   { title: "Billing", href: "/dashboard/billing", icon: CreditCard },
   { title: "Settings", href: "/dashboard/settings", icon: Settings },
 ];

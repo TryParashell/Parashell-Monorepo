@@ -123,9 +123,25 @@ export async function updateChat(
 
 export async function deleteChat(userId: string, id: string): Promise<void> {
   const sql = await getSql();
-  await sql`
-    DELETE FROM "chats" WHERE "id" = ${id} AND "user_id" = ${userId}
-  `;
+  await sql.begin(async (tx) => {
+    const owned = await tx<{ id: string }[]>`
+      SELECT "id" FROM "chats"
+      WHERE "id" = ${id} AND "user_id" = ${userId}
+      FOR UPDATE
+    `;
+    if (owned.length === 0) {
+      return;
+    }
+    await tx`
+      UPDATE "chat_completions" SET "is_deleted" = true WHERE "chat_id" = ${id}
+    `;
+    await tx`
+      UPDATE "completion_usage" SET "is_deleted" = true WHERE "chat_id" = ${id}
+    `;
+    await tx`
+      DELETE FROM "chats" WHERE "id" = ${id} AND "user_id" = ${userId}
+    `;
+  });
 }
 
 export async function getMessages(
@@ -144,7 +160,7 @@ export async function getMessages(
   const rows = await sql<UiMessageRow[]>`
     SELECT "id", "parent_id", "payload"
     FROM "chat_completions"
-    WHERE "chat_id" = ${id}
+    WHERE "chat_id" = ${id} AND "is_deleted" = false
     ORDER BY "position" ASC
   `;
 
@@ -186,7 +202,7 @@ export async function getBranchUiMessages(
   const rows = await sql<UiMessageRow[]>`
     SELECT "id", "parent_id", "payload"
     FROM "chat_completions"
-    WHERE "chat_id" = ${id}
+    WHERE "chat_id" = ${id} AND "is_deleted" = false
   `;
   const byId = new Map(rows.map((row) => [row.id, row]));
 

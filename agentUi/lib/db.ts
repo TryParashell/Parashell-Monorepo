@@ -67,15 +67,24 @@ async function ensureSchema(sql: Sql): Promise<void> {
   `;
   await sql`
     CREATE TABLE IF NOT EXISTS "chat_completions" (
-      "chat_id" varchar(255) NOT NULL REFERENCES "chats"("id") ON DELETE CASCADE,
+      "chat_id" varchar(255) NOT NULL,
       "id" varchar(255) NOT NULL,
       "parent_id" varchar(255),
       "position" integer NOT NULL,
       "role" varchar(32) NOT NULL,
       "payload" jsonb NOT NULL,
+      "is_deleted" boolean NOT NULL DEFAULT false,
       "created_at" timestamp with time zone NOT NULL DEFAULT now(),
       PRIMARY KEY ("chat_id", "id")
     )
+  `;
+  await sql`
+    ALTER TABLE "chat_completions"
+      ADD COLUMN IF NOT EXISTS "is_deleted" boolean NOT NULL DEFAULT false
+  `;
+  await sql`
+    ALTER TABLE "chat_completions"
+      DROP CONSTRAINT IF EXISTS "chat_completions_chat_id_fkey"
   `;
   await sql`
     CREATE INDEX IF NOT EXISTS "chat_completions_chat_id_position_idx"
@@ -83,7 +92,7 @@ async function ensureSchema(sql: Sql): Promise<void> {
   `;
   await sql`
     CREATE TABLE IF NOT EXISTS "completion_usage" (
-      "chat_id" varchar(255) NOT NULL REFERENCES "chats"("id") ON DELETE CASCADE,
+      "chat_id" varchar(255) NOT NULL,
       "message_id" varchar(255) NOT NULL,
       "user_id" varchar(255) NOT NULL,
       "parent_id" varchar(255),
@@ -95,9 +104,18 @@ async function ensureSchema(sql: Sql): Promise<void> {
       "cached_input_tokens" integer,
       "cost_usd" numeric(12, 6) NOT NULL,
       "text" text NOT NULL DEFAULT '',
+      "is_deleted" boolean NOT NULL DEFAULT false,
       "created_at" timestamp with time zone NOT NULL DEFAULT now(),
       PRIMARY KEY ("chat_id", "message_id")
     )
+  `;
+  await sql`
+    ALTER TABLE "completion_usage"
+      ADD COLUMN IF NOT EXISTS "is_deleted" boolean NOT NULL DEFAULT false
+  `;
+  await sql`
+    ALTER TABLE "completion_usage"
+      DROP CONSTRAINT IF EXISTS "completion_usage_chat_id_fkey"
   `;
   await sql`
     CREATE INDEX IF NOT EXISTS "completion_usage_user_id_created_at_idx"
