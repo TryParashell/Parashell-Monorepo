@@ -316,6 +316,21 @@ def discover_observer_url() -> str:
     return _service_url(_fetch_hostcontrol_host(OBSERVER_SERVICE_ID))
 
 
+def discover_observer_tool_whitelist() -> frozenset[str]:
+    service = hostcontrol.fetch_service(OBSERVER_SERVICE_ID, BRIDGE_USER_AGENT)
+    extra = service.get("extra_data")
+    if not isinstance(extra, dict):
+        raise ValueError(
+            "HostControl service " + OBSERVER_SERVICE_ID + " has no extra_data"
+        )
+    whitelist = extra.get("toolWhitelist")
+    if not isinstance(whitelist, list):
+        raise ValueError(
+            "HostControl service " + OBSERVER_SERVICE_ID + " has no toolWhitelist"
+        )
+    return frozenset(item for item in whitelist if isinstance(item, str) and item)
+
+
 def discover_app_url() -> str:
     return _service_url(_fetch_hostcontrol_host(APP_SERVICE_ID))
 

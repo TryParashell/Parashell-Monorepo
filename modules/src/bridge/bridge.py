@@ -51,6 +51,8 @@ def _configure_standalone_logging() -> None:
 
 _cortex_url: str | None = None
 _observer_url: str | None = None
+_observer_tool_whitelist: frozenset[str] | None = None
+_observer_tool_whitelist_resolved = False
 
 OBSERVER_OUTPUT_THRESHOLD = 3072
 _OBSERVER_LOOKING_FOR_MIN_WORDS = 3
@@ -84,6 +86,36 @@ def _get_observer_url() -> str:
         else:
             _observer_url = discovery.discover_observer_url()
     return _observer_url
+
+
+def _get_observer_tool_whitelist() -> frozenset[str] | None:
+    global _observer_tool_whitelist, _observer_tool_whitelist_resolved
+    if not _observer_tool_whitelist_resolved:
+        override = os.environ.get("PARASHELL_OBSERVER_TOOL_WHITELIST", "").strip()
+        if override:
+            _observer_tool_whitelist = frozenset(
+                part for part in re.split(r"[,\s]+", override) if part
+            )
+        else:
+            try:
+                _observer_tool_whitelist = discovery.discover_observer_tool_whitelist()
+            except Exception as e:
+                logger.warning(
+                    "Observer tool whitelist unresolved (service 'obs' extra_data in "
+                    "HostControl, or set PARASHELL_OBSERVER_TOOL_WHITELIST?): %s; "
+                    "routing all tool outputs through Observer",
+                    e,
+                )
+                _observer_tool_whitelist = None
+        _observer_tool_whitelist_resolved = True
+    return _observer_tool_whitelist
+
+
+def _tool_uses_observer(name: object) -> bool:
+    whitelist = _get_observer_tool_whitelist()
+    if whitelist is None:
+        return True
+    return isinstance(name, str) and name in whitelist
 
 
 def _observer_workos_access_token() -> str | None:
@@ -1535,6 +1567,8 @@ def _inject_looking_for_into_tools(server: FastMCP) -> None:
     if tool_manager is None or not hasattr(tool_manager, "list_tools"):
         return
     for tool in tool_manager.list_tools():
+        if not _tool_uses_observer(getattr(tool, "name", None)):
+            continue
         params = tool.parameters
         if not isinstance(params, dict):
             continue
@@ -1570,6 +1604,8 @@ def _install_observer_dispatch(server: FastMCP) -> None:
 
     @low_level.call_tool(validate_input=False)
     async def _call_tool_with_observer(name, arguments):
+        if not _tool_uses_observer(name):
+            return await original_call_tool(name, dict(arguments or {}))
         args = dict(arguments or {})
         raw_looking_for = args.pop("lookingFor", None)
         error = _looking_for_error(raw_looking_for)
