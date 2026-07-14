@@ -50,6 +50,13 @@ AGENTUI_HOSTCONTROL_ROUTES = {
     "access_token": REPO_ROOT / "agentUi" / "lib" / "auth" / "access-token.ts",
     "ephemeral_offload": REPO_ROOT / "agentUi" / "lib" / "ephemeral-offload.ts",
     "model_pricing": REPO_ROOT / "agentUi" / "lib" / "model-pricing.server.ts",
+    "subagents_completions": REPO_ROOT
+    / "agentUi"
+    / "app"
+    / "api"
+    / "subagents"
+    / "completions"
+    / "route.ts",
 }
 BACKEND_SERVICE_CALLERS = {
     "billing_client": REPO_ROOT / "backend" / "API" / "billing_client.py",
@@ -242,6 +249,7 @@ class DownstreamServiceCallerTests(unittest.TestCase):
             "offload": "resolveEphemeralUrl",
             "access_token": "WOS_SERVICE_ID",
             "ephemeral_offload": "resolveEphemeralUrl",
+            "subagents_completions": "resolveOpenAiBaseUrl",
         }
         for name, symbol in checks.items():
             self.assertIn(
