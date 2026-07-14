@@ -109,7 +109,13 @@ def render_setup_script(extensions: list[tuple[str, str]], nthreads: int) -> str
         "            inner_spawn = self.compiler.spawn\n"
         "            def spawn(cmd, **kwargs):\n"
         '                if cmd and os.path.basename(str(cmd[0])).lower() == "cl.exe":\n'
-        "                    cmd = [launcher, *cmd]\n"
+        "                    adjusted = []\n"
+        "                    for arg in cmd:\n"
+        '                        if len(arg) > 3 and arg[0] in "/-" and arg[1:3] in ("Tc", "Tp"):\n'
+        "                            adjusted.append(arg[3:])\n"
+        "                        else:\n"
+        "                            adjusted.append(arg)\n"
+        "                    cmd = [launcher, *adjusted]\n"
         "                return inner_spawn(cmd, **kwargs)\n"
         "            self.compiler.spawn = spawn\n"
         "        super().build_extensions()\n"
