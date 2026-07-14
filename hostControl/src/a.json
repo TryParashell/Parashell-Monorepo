@@ -56,8 +56,6 @@
       "ver": 0,
       "extra_data": {
         "toolWhitelist": [
-          "gather_context",
-          "get_article",
           "report_issue",
           "suggest_feature"
         ]
