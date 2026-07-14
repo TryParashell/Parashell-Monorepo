@@ -12,40 +12,78 @@ from bridge import (
 )
 
 
+def _format_recompute_report(res: dict) -> str:
+    status = res.get("status", "complete" if res.get("success") else "error")
+    results = res.get("results", []) or []
+    total_recomputed = int(res.get("objects_recomputed", 0))
+    total_unhealthy = sum(int(r.get("unhealthy_count", 0)) for r in results)
+    objects_total = res.get("objects_total")
+    elapsed = res.get("elapsed_seconds")
+
+    if status == "timed_out":
+        stuck = res.get("stuck_on") or {}
+        header = (
+            "Recompute hit its soft timeout "
+            f"({res.get('soft_timeout', '?')}s) after {elapsed}s. "
+            f"{total_recomputed}/{objects_total} object(s) recomputed. "
+        )
+        if stuck:
+            header += (
+                f"Stalled on '{stuck.get('name')}' "
+                f"({stuck.get('type_id')}) in '{stuck.get('document')}'. "
+            )
+        header += (
+            "This object is the prime suspect for the slow/stuck recompute; "
+            "inspect or simplify it (spreadsheet expression/alias chains are a "
+            "common cause) and retry."
+        )
+        return header
+
+    if status == "running":
+        return (
+            f"Recompute is still running (job_id '{res.get('job_id')}'). "
+            f"{total_recomputed}/{objects_total} object(s) done after {elapsed}s. "
+            "It exceeded the async threshold and is now continuing in the "
+            "background. Poll it with recompute_status(job_id) instead of "
+            "blocking."
+        )
+
+    doc_summaries = ", ".join(
+        f"{r.get('document', '?')}: {r.get('objects_recomputed', 0)} recomputed, "
+        f"{r.get('unhealthy_count', 0)} unhealthy"
+        for r in results
+    )
+    return (
+        f"Recompute complete across {len(results)} document(s) in {elapsed}s. "
+        f"Total objects recomputed: {total_recomputed}. "
+        f"Total unhealthy objects: {total_unhealthy}. "
+        f"[{doc_summaries}]"
+    )
+
+
 @mcp.tool()
 def recompute_document(
     ctx: Context,
     doc_name: str | None = None,
     force: bool = False,
     clear_redo: bool = False,
+    soft_timeout: float | None = None,
+    async_threshold: float | None = None,
 ) -> list[TextContent | ImageContent]:
     """recompute document"""
     try:
         parashell = get_parashell_connection()
-        res = parashell.recompute_document(doc_name, force, clear_redo)
+        res = parashell.recompute_document(
+            doc_name, force, clear_redo, soft_timeout, async_threshold
+        )
         screenshot = parashell.get_active_screenshot()
         if res.get("success"):
-            results = res.get("results", [])
-            total_recomputed = sum(int(r.get("objects_recomputed", 0)) for r in results)
-            total_unhealthy = sum(int(r.get("unhealthy_count", 0)) for r in results)
-            doc_summaries = ", ".join(
-                f"{r.get('document', '?')}: {r.get('objects_recomputed', 0)} recomputed, "
-                f"{r.get('unhealthy_count', 0)} unhealthy"
-                for r in results
-            )
-            header = (
-                f"Recompute complete across {len(results)} document(s). "
-                f"Total objects recomputed: {total_recomputed}. "
-                f"Total unhealthy objects: {total_unhealthy}. "
-                f"[{doc_summaries}]"
-            )
+            header = _format_recompute_report(res)
             response: ToolResponse = [
                 TextContent(type="text", text=header),
                 TextContent(
                     type="text",
-                    text=json.dumps(
-                        {"results": results}, ensure_ascii=False, indent=2, default=str
-                    ),
+                    text=json.dumps(res, ensure_ascii=False, indent=2, default=str),
                 ),
             ]
         else:

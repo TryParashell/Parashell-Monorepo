@@ -964,6 +964,307 @@ def test_delete_object_tool_sends_transaction_and_success_message(
     assert response[1].type == "image"
 
 
+class _FakeParashellForRecompute:
+    def __init__(self, result: dict[str, object], screenshot: str | None) -> None:
+        self.result = result
+        self.status_result: dict[str, object] | None = None
+        self.screenshot = screenshot
+        self.calls: list[tuple[str, tuple[object, ...]]] = []
+
+    def recompute_document(
+        self,
+        doc_name: str | None,
+        force: bool,
+        clear_redo: bool,
+        soft_timeout: float | None = None,
+        async_threshold: float | None = None,
+    ) -> dict[str, object]:
+        self.calls.append(
+            (
+                "recompute_document",
+                (doc_name, force, clear_redo, soft_timeout, async_threshold),
+            )
+        )
+        return self.result
+
+    def recompute_status(self, job_id: str) -> dict[str, object]:
+        self.calls.append(("recompute_status", (job_id,)))
+        return self.status_result or {}
+
+    def get_active_screenshot(self) -> str | None:
+        self.calls.append(("get_active_screenshot", ()))
+        return self.screenshot
+
+
+def test_recompute_document_tool_reports_complete_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("recompute_document")
+    fake = _FakeParashellForRecompute(
+        {
+            "success": True,
+            "status": "complete",
+            "objects_total": 3,
+            "objects_recomputed": 3,
+            "elapsed_seconds": 0.4,
+            "results": [
+                {
+                    "document": "Turbofan",
+                    "objects_recomputed": 3,
+                    "unhealthy_count": 0,
+                }
+            ],
+        },
+        None,
+    )
+    monkeypatch.setattr(module, "get_parashell_connection", lambda: fake)
+    module.state.only_text_feedback = True
+
+    response = module.recompute_document(None, "Turbofan", True, False)
+
+    assert fake.calls[0] == (
+        "recompute_document",
+        ("Turbofan", True, False, None, None),
+    )
+    assert "Recompute complete" in response[0].text
+    assert "3" in response[0].text
+
+
+def test_recompute_document_tool_reports_soft_timeout_with_stuck_object(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("recompute_document")
+    fake = _FakeParashellForRecompute(
+        {
+            "success": True,
+            "status": "timed_out",
+            "soft_timeout": 12.0,
+            "objects_total": 40,
+            "objects_recomputed": 17,
+            "elapsed_seconds": 12.1,
+            "stuck_on": {
+                "document": "Turbofan",
+                "name": "Sheet",
+                "type_id": "Spreadsheet::Sheet",
+            },
+            "results": [],
+        },
+        None,
+    )
+    monkeypatch.setattr(module, "get_parashell_connection", lambda: fake)
+    module.state.only_text_feedback = True
+
+    response = module.recompute_document(None, "Turbofan", True, False)
+
+    text = response[0].text
+    assert "soft timeout" in text.lower()
+    assert "Sheet" in text
+    assert "Spreadsheet::Sheet" in text
+
+
+def test_recompute_document_tool_reports_running_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("recompute_document")
+    fake = _FakeParashellForRecompute(
+        {
+            "success": True,
+            "status": "running",
+            "job_id": "job-123",
+            "objects_total": 500,
+            "objects_recomputed": 120,
+            "elapsed_seconds": 15.0,
+            "results": [],
+        },
+        None,
+    )
+    monkeypatch.setattr(module, "get_parashell_connection", lambda: fake)
+    module.state.only_text_feedback = True
+
+    response = module.recompute_document(None, None, True, False)
+
+    text = response[0].text
+    assert "job-123" in text
+    assert "recompute_status" in text
+    assert "120/500" in text
+
+
+def test_recompute_status_tool_reports_progress(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("recompute_status")
+    fake = _FakeParashellForRecompute({}, None)
+    fake.status_result = {
+        "success": True,
+        "status": "running",
+        "job_id": "job-123",
+        "objects_total": 500,
+        "objects_recomputed": 240,
+        "current_object": "Fillet007",
+        "elapsed_seconds": 20.0,
+    }
+    monkeypatch.setattr(module, "get_parashell_connection", lambda: fake)
+
+    response = module.recompute_status(None, "job-123")
+
+    assert fake.calls[0] == ("recompute_status", ("job-123",))
+    text = response[0].text
+    assert "job-123" in text
+    assert "Fillet007" in text
+
+
+def test_recompute_status_tool_reports_missing_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("recompute_status")
+    fake = _FakeParashellForRecompute({}, None)
+    fake.status_result = {
+        "success": False,
+        "error": "No recompute job with id 'nope'.",
+    }
+    monkeypatch.setattr(module, "get_parashell_connection", lambda: fake)
+
+    response = module.recompute_status(None, "nope")
+
+    assert "Failed to get recompute status" in response[0].text
+
+
+def test_recompute_document_tool_reports_job_limit_reached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("recompute_document")
+    fake = _FakeParashellForRecompute(
+        {
+            "success": False,
+            "error": "Too many recompute jobs in flight (64); limit is 64.",
+        },
+        None,
+    )
+    monkeypatch.setattr(module, "get_parashell_connection", lambda: fake)
+    module.state.only_text_feedback = True
+
+    response = module.recompute_document(None, None, True, False)
+
+    text = response[0].text
+    assert "Failed to recompute" in text
+    assert "Too many recompute jobs in flight" in text
+
+
+def _load_rpc_engine_module(monkeypatch: pytest.MonkeyPatch):
+    import sys
+    import types
+
+    from parashell_test_support import load_module_from_path
+
+    freecad = types.ModuleType("FreeCAD")
+    freecad.Console = types.SimpleNamespace(
+        PrintMessage=lambda *_: None,
+        PrintError=lambda *_: None,
+        PrintWarning=lambda *_: None,
+    )
+    freecad.getUserAppDataDir = lambda: "/tmp"
+
+    class _Vector:
+        def __init__(self, x=0, y=0, z=0):
+            self.x, self.y, self.z = x, y, z
+
+    freecad.Vector = _Vector
+    freecad.Rotation = lambda *a, **k: None
+    freecad.Placement = lambda *a, **k: None
+    freecad.Document = type("Document", (), {})
+    monkeypatch.setitem(sys.modules, "FreeCAD", freecad)
+
+    gui = types.ModuleType("FreeCADGui")
+    gui.getMainWindow = lambda: None
+    gui.updateGui = lambda: None
+    monkeypatch.setitem(sys.modules, "FreeCADGui", gui)
+
+    discovery = types.ModuleType("discovery")
+    discovery.publish = lambda **k: None
+    discovery.clear = lambda: None
+    monkeypatch.setitem(sys.modules, "discovery", discovery)
+
+    telemetry = types.ModuleType("parashell_telemetry")
+    telemetry.capture_exception = lambda *a, **k: None
+    monkeypatch.setitem(sys.modules, "parashell_telemetry", telemetry)
+
+    monkeypatch.syspath_prepend(str(BRIDGE_DIR))
+    return load_module_from_path("rpc_engine_under_test", BRIDGE_DIR / "rpc.py")
+
+
+def test_recompute_registry_rejects_new_jobs_when_full_of_live_jobs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    rpc._recompute_jobs.clear()
+
+    live = [
+        rpc._new_recompute_job(f"D{i}", True, False, 30.0)
+        for i in range(rpc.RECOMPUTE_JOB_LIMIT)
+    ]
+    assert len(rpc._recompute_jobs) == rpc.RECOMPUTE_JOB_LIMIT
+
+    with pytest.raises(rpc.RecomputeJobLimitError):
+        rpc._new_recompute_job("overflow", True, False, 30.0)
+
+    for job in live:
+        assert rpc._recompute_job_snapshot(job["job_id"]) is not None
+
+
+def test_recompute_registry_evicts_finished_before_rejecting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    rpc._recompute_jobs.clear()
+
+    finished = []
+    for i in range(rpc.RECOMPUTE_JOB_LIMIT):
+        job = rpc._new_recompute_job(f"F{i}", True, False, 30.0)
+        job["status"] = "complete"
+        finished.append(job)
+
+    fresh = rpc._new_recompute_job("fresh", True, False, 30.0)
+    assert len(rpc._recompute_jobs) == rpc.RECOMPUTE_JOB_LIMIT
+    assert rpc._recompute_job_snapshot(fresh["job_id"]) is not None
+    assert rpc._recompute_job_snapshot(finished[0]["job_id"]) is None
+
+
+def test_recompute_async_threshold_bound_keeps_default_below_transport_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    transport_timeout = rpc.FreeCADRPC.TIMEOUT
+
+    default_threshold = rpc._resolve_recompute_async_threshold(None)
+    bounded_default = rpc._bound_recompute_async_threshold(
+        default_threshold, transport_timeout
+    )
+    assert bounded_default == default_threshold
+    assert bounded_default < transport_timeout
+
+
+def test_recompute_async_threshold_bound_clamps_values_at_or_above_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    transport_timeout = rpc.FreeCADRPC.TIMEOUT
+    ceiling = transport_timeout - rpc.RECOMPUTE_TRANSPORT_MARGIN
+
+    for requested in (transport_timeout, transport_timeout + 60.0, 10_000.0):
+        bounded = rpc._bound_recompute_async_threshold(requested, transport_timeout)
+        assert bounded == ceiling
+        assert bounded < transport_timeout
+
+
+def test_recompute_async_threshold_bound_never_drops_below_minimum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+
+    bounded = rpc._bound_recompute_async_threshold(8.0, 1.0)
+    assert bounded == rpc.RECOMPUTE_MIN_SOFT_TIMEOUT
+
+
 def test_calc_evaluate_tool_returns_strict_json_from_calcinator_stub() -> None:
     module = _load_tool_module("calc_evaluate")
 

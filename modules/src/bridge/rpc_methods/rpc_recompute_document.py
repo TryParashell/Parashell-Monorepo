@@ -9,61 +9,28 @@ def recompute_document(
     doc_name: str | None = None,
     force: bool = False,
     clear_redo: bool = False,
+    soft_timeout: float | None = None,
+    async_threshold: float | None = None,
 ) -> dict[str, Any]:
-    def task():
-        try:
-            if doc_name:
-                doc = FreeCAD.getDocument(doc_name)
-                if not doc:
-                    return f"Document '{doc_name}' not found"
-                docs = [doc]
-            else:
-                docs = list(FreeCAD.listDocuments().values())
-                if not docs:
-                    return "No open documents to recompute"
+    soft_timeout = _resolve_recompute_soft_timeout(soft_timeout)
+    async_threshold = _resolve_recompute_async_threshold(async_threshold)
+    async_threshold = _bound_recompute_async_threshold(async_threshold, self.TIMEOUT)
 
-            results: list[dict[str, Any]] = []
-            for d in docs:
-                try:
-                    if clear_redo:
-                        try:
-                            d.clearRedos()
-                        except Exception:
-                            pass
-                    try:
-                        objects_recomputed = int(d.recompute(None, bool(force)))
-                    except TypeError:
-                        objects_recomputed = int(d.recompute())
+    try:
+        job = _new_recompute_job(
+            doc_name=doc_name,
+            force=bool(force),
+            clear_redo=bool(clear_redo),
+            soft_timeout=soft_timeout,
+        )
+    except RecomputeJobLimitError as e:
+        return {"success": False, "error": str(e)}
 
-                    unhealthy: list[dict[str, Any]] = []
-                    for o in d.Objects:
-                        health = _object_health(o)
-                        if not health.get("healthy", True):
-                            unhealthy.append(health)
+    def task(response_slot):
+        _run_recompute_slice(job, response_slot, async_threshold)
 
-                    results.append(
-                        {
-                            "document": d.Name,
-                            "objects_recomputed": objects_recomputed,
-                            "object_count": len(list(d.Objects)),
-                            "unhealthy_count": len(unhealthy),
-                            "unhealthy_objects": unhealthy,
-                        }
-                    )
-                except Exception as e:
-                    results.append(
-                        {
-                            "document": d.Name,
-                            "error": str(e),
-                        }
-                    )
-
-            return {"results": results}
-        except Exception as e:
-            return f"recompute_document error: {e}"
-
-    rpc_request_queue.put(task)
+    rpc_request_queue.put(_DeferredGuiTask(task))
     res = rpc_response_queue.get(timeout=self.TIMEOUT)
     if isinstance(res, dict):
-        return {"success": True, **res}
+        return res
     return {"success": False, "error": str(res)}

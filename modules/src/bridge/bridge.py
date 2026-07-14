@@ -1223,8 +1223,15 @@ class ParashellConnection:
         doc_name: str | None,
         force: bool,
         clear_redo: bool,
+        soft_timeout: float | None = None,
+        async_threshold: float | None = None,
     ) -> dict[str, Any]:
-        return self.server.recompute_document(doc_name, force, clear_redo)
+        return self.server.recompute_document(
+            doc_name, force, clear_redo, soft_timeout, async_threshold
+        )
+
+    def recompute_status(self, job_id: str) -> dict[str, Any]:
+        return self.server.recompute_status(job_id)
 
     def check_objects(
         self,
