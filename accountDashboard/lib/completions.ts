@@ -113,23 +113,51 @@ export async function getCompletionsPage(
   const offset = (currentPage - 1) * pageSize;
 
   const rows = (await db.execute(sql`
+    WITH RECURSIVE base AS (
+      SELECT
+        cc.chat_id,
+        cc.id,
+        cc.parent_id,
+        cc.role,
+        cc.created_at,
+        cu.model_id AS own_model,
+        cu.input_tokens,
+        cu.output_tokens,
+        cu.cost_usd
+      FROM chat_completions cc
+      JOIN chats c ON c.id = cc.chat_id
+      LEFT JOIN completion_usage cu
+        ON cu.chat_id = cc.chat_id
+        AND cu.message_id = cc.id
+        AND cu.is_deleted = false
+      WHERE c.user_id = ${userId} AND cc.is_deleted = false
+    ),
+    resolved AS (
+      SELECT b.chat_id, b.id, b.own_model AS model
+      FROM base b
+      WHERE b.parent_id IS NULL
+        OR NOT EXISTS (
+          SELECT 1 FROM base p
+          WHERE p.chat_id = b.chat_id AND p.id = b.parent_id
+        )
+      UNION ALL
+      SELECT child.chat_id, child.id, COALESCE(child.own_model, r.model)
+      FROM base child
+      JOIN resolved r
+        ON r.chat_id = child.chat_id AND r.id = child.parent_id
+    )
     SELECT
-      cc.id AS id,
-      cc.chat_id AS chat_id,
-      cc.role AS type,
-      cc.created_at AS created_at,
-      cu.model_id AS model,
-      cu.input_tokens AS input_tokens,
-      cu.output_tokens AS output_tokens,
-      cu.cost_usd AS cost_usd
-    FROM chat_completions cc
-    JOIN chats c ON c.id = cc.chat_id
-    LEFT JOIN completion_usage cu
-      ON cu.chat_id = cc.chat_id
-      AND cu.message_id = cc.id
-      AND cu.is_deleted = false
-    WHERE c.user_id = ${userId} AND cc.is_deleted = false
-    ORDER BY cc.created_at DESC, cc.chat_id, cc.id
+      b.id AS id,
+      b.chat_id AS chat_id,
+      b.role AS type,
+      b.created_at AS created_at,
+      COALESCE(r.model, b.own_model) AS model,
+      b.input_tokens AS input_tokens,
+      b.output_tokens AS output_tokens,
+      b.cost_usd AS cost_usd
+    FROM base b
+    LEFT JOIN resolved r ON r.chat_id = b.chat_id AND r.id = b.id
+    ORDER BY b.created_at DESC, b.chat_id, b.id
     LIMIT ${pageSize} OFFSET ${offset}
   `)) as Array<Record<string, unknown>>;
 
