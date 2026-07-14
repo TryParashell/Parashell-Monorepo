@@ -1204,13 +1204,9 @@ def test_recompute_registry_rejects_new_jobs_when_full_of_live_jobs(
     ]
     assert len(rpc._recompute_jobs) == rpc.RECOMPUTE_JOB_LIMIT
 
-    # The registry is saturated with live jobs; a new request must be rejected
-    # instead of evicting a live job (whose queued GUI task would otherwise
-    # keep running and report an unpollable job_id).
     with pytest.raises(rpc.RecomputeJobLimitError):
         rpc._new_recompute_job("overflow", True, False, 30.0)
 
-    # Every previously accepted live job is still pollable.
     for job in live:
         assert rpc._recompute_job_snapshot(job["job_id"]) is not None
 
@@ -1227,8 +1223,6 @@ def test_recompute_registry_evicts_finished_before_rejecting(
         job["status"] = "complete"
         finished.append(job)
 
-    # A new live job is accepted: the oldest finished job is evicted to make
-    # room, and the registry stays bounded.
     fresh = rpc._new_recompute_job("fresh", True, False, 30.0)
     assert len(rpc._recompute_jobs) == rpc.RECOMPUTE_JOB_LIMIT
     assert rpc._recompute_job_snapshot(fresh["job_id"]) is not None

@@ -2320,7 +2320,6 @@ def _new_recompute_job(
         _recompute_job_seq += 1
         job["_seq"] = _recompute_job_seq
         _recompute_jobs[job_id] = job
-        # Evict oldest finished jobs (never live ones) to keep the total bounded.
         _prune_recompute_jobs_locked()
     return job
 
