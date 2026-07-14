@@ -15,12 +15,15 @@ def recompute_document(
     soft_timeout = _resolve_recompute_soft_timeout(soft_timeout)
     async_threshold = _resolve_recompute_async_threshold(async_threshold)
 
-    job = _new_recompute_job(
-        doc_name=doc_name,
-        force=bool(force),
-        clear_redo=bool(clear_redo),
-        soft_timeout=soft_timeout,
-    )
+    try:
+        job = _new_recompute_job(
+            doc_name=doc_name,
+            force=bool(force),
+            clear_redo=bool(clear_redo),
+            soft_timeout=soft_timeout,
+        )
+    except RecomputeJobLimitError as e:
+        return {"success": False, "error": str(e)}
 
     def task(response_slot):
         _run_recompute_slice(job, response_slot, async_threshold)

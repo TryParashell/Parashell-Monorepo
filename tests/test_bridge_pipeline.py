@@ -1129,6 +1129,112 @@ def test_recompute_status_tool_reports_missing_job(
     assert "Failed to get recompute status" in response[0].text
 
 
+def test_recompute_document_tool_reports_job_limit_reached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("recompute_document")
+    fake = _FakeParashellForRecompute(
+        {
+            "success": False,
+            "error": "Too many recompute jobs in flight (64); limit is 64.",
+        },
+        None,
+    )
+    monkeypatch.setattr(module, "get_parashell_connection", lambda: fake)
+    module.state.only_text_feedback = True
+
+    response = module.recompute_document(None, None, True, False)
+
+    text = response[0].text
+    assert "Failed to recompute" in text
+    assert "Too many recompute jobs in flight" in text
+
+
+def _load_rpc_engine_module(monkeypatch: pytest.MonkeyPatch):
+    import sys
+    import types
+
+    from parashell_test_support import load_module_from_path
+
+    freecad = types.ModuleType("FreeCAD")
+    freecad.Console = types.SimpleNamespace(
+        PrintMessage=lambda *_: None,
+        PrintError=lambda *_: None,
+        PrintWarning=lambda *_: None,
+    )
+    freecad.getUserAppDataDir = lambda: "/tmp"
+
+    class _Vector:
+        def __init__(self, x=0, y=0, z=0):
+            self.x, self.y, self.z = x, y, z
+
+    freecad.Vector = _Vector
+    freecad.Rotation = lambda *a, **k: None
+    freecad.Placement = lambda *a, **k: None
+    freecad.Document = type("Document", (), {})
+    monkeypatch.setitem(sys.modules, "FreeCAD", freecad)
+
+    gui = types.ModuleType("FreeCADGui")
+    gui.getMainWindow = lambda: None
+    gui.updateGui = lambda: None
+    monkeypatch.setitem(sys.modules, "FreeCADGui", gui)
+
+    discovery = types.ModuleType("discovery")
+    discovery.publish = lambda **k: None
+    discovery.clear = lambda: None
+    monkeypatch.setitem(sys.modules, "discovery", discovery)
+
+    telemetry = types.ModuleType("parashell_telemetry")
+    telemetry.capture_exception = lambda *a, **k: None
+    monkeypatch.setitem(sys.modules, "parashell_telemetry", telemetry)
+
+    monkeypatch.syspath_prepend(str(BRIDGE_DIR))
+    return load_module_from_path("rpc_engine_under_test", BRIDGE_DIR / "rpc.py")
+
+
+def test_recompute_registry_rejects_new_jobs_when_full_of_live_jobs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    rpc._recompute_jobs.clear()
+
+    live = [
+        rpc._new_recompute_job(f"D{i}", True, False, 30.0)
+        for i in range(rpc.RECOMPUTE_JOB_LIMIT)
+    ]
+    assert len(rpc._recompute_jobs) == rpc.RECOMPUTE_JOB_LIMIT
+
+    # The registry is saturated with live jobs; a new request must be rejected
+    # instead of evicting a live job (whose queued GUI task would otherwise
+    # keep running and report an unpollable job_id).
+    with pytest.raises(rpc.RecomputeJobLimitError):
+        rpc._new_recompute_job("overflow", True, False, 30.0)
+
+    # Every previously accepted live job is still pollable.
+    for job in live:
+        assert rpc._recompute_job_snapshot(job["job_id"]) is not None
+
+
+def test_recompute_registry_evicts_finished_before_rejecting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    rpc._recompute_jobs.clear()
+
+    finished = []
+    for i in range(rpc.RECOMPUTE_JOB_LIMIT):
+        job = rpc._new_recompute_job(f"F{i}", True, False, 30.0)
+        job["status"] = "complete"
+        finished.append(job)
+
+    # A new live job is accepted: the oldest finished job is evicted to make
+    # room, and the registry stays bounded.
+    fresh = rpc._new_recompute_job("fresh", True, False, 30.0)
+    assert len(rpc._recompute_jobs) == rpc.RECOMPUTE_JOB_LIMIT
+    assert rpc._recompute_job_snapshot(fresh["job_id"]) is not None
+    assert rpc._recompute_job_snapshot(finished[0]["job_id"]) is None
+
+
 def test_calc_evaluate_tool_returns_strict_json_from_calcinator_stub() -> None:
     module = _load_tool_module("calc_evaluate")
 
