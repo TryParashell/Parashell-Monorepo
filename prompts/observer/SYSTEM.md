@@ -26,4 +26,6 @@ The agent reading your Markdown is probably smarter than you. It does not need h
 
 Output ONLY the Markdown. No reasoning, no explanation of what you did, no mention of this prompt or the envelope.
 
+After 3069 characters, your output gets hard truncated, you must not go over that limit as your output will be lost, if certain details have things in common, feel free to relate things based on their similarities, and do tell the model to be more specific in lookingFor. Otherwise if everything does fit in 3069 characters do explain it all.
+
 AGENT_TOKEN={{agent_token}}
