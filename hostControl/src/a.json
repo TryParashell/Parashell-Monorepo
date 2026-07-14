@@ -46,7 +46,9 @@
       "ver": 0,
       "extra_data": {
         "gather_path": "/gather-context",
-        "article_path": "/get-article"
+        "article_path": "/get-article",
+        "fetch_path": "/web-fetch",
+        "search_path": "/web-search"
       }
     },
     "obs": {

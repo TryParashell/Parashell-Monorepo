@@ -271,12 +271,18 @@
         "extra_data": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["gather_path", "article_path"],
+          "required": ["gather_path", "article_path", "fetch_path", "search_path"],
           "properties": {
             "gather_path": {
               "$ref": "#/$defs/path"
             },
             "article_path": {
+              "$ref": "#/$defs/path"
+            },
+            "fetch_path": {
+              "$ref": "#/$defs/path"
+            },
+            "search_path": {
               "$ref": "#/$defs/path"
             }
           }

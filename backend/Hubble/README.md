@@ -11,6 +11,8 @@ FreeCAD-compatible API or when an API call fails and it needs to retry.
 - `GET /healthz` — liveness probe.
 - `POST /gather-context` — search one or more sources. Requires `Authorization: Bearer <WorkOS access token>`.
 - `POST /get-article` — read the full text of a result. Requires `Authorization: Bearer <WorkOS access token>`.
+- `POST /web-search` — search the live web via Exa. Requires `Authorization: Bearer <WorkOS access token>`.
+- `POST /web-fetch` — read the cleaned text of a web page via Exa. Requires `Authorization: Bearer <WorkOS access token>`.
 
 ### `POST /gather-context`
 
@@ -52,6 +54,47 @@ Each source returns ranked summaries with an `id`. Pass an `id` to
 - `page` / `limit` — for `freecad-forum`, paginate the topic (`page`, default 1)
   and cap posts per page (`limit`, 1–100, default 20).
 
+### `POST /web-search`
+
+```json
+{
+  "query": "latest stable Node.js LTS version",
+  "num_results": 10,
+  "type": "auto",
+  "include_domains": "nodejs.org",
+  "exclude_domains": "",
+  "include_text": false
+}
+```
+
+- `query` — natural-language search query.
+- `num_results` — 1–25, default 10.
+- `type` — `auto` (default), `fast`, or `instant`.
+- `include_domains` / `exclude_domains` — optional comma-separated domain lists
+  (1–25 each) to restrict or filter sources.
+- `include_text` — when `true`, includes a short text excerpt per result in
+  addition to highlights.
+
+Returns ranked results, each with `title`, `url`, optional `published_date` /
+`author` / `score`, `highlights`, and optional `text`. Pass a `url` to
+`/web-fetch` for the full page.
+
+### `POST /web-fetch`
+
+```json
+{
+  "url": "https://nodejs.org/en/about/previous-releases",
+  "char_limit_overide": false,
+  "highlights_query": "current LTS version"
+}
+```
+
+- `url` — absolute `http`/`https` URL to read.
+- `char_limit_overide` — when `true`, raises the content cap from 8096 to 200000
+  characters.
+- `highlights_query` — optional; surfaces the most relevant excerpts for that
+  query in addition to the full text.
+
 ## Sources
 
 - **parashell-docs** — searches the Parashell documentation. By default it
@@ -68,18 +111,20 @@ Each source returns ranked summaries with an `id`. Pass an `id` to
 
 ## Environment
 
-| Variable                    | Required | Purpose                                                                            |
-| --------------------------- | -------- | ---------------------------------------------------------------------------------- |
-| `HUBBLE_MINTLIFY_DOMAIN`    | no       | Mintlify domain identifier for the Assistant Search API.                           |
-| `HUBBLE_MINTLIFY_API_KEY`   | no       | Mintlify assistant key (`mint_dsc_`) enabling the search API.                      |
-| `HUBBLE_PARASHELL_DOCS_BASE`| yes      | Docs base URL for parashell-docs (e.g. `https://docs.parashell.cloud`). Required. |
-| `HUBBLE_CAMOUFOX_HEADLESS`  | no       | `virtual` (Xvfb), `true`, or `false`. Container default is `virtual`.              |
-| `HUBBLE_CAMOUFOX_OS`        | no       | Spoofed OS (`windows`, `macos`, `linux`). Default rotates across all three.        |
-| `HUBBLE_ALLOWED_USERS`      | no       | Comma-separated WorkOS user ids allowed to call. Empty means all authenticated.    |
-| `WORKOS_JWKS_URL`           | no       | Overrides the derived JWKS URL.                                                    |
-| `WORKOS_JWT_ISSUER`         | no       | Overrides the expected token issuer.                                               |
-| `WORKOS_JWT_AUDIENCE`       | no       | Enables audience verification when set.                                            |
-| `HOSTCONTROL_URL`           | no       | Overrides the HostControl document URL.                                            |
+| Variable                     | Required | Purpose                                                                           |
+| ---------------------------- | -------- | --------------------------------------------------------------------------------- |
+| `HUBBLE_MINTLIFY_DOMAIN`     | no       | Mintlify domain identifier for the Assistant Search API.                          |
+| `HUBBLE_MINTLIFY_API_KEY`    | no       | Mintlify assistant key (`mint_dsc_`) enabling the search API.                     |
+| `HUBBLE_PARASHELL_DOCS_BASE` | yes      | Docs base URL for parashell-docs (e.g. `https://docs.parashell.cloud`). Required. |
+| `EXA_API_KEY`                | yes*     | Exa API key powering `/web-search` and `/web-fetch`. Required for those routes.   |
+| `HUBBLE_EXA_BASE`            | no       | Overrides the Exa API base URL (default `https://api.exa.ai`).                    |
+| `HUBBLE_CAMOUFOX_HEADLESS`   | no       | `virtual` (Xvfb), `true`, or `false`. Container default is `virtual`.             |
+| `HUBBLE_CAMOUFOX_OS`         | no       | Spoofed OS (`windows`, `macos`, `linux`). Default rotates across all three.       |
+| `HUBBLE_ALLOWED_USERS`       | no       | Comma-separated WorkOS user ids allowed to call. Empty means all authenticated.   |
+| `WORKOS_JWKS_URL`            | no       | Overrides the derived JWKS URL.                                                   |
+| `WORKOS_JWT_ISSUER`          | no       | Overrides the expected token issuer.                                              |
+| `WORKOS_JWT_AUDIENCE`        | no       | Enables audience verification when set.                                           |
+| `HOSTCONTROL_URL`            | no       | Overrides the HostControl document URL.                                           |
 
 ## Local Testing
 

@@ -381,6 +381,14 @@ def discover_hubble_article_url() -> str:
     return _hubble_path("article_path", "/get-article")
 
 
+def discover_hubble_search_url() -> str:
+    return _hubble_path("search_path", "/web-search")
+
+
+def discover_hubble_fetch_url() -> str:
+    return _hubble_path("fetch_path", "/web-fetch")
+
+
 def verifying_ssl_context() -> ssl.SSLContext:
     try:
         import certifi

@@ -572,3 +572,98 @@ def normalize_wiki_article(article: str) -> str:
     if not value:
         raise HubbleError(422, "existing-freecad-docs article id is required")
     return value
+
+
+WEB_SEARCH_MAX_RESULTS = 25
+WEB_SEARCH_DEFAULT_RESULTS = 10
+WEB_SEARCH_TEXT_CHAR_LIMIT = 4000
+MAX_WEB_DOMAINS = 25
+
+
+class WebSearchType(str, Enum):
+    auto = "auto"
+    fast = "fast"
+    instant = "instant"
+
+
+class WebSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    query: str = Field(min_length=1, max_length=2000)
+    num_results: int = Field(
+        default=WEB_SEARCH_DEFAULT_RESULTS, ge=1, le=WEB_SEARCH_MAX_RESULTS
+    )
+    type: WebSearchType = WebSearchType.auto
+    include_domains: str = Field(default="", max_length=2000)
+    exclude_domains: str = Field(default="", max_length=2000)
+    include_text: bool = False
+    text_char_limit: int = Field(
+        default=WEB_SEARCH_TEXT_CHAR_LIMIT, ge=500, le=TRUNCATE_MAX
+    )
+
+    def _parse_domains(self, raw: str, field: str) -> list[str]:
+        values = [item.strip() for item in raw.split(",") if item.strip()]
+        if len(values) > MAX_WEB_DOMAINS:
+            raise HubbleError(422, f"{field} accepts at most {MAX_WEB_DOMAINS} values")
+        cleaned: list[str] = []
+        for value in values:
+            host = value.lower()
+            for prefix in ("https://", "http://"):
+                if host.startswith(prefix):
+                    host = host[len(prefix) :]
+            host = host.strip("/").strip()
+            if host and host not in cleaned:
+                cleaned.append(host)
+        return cleaned
+
+    def parsed_include_domains(self) -> list[str]:
+        return self._parse_domains(self.include_domains, "include_domains")
+
+    def parsed_exclude_domains(self) -> list[str]:
+        return self._parse_domains(self.exclude_domains, "exclude_domains")
+
+
+class WebSearchItem(BaseModel):
+    title: str
+    url: str
+    published_date: str | None = None
+    author: str | None = None
+    score: float | None = None
+    highlights: list[str] = Field(default_factory=list)
+    text: str | None = None
+
+
+class WebSearchResult(BaseModel):
+    query: str
+    type: str
+    returned: int
+    results: list[WebSearchItem] = Field(default_factory=list)
+
+
+class WebFetchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    url: str = Field(min_length=1, max_length=2000)
+    char_limit_overide: bool = False
+    highlights_query: str | None = Field(default=None, max_length=2000)
+
+    def parsed_url(self) -> str:
+        value = self.url.strip()
+        parsed = urlparse(value)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise HubbleError(
+                422, "url must be an absolute http or https URL (e.g. https://...)"
+            )
+        return value
+
+
+class WebFetchResult(BaseModel):
+    url: str
+    title: str
+    content: str
+    truncated: bool
+    char_limit: int
+    full_length: int
+    published_date: str | None = None
+    author: str | None = None
+    highlights: list[str] = Field(default_factory=list)

@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 
 import docs as docs_module
 import forum as forum_module
+import web as web_module
 import wiki as wiki_module
 from favicon import register_favicon_routes
 from core import (
@@ -26,6 +27,10 @@ from core import (
     HubbleError,
     Source,
     SourceResult,
+    WebFetchRequest,
+    WebFetchResult,
+    WebSearchRequest,
+    WebSearchResult,
     render_forum_posts,
     normalize_forum_article,
     truncate_text,
@@ -404,6 +409,49 @@ async def get_article(payload: GetArticleRequest, request: Request):
         )
         raise HTTPException(
             status_code=500, detail="internal error while reading article"
+        ) from exc
+
+
+@app.post("/web-search", response_model=WebSearchResult)
+async def web_search(payload: WebSearchRequest, request: Request):
+    settings: Settings = request.app.state.settings
+    user_id = _authorized_user(request, settings)
+
+    logger.info(
+        "web_search start user=%s type=%s num_results=%s",
+        user_id,
+        payload.type.value,
+        payload.num_results,
+    )
+    try:
+        return await run_in_threadpool(web_module.search, payload)
+    except HubbleError as exc:
+        logger.exception(
+            "web_search failed user=%s status=%s", user_id, exc.status_code
+        )
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except Exception as exc:
+        logger.exception("web_search crashed user=%s", user_id)
+        raise HTTPException(
+            status_code=500, detail="internal error while searching the web"
+        ) from exc
+
+
+@app.post("/web-fetch", response_model=WebFetchResult)
+async def web_fetch(payload: WebFetchRequest, request: Request):
+    settings: Settings = request.app.state.settings
+    user_id = _authorized_user(request, settings)
+
+    logger.info("web_fetch start user=%s url=%s", user_id, payload.url)
+    try:
+        return await run_in_threadpool(web_module.fetch, payload)
+    except HubbleError as exc:
+        logger.exception("web_fetch failed user=%s status=%s", user_id, exc.status_code)
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except Exception as exc:
+        logger.exception("web_fetch crashed user=%s", user_id)
+        raise HTTPException(
+            status_code=500, detail="internal error while fetching the page"
         ) from exc
 
 
