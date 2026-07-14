@@ -16,6 +16,7 @@ import {
 } from "@/lib/openrouter-reasoning";
 import { applyImageContextWindow, isOpenAiModel } from "@/lib/image-context";
 import { offloadImagesInMessages } from "@/lib/ephemeral-offload";
+import { reconcileDanglingToolCalls } from "@/lib/reconcile-tool-parts";
 import { RESUMABLE_STREAM_ID_HEADER } from "assistant-stream/resumable";
 
 import { extractReadableError } from "@/lib/error-message";
@@ -212,9 +213,12 @@ export async function POST(req: Request) {
     : baseModel;
 
   const modelMessages = await offloadImagesInMessages(
-    applyImageContextWindow(await convertToModelMessages(uiMessages), {
-      openAiDetail: isOpenAiModel(selectedModel),
-    }),
+    applyImageContextWindow(
+      await convertToModelMessages(reconcileDanglingToolCalls(uiMessages)),
+      {
+        openAiDetail: isOpenAiModel(selectedModel),
+      },
+    ),
     { sub: userId, accessToken: auth.token },
   );
 
