@@ -629,9 +629,7 @@ class SchemaFileContractTests(HostControlTestCase):
         self.assertEqual("array", whitelist["type"])
         self.assertEqual(1, whitelist["minItems"])
         self.assertIs(whitelist["uniqueItems"], True)
-        self.assertEqual(
-            "#/$defs/nonEmptyString", whitelist["items"]["$ref"]
-        )
+        self.assertEqual("#/$defs/nonEmptyString", whitelist["items"]["$ref"])
 
 
 class WorkflowSafetyTests(HostControlTestCase):
