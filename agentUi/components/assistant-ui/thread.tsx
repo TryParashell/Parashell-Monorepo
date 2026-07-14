@@ -51,6 +51,10 @@ import { Separator } from "@/components/ui/separator";
 import { DocumentMentionPopover } from "@/components/assistant-ui/document-mention-popover";
 import { ErrorToastViewport } from "@/components/assistant-ui/error-toast";
 import { UserMenu } from "@/components/auth/user-menu";
+import {
+  SubagentPanel,
+  SubagentPanelToggle,
+} from "@/components/subagents/subagent-panel";
 import { Backlight } from "@/components/magicui/backlight";
 import { ShineBorder } from "@/components/magicui/shine-border";
 import {
@@ -84,6 +88,7 @@ function ThreadTopBar() {
       <div className="@container flex h-9 items-center gap-2 border-b bg-background/55 px-3 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/40">
         <ChatTitle />
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          <SubagentPanelToggle />
           <ChatsCommand />
           <Separator orientation="vertical" className="self-stretch" />
           <UserMenu />
@@ -106,6 +111,7 @@ export function Thread() {
       }
     >
       <ThreadTopBar />
+      <SubagentPanel />
       <ThreadPrimitive.Viewport
         turnAnchor="top"
         autoScroll

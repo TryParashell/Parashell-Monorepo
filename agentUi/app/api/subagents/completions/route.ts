@@ -1,0 +1,214 @@
+import { createOpenAI } from "@ai-sdk/openai";
+import {
+  streamText,
+  convertToModelMessages,
+  stepCountIs,
+  wrapLanguageModel,
+  extractReasoningMiddleware,
+  generateId,
+} from "ai";
+import type { UIMessage } from "ai";
+import { frontendTools } from "@assistant-ui/react-ai-sdk";
+
+import {
+  createReasoningFetch,
+  type ReasoningEffort,
+} from "@/lib/openrouter-reasoning";
+import { applyImageContextWindow, isOpenAiModel } from "@/lib/image-context";
+import { offloadImagesInMessages } from "@/lib/ephemeral-offload";
+import { reconcileDanglingToolCalls } from "@/lib/reconcile-tool-parts";
+
+import { extractReadableError } from "@/lib/error-message";
+import {
+  INSUFFICIENT_CREDITS_MARKER,
+  extractCreditMessage,
+  isInsufficientCreditsError,
+} from "@/lib/billing-error";
+import { authenticateRequest } from "@/lib/auth/access-token";
+import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
+import {
+  claimInjections,
+  getBranchTranscript,
+  getSubagent,
+  saveSubagentMessages,
+} from "@/lib/subagents/store.server";
+
+export const runtime = "nodejs";
+export const maxDuration = 1000;
+
+const VALID_EFFORTS: ReasoningEffort[] = [
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+function composeSystem(subagentSystem: string): string {
+  return subagentSystem.trim();
+}
+
+export async function POST(req: Request) {
+  const auth = await authenticateRequest(req);
+  if (!auth.ok) {
+    return auth.response;
+  }
+
+  const userId = auth.userId;
+
+  const {
+    subagentId,
+    message,
+    parentId,
+    tools,
+  }: {
+    subagentId?: string;
+    message?: UIMessage;
+    parentId?: string | null;
+    tools?: Parameters<typeof frontendTools>[0];
+  } = await req.json();
+
+  if (typeof subagentId !== "string" || subagentId.length === 0) {
+    return new Response(
+      JSON.stringify({ error: "A subagentId is required." }),
+      {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      },
+    );
+  }
+
+  const subagent = await getSubagent(userId, subagentId);
+  if (!subagent) {
+    return new Response(
+      JSON.stringify({ error: "You do not have access to this subagent." }),
+      { status: 403, headers: { "content-type": "application/json" } },
+    );
+  }
+
+  if (subagent.status === "killed") {
+    return new Response(
+      JSON.stringify({ error: "This subagent has been stopped." }),
+      { status: 409, headers: { "content-type": "application/json" } },
+    );
+  }
+
+  if (!message) {
+    return new Response(JSON.stringify({ error: "No message to process." }), {
+      status: 400,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  const ancestors = await getBranchTranscript(
+    userId,
+    subagentId,
+    parentId ?? null,
+  );
+
+  const injections = await claimInjections(userId, subagentId);
+  const injectionMessages: UIMessage[] = injections.map((injection) => ({
+    id: injection.id,
+    role: "user",
+    parts: [
+      {
+        type: "text",
+        text: `[Context injected by the parent agent]\n${injection.content}`,
+      },
+    ],
+  }));
+
+  const uiMessages: UIMessage[] = [...ancestors, message, ...injectionMessages];
+
+  await saveSubagentMessages(userId, subagentId, [
+    { message, parentId: parentId ?? null },
+    ...injectionMessages.map((injectionMessage, index) => ({
+      message: injectionMessage,
+      parentId: index === 0 ? message.id : injectionMessages[index - 1].id,
+    })),
+  ]);
+
+  const effort: ReasoningEffort = VALID_EFFORTS.includes(
+    subagent.reasoningEffort as ReasoningEffort,
+  )
+    ? (subagent.reasoningEffort as ReasoningEffort)
+    : "medium";
+  const reasoningEnabled = subagent.reasoningEffort !== "off";
+
+  let openAiBaseUrl: string;
+  try {
+    openAiBaseUrl = await resolveOpenAiBaseUrl();
+  } catch (err) {
+    return new Response(
+      JSON.stringify({
+        error: `Could not resolve the completions API from HostControl: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      }),
+      { status: 503, headers: { "content-type": "application/json" } },
+    );
+  }
+
+  const openai = createOpenAI({
+    apiKey: auth.token,
+    baseURL: openAiBaseUrl,
+    headers: {
+      "X-Parashell-User-Id": userId,
+      "X-Parashell-Auth-Provider": "workos",
+    },
+    fetch: createReasoningFetch(reasoningEnabled, effort),
+  });
+
+  const baseModel = openai.chat(subagent.modelId);
+  const languageModel = reasoningEnabled
+    ? wrapLanguageModel({
+        model: baseModel,
+        middleware: extractReasoningMiddleware({ tagName: "think" }),
+      })
+    : baseModel;
+
+  const lastMessageId = uiMessages[uiMessages.length - 1].id;
+  const previousMessageId =
+    uiMessages.length >= 2 ? uiMessages[uiMessages.length - 2].id : null;
+
+  const modelMessages = await offloadImagesInMessages(
+    applyImageContextWindow(
+      await convertToModelMessages(reconcileDanglingToolCalls(uiMessages)),
+      { openAiDetail: isOpenAiModel(subagent.modelId) },
+    ),
+    { sub: userId, accessToken: auth.token },
+  );
+
+  const result = streamText({
+    model: languageModel,
+    system: composeSystem(subagent.systemPrompt),
+    messages: modelMessages,
+    providerOptions: { openai: { user: userId } },
+    tools: { ...frontendTools(tools ?? {}) },
+    stopWhen: stepCountIs(10),
+  });
+
+  return result.toUIMessageStreamResponse({
+    sendReasoning: true,
+    onError: (error) =>
+      isInsufficientCreditsError(error)
+        ? `${INSUFFICIENT_CREDITS_MARKER}${extractCreditMessage(error)}`
+        : extractReadableError(error),
+    originalMessages: uiMessages,
+    generateMessageId: generateId,
+    onFinish: async ({ responseMessage }) => {
+      const responseParentId =
+        responseMessage.id === lastMessageId
+          ? previousMessageId
+          : lastMessageId;
+      try {
+        await saveSubagentMessages(userId, subagentId, [
+          { message: responseMessage, parentId: responseParentId },
+        ]);
+      } catch (err) {
+        console.error("[subagent] failed to persist response message", err);
+      }
+    },
+  });
+}
