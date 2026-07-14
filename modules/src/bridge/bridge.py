@@ -1507,6 +1507,14 @@ class ParashellConnection:
     def check_screenshot_support(self) -> dict[str, Any]:
         return self.server.check_screenshot_support()
 
+    def run_toolbar_operation(
+        self,
+        tool_name: str,
+        color: list[float] | None = None,
+        clear: bool = False,
+    ) -> dict[str, Any]:
+        return self.server.run_toolbar_operation(tool_name, color, clear)
+
 
 @dataclass
 class ServerState:

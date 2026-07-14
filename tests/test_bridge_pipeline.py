@@ -252,9 +252,11 @@ def test_bridge_runtime_tool_loader_registers_every_tool(
     sys.modules.pop("bridge", None)
 
     bridge = importlib.import_module("bridge")
+    from toolbar_catalog import TOOLBAR_OPERATIONS
 
     registered = {tool.__name__ for tool in bridge.mcp.tools}
     expected = {node.name for _, node in TOOL_FUNCTIONS}
+    expected.update(operation["tool_name"] for operation in TOOLBAR_OPERATIONS)
     missing_modules = [
         tool_file.stem for tool_file in TOOL_FILES if tool_file.stem not in sys.modules
     ]
