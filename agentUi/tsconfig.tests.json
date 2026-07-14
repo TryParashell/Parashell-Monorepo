@@ -17,6 +17,7 @@
     "lib/openrouter-reasoning.ts",
     "lib/tool-display.ts",
     "lib/billing-error.ts",
+    "lib/subagents/transcript.ts",
     "tests/**/*.test.ts"
   ]
 }

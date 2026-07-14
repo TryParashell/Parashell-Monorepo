@@ -18,10 +18,14 @@ import { useSelectionContext } from "@/lib/use-selection-context";
 import { useChatTitleTool } from "@/lib/chat-title-tool";
 import { useFollowUpTool } from "@/lib/follow-up-tool";
 import { useWaitTool } from "@/lib/wait-tool";
+import { useSubagentTools } from "@/lib/subagents/tools";
 import { useChatSessionHydration } from "@/lib/chat-session-sync";
 import { useErrorToastStore } from "@/lib/error-toast-store";
+import { SubagentManager } from "@/components/subagents/subagent-manager";
 
 const resumableStorage = createResumableSessionStorage();
+
+const PARENT_SUBAGENT_SCOPE = { depth: 0, parentSubagentId: null } as const;
 
 export function RuntimeProvider({ children }: { children: React.ReactNode }) {
   const selectedModelRef = React.useRef<string | null>(
@@ -131,10 +135,12 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
   useChatTitleTool(runtime);
   useFollowUpTool(runtime);
   useWaitTool(runtime);
+  useSubagentTools(runtime, PARENT_SUBAGENT_SCOPE);
   useChatSessionHydration();
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
+      <SubagentManager />
       {children}
     </AssistantRuntimeProvider>
   );

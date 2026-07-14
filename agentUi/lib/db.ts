@@ -141,6 +141,63 @@ async function ensureSchema(sql: Sql): Promise<void> {
     END
     $heal_empty_ids$;
   `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS "subagents" (
+      "id" varchar(255) PRIMARY KEY,
+      "chat_id" varchar(255) NOT NULL,
+      "user_id" varchar(255) NOT NULL,
+      "parent_subagent_id" varchar(255),
+      "depth" integer NOT NULL DEFAULT 1,
+      "label" varchar(255) NOT NULL,
+      "system_prompt" text NOT NULL,
+      "user_prompt" text NOT NULL,
+      "model_id" varchar(255) NOT NULL,
+      "reasoning_effort" varchar(32) NOT NULL DEFAULT 'medium',
+      "status" varchar(32) NOT NULL DEFAULT 'pending',
+      "summary" text,
+      "error" text,
+      "head_id" varchar(255),
+      "created_at" timestamp with time zone NOT NULL DEFAULT now(),
+      "updated_at" timestamp with time zone NOT NULL DEFAULT now()
+    )
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS "subagents_chat_id_created_at_idx"
+      ON "subagents" ("chat_id", "created_at" ASC)
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS "subagents_parent_idx"
+      ON "subagents" ("parent_subagent_id")
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS "subagent_messages" (
+      "subagent_id" varchar(255) NOT NULL,
+      "id" varchar(255) NOT NULL,
+      "parent_id" varchar(255),
+      "position" integer NOT NULL,
+      "role" varchar(32) NOT NULL,
+      "payload" jsonb NOT NULL,
+      "created_at" timestamp with time zone NOT NULL DEFAULT now(),
+      PRIMARY KEY ("subagent_id", "id")
+    )
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS "subagent_messages_subagent_id_position_idx"
+      ON "subagent_messages" ("subagent_id", "position")
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS "subagent_injections" (
+      "id" varchar(255) PRIMARY KEY,
+      "subagent_id" varchar(255) NOT NULL,
+      "content" text NOT NULL,
+      "consumed" boolean NOT NULL DEFAULT false,
+      "created_at" timestamp with time zone NOT NULL DEFAULT now()
+    )
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS "subagent_injections_subagent_id_idx"
+      ON "subagent_injections" ("subagent_id", "created_at" ASC)
+  `;
 }
 
 export async function getSql(): Promise<Sql> {
