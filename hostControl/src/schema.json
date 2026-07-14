@@ -59,7 +59,7 @@
           "$ref": "#/$defs/plainService"
         },
         "obs": {
-          "$ref": "#/$defs/plainService"
+          "$ref": "#/$defs/observerService"
         }
       }
     }
@@ -210,6 +210,41 @@
           "properties": {
             "report_path": {
               "$ref": "#/$defs/path"
+            }
+          }
+        }
+      }
+    },
+    "observerService": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "desc", "host", "ver", "extra_data"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "desc": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "host": {
+          "$ref": "#/$defs/host"
+        },
+        "ver": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extra_data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["toolWhitelist"],
+          "properties": {
+            "toolWhitelist": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/nonEmptyString"
+              }
             }
           }
         }

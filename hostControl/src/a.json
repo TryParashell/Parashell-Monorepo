@@ -53,7 +53,15 @@
       "name": "observer",
       "desc": "Summarizes large bridge tool outputs into scoped Markdown",
       "host": "api7.parashell.cloud",
-      "ver": 0
+      "ver": 0,
+      "extra_data": {
+        "toolWhitelist": [
+          "gather_context",
+          "get_article",
+          "report_issue",
+          "suggest_feature"
+        ]
+      }
     },
     "wos": {
       "name": "oauth",
