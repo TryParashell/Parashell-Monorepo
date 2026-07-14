@@ -964,6 +964,170 @@ def test_delete_object_tool_sends_transaction_and_success_message(
     assert response[1].type == "image"
 
 
+class _FakeParashellForRecompute:
+    def __init__(self, result: dict[str, object], screenshot: str | None) -> None:
+        self.result = result
+        self.status_result: dict[str, object] | None = None
+        self.screenshot = screenshot
+        self.calls: list[tuple[str, tuple[object, ...]]] = []
+
+    def recompute_document(
+        self,
+        doc_name: str | None,
+        force: bool,
+        clear_redo: bool,
+        soft_timeout: float | None = None,
+        async_threshold: float | None = None,
+    ) -> dict[str, object]:
+        self.calls.append(
+            (
+                "recompute_document",
+                (doc_name, force, clear_redo, soft_timeout, async_threshold),
+            )
+        )
+        return self.result
+
+    def recompute_status(self, job_id: str) -> dict[str, object]:
+        self.calls.append(("recompute_status", (job_id,)))
+        return self.status_result or {}
+
+    def get_active_screenshot(self) -> str | None:
+        self.calls.append(("get_active_screenshot", ()))
+        return self.screenshot
+
+
+def test_recompute_document_tool_reports_complete_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("recompute_document")
+    fake = _FakeParashellForRecompute(
+        {
+            "success": True,
+            "status": "complete",
+            "objects_total": 3,
+            "objects_recomputed": 3,
+            "elapsed_seconds": 0.4,
+            "results": [
+                {
+                    "document": "Turbofan",
+                    "objects_recomputed": 3,
+                    "unhealthy_count": 0,
+                }
+            ],
+        },
+        None,
+    )
+    monkeypatch.setattr(module, "get_parashell_connection", lambda: fake)
+    module.state.only_text_feedback = True
+
+    response = module.recompute_document(None, "Turbofan", True, False)
+
+    assert fake.calls[0] == (
+        "recompute_document",
+        ("Turbofan", True, False, None, None),
+    )
+    assert "Recompute complete" in response[0].text
+    assert "3" in response[0].text
+
+
+def test_recompute_document_tool_reports_soft_timeout_with_stuck_object(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("recompute_document")
+    fake = _FakeParashellForRecompute(
+        {
+            "success": True,
+            "status": "timed_out",
+            "soft_timeout": 12.0,
+            "objects_total": 40,
+            "objects_recomputed": 17,
+            "elapsed_seconds": 12.1,
+            "stuck_on": {
+                "document": "Turbofan",
+                "name": "Sheet",
+                "type_id": "Spreadsheet::Sheet",
+            },
+            "results": [],
+        },
+        None,
+    )
+    monkeypatch.setattr(module, "get_parashell_connection", lambda: fake)
+    module.state.only_text_feedback = True
+
+    response = module.recompute_document(None, "Turbofan", True, False)
+
+    text = response[0].text
+    assert "soft timeout" in text.lower()
+    assert "Sheet" in text
+    assert "Spreadsheet::Sheet" in text
+
+
+def test_recompute_document_tool_reports_running_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("recompute_document")
+    fake = _FakeParashellForRecompute(
+        {
+            "success": True,
+            "status": "running",
+            "job_id": "job-123",
+            "objects_total": 500,
+            "objects_recomputed": 120,
+            "elapsed_seconds": 15.0,
+            "results": [],
+        },
+        None,
+    )
+    monkeypatch.setattr(module, "get_parashell_connection", lambda: fake)
+    module.state.only_text_feedback = True
+
+    response = module.recompute_document(None, None, True, False)
+
+    text = response[0].text
+    assert "job-123" in text
+    assert "recompute_status" in text
+
+
+def test_recompute_status_tool_reports_progress(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("recompute_status")
+    fake = _FakeParashellForRecompute({}, None)
+    fake.status_result = {
+        "success": True,
+        "status": "running",
+        "job_id": "job-123",
+        "objects_total": 500,
+        "objects_recomputed": 240,
+        "current_object": "Fillet007",
+        "elapsed_seconds": 20.0,
+    }
+    monkeypatch.setattr(module, "get_parashell_connection", lambda: fake)
+
+    response = module.recompute_status(None, "job-123")
+
+    assert fake.calls[0] == ("recompute_status", ("job-123",))
+    text = response[0].text
+    assert "job-123" in text
+    assert "Fillet007" in text
+
+
+def test_recompute_status_tool_reports_missing_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("recompute_status")
+    fake = _FakeParashellForRecompute({}, None)
+    fake.status_result = {
+        "success": False,
+        "error": "No recompute job with id 'nope'.",
+    }
+    monkeypatch.setattr(module, "get_parashell_connection", lambda: fake)
+
+    response = module.recompute_status(None, "nope")
+
+    assert "Failed to get recompute status" in response[0].text
+
+
 def test_calc_evaluate_tool_returns_strict_json_from_calcinator_stub() -> None:
     module = _load_tool_module("calc_evaluate")
 

@@ -2187,6 +2187,338 @@ class _DeferredGuiTask:
         self.fn = fn
 
 
+RECOMPUTE_DEFAULT_SOFT_TIMEOUT = 12.0
+RECOMPUTE_DEFAULT_ASYNC_THRESHOLD = 15.0
+RECOMPUTE_MIN_SOFT_TIMEOUT = 0.5
+RECOMPUTE_SLICE_BUDGET = 0.4
+RECOMPUTE_JOB_TTL = 900.0
+RECOMPUTE_JOB_LIMIT = 64
+
+_recompute_jobs: dict[str, dict[str, Any]] = {}
+_recompute_jobs_lock = threading.Lock()
+
+
+def _recompute_env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return default
+    return value if value > 0 else default
+
+
+def _resolve_recompute_soft_timeout(value: float | None) -> float:
+    if value is None:
+        value = _recompute_env_float(
+            "PARASHELL_RECOMPUTE_SOFT_TIMEOUT", RECOMPUTE_DEFAULT_SOFT_TIMEOUT
+        )
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        value = RECOMPUTE_DEFAULT_SOFT_TIMEOUT
+    return max(RECOMPUTE_MIN_SOFT_TIMEOUT, value)
+
+
+def _resolve_recompute_async_threshold(value: float | None) -> float:
+    if value is None:
+        value = _recompute_env_float(
+            "PARASHELL_RECOMPUTE_ASYNC_THRESHOLD", RECOMPUTE_DEFAULT_ASYNC_THRESHOLD
+        )
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        value = RECOMPUTE_DEFAULT_ASYNC_THRESHOLD
+    return max(RECOMPUTE_MIN_SOFT_TIMEOUT, value)
+
+
+def _prune_recompute_jobs_locked() -> None:
+    now = time.monotonic()
+    stale = [
+        job_id
+        for job_id, job in _recompute_jobs.items()
+        if job["status"] in ("complete", "error", "timed_out")
+        and (now - job["_updated_monotonic"]) > RECOMPUTE_JOB_TTL
+    ]
+    for job_id in stale:
+        _recompute_jobs.pop(job_id, None)
+    if len(_recompute_jobs) > RECOMPUTE_JOB_LIMIT:
+        finished = sorted(
+            (job["_updated_monotonic"], job_id)
+            for job_id, job in _recompute_jobs.items()
+            if job["status"] in ("complete", "error", "timed_out")
+        )
+        while len(_recompute_jobs) > RECOMPUTE_JOB_LIMIT and finished:
+            _, job_id = finished.pop(0)
+            _recompute_jobs.pop(job_id, None)
+
+
+def _new_recompute_job(
+    doc_name: str | None,
+    force: bool,
+    clear_redo: bool,
+    soft_timeout: float,
+) -> dict[str, Any]:
+    job_id = _uuid7()
+    now = time.monotonic()
+    job: dict[str, Any] = {
+        "job_id": job_id,
+        "status": "pending",
+        "doc_name": doc_name,
+        "force": force,
+        "clear_redo": clear_redo,
+        "soft_timeout": soft_timeout,
+        "created_at": _now_iso(),
+        "objects_total": 0,
+        "objects_recomputed": 0,
+        "current_object": None,
+        "stuck_on": None,
+        "results": [],
+        "elapsed_seconds": 0.0,
+        "error": None,
+        "detail": None,
+        "_state": None,
+        "_started_monotonic": now,
+        "_updated_monotonic": now,
+    }
+    with _recompute_jobs_lock:
+        _prune_recompute_jobs_locked()
+        _recompute_jobs[job_id] = job
+    return job
+
+
+_RECOMPUTE_PUBLIC_KEYS = (
+    "job_id",
+    "status",
+    "doc_name",
+    "force",
+    "clear_redo",
+    "soft_timeout",
+    "created_at",
+    "objects_total",
+    "objects_recomputed",
+    "current_object",
+    "stuck_on",
+    "results",
+    "elapsed_seconds",
+    "error",
+    "detail",
+)
+
+
+def _recompute_job_public(job: dict[str, Any]) -> dict[str, Any]:
+    payload = {k: job.get(k) for k in _RECOMPUTE_PUBLIC_KEYS}
+    payload["success"] = job["status"] != "error"
+    return payload
+
+
+def _recompute_job_snapshot(job_id: str) -> dict[str, Any] | None:
+    with _recompute_jobs_lock:
+        job = _recompute_jobs.get(job_id)
+        if job is None:
+            return None
+        return _recompute_job_public(job)
+
+
+def _recompute_ordered_objects(doc):
+    try:
+        ordered = list(getattr(doc, "TopologicalSortedObjects", []) or [])
+        if ordered:
+            return ordered
+    except Exception:
+        pass
+    return list(doc.Objects)
+
+
+def _begin_recompute_state(job: dict[str, Any]) -> dict[str, Any] | str:
+    doc_name = job["doc_name"]
+    try:
+        if doc_name:
+            doc = FreeCAD.getDocument(doc_name)
+            if not doc:
+                return f"Document '{doc_name}' not found"
+            docs = [doc]
+        else:
+            docs = list(FreeCAD.listDocuments().values())
+            if not docs:
+                return "No open documents to recompute"
+    except Exception as e:
+        return f"recompute_document error: {e}"
+
+    doc_states: list[dict[str, Any]] = []
+    total = 0
+    for d in docs:
+        if job["clear_redo"]:
+            try:
+                d.clearRedos()
+            except Exception:
+                pass
+        ordered = _recompute_ordered_objects(d)
+        doc_states.append(
+            {
+                "document": d.Name,
+                "doc": d,
+                "objects": ordered,
+                "index": 0,
+                "recomputed": 0,
+                "errors": [],
+                "done": False,
+            }
+        )
+        total += len(ordered)
+
+    return {"docs": doc_states, "objects_total": total}
+
+
+def _recompute_one(doc, obj, force: bool) -> str | None:
+    try:
+        if not force:
+            needs = "Touched" in list(getattr(obj, "State", []) or [])
+            if not needs and hasattr(obj, "mustExecute"):
+                try:
+                    needs = bool(obj.mustExecute())
+                except Exception:
+                    needs = True
+            if not needs:
+                return None
+        doc.recomputeFeature(obj)
+        return None
+    except Exception as e:
+        return str(e)
+
+
+def _finalize_recompute_results(state: dict[str, Any]) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    for entry in state["docs"]:
+        d = entry["doc"]
+        unhealthy: list[dict[str, Any]] = []
+        try:
+            for o in d.Objects:
+                health = _object_health(o)
+                if not health.get("healthy", True):
+                    unhealthy.append(health)
+        except Exception:
+            pass
+        results.append(
+            {
+                "document": entry["document"],
+                "objects_recomputed": entry["recomputed"],
+                "object_count": len(entry["objects"]),
+                "unhealthy_count": len(unhealthy),
+                "unhealthy_objects": unhealthy,
+                "recompute_errors": entry["errors"],
+            }
+        )
+    return results
+
+
+def _advance_recompute(job: dict[str, Any], slice_deadline: float) -> bool:
+    state = job["_state"]
+    soft_deadline = job["_started_monotonic"] + job["soft_timeout"]
+
+    for entry in state["docs"]:
+        if entry["done"]:
+            continue
+        d = entry["doc"]
+        objects = entry["objects"]
+        while entry["index"] < len(objects):
+            now = time.monotonic()
+            if now >= soft_deadline:
+                obj = objects[entry["index"]]
+                job["stuck_on"] = {
+                    "document": entry["document"],
+                    "name": getattr(obj, "Name", "?"),
+                    "label": getattr(obj, "Label", getattr(obj, "Name", "?")),
+                    "type_id": getattr(obj, "TypeId", ""),
+                }
+                job["current_object"] = job["stuck_on"]["name"]
+                job["status"] = "timed_out"
+                job["results"] = _finalize_recompute_results(state)
+                job["detail"] = (
+                    f"Soft timeout of {job['soft_timeout']:.1f}s hit while about to "
+                    f"recompute '{job['stuck_on']['name']}' "
+                    f"({job['stuck_on']['type_id']}). "
+                    f"{job['objects_recomputed']} of {state['objects_total']} "
+                    "object(s) recomputed."
+                )
+                job["_updated_monotonic"] = now
+                return True
+            if now >= slice_deadline:
+                job["_updated_monotonic"] = now
+                return False
+
+            obj = objects[entry["index"]]
+            job["current_object"] = getattr(obj, "Name", "?")
+            err = _recompute_one(d, obj, job["force"])
+            if err is not None:
+                entry["errors"].append(
+                    {"object": getattr(obj, "Name", "?"), "error": err}
+                )
+            else:
+                entry["recomputed"] += 1
+                job["objects_recomputed"] += 1
+            entry["index"] += 1
+        entry["done"] = True
+
+    job["current_object"] = None
+    job["status"] = "complete"
+    job["results"] = _finalize_recompute_results(state)
+    job["detail"] = (
+        f"Recompute complete: {job['objects_recomputed']} of "
+        f"{state['objects_total']} object(s) recomputed."
+    )
+    job["_updated_monotonic"] = time.monotonic()
+    return True
+
+
+def _schedule_recompute_resume(job_id: str) -> None:
+    def resume(_response_slot):
+        with _recompute_jobs_lock:
+            job = _recompute_jobs.get(job_id)
+        if job is None or job["status"] != "running":
+            return
+        slice_deadline = time.monotonic() + RECOMPUTE_SLICE_BUDGET
+        finished = _advance_recompute(job, slice_deadline)
+        job["elapsed_seconds"] = round(time.monotonic() - job["_started_monotonic"], 3)
+        if not finished:
+            _schedule_recompute_resume(job_id)
+
+    rpc_request_queue.put(_DeferredGuiTask(resume))
+
+
+def _run_recompute_slice(
+    job: dict[str, Any], response_slot, async_threshold: float
+) -> None:
+    if job["_state"] is None:
+        begin = _begin_recompute_state(job)
+        if isinstance(begin, str):
+            job["status"] = "error"
+            job["error"] = begin
+            job["_updated_monotonic"] = time.monotonic()
+            response_slot.put(_recompute_job_public(job))
+            return
+        job["_state"] = begin
+        job["objects_total"] = begin["objects_total"]
+        job["status"] = "running"
+
+    slice_deadline = job["_started_monotonic"] + async_threshold
+    finished = _advance_recompute(job, slice_deadline)
+    job["elapsed_seconds"] = round(time.monotonic() - job["_started_monotonic"], 3)
+
+    if finished:
+        response_slot.put(_recompute_job_public(job))
+        return
+
+    job["detail"] = (
+        f"Recompute still running after {async_threshold:.1f}s; "
+        f"{job['objects_recomputed']} of {job['objects_total']} object(s) done. "
+        f"Poll recompute_status with job_id '{job['job_id']}'."
+    )
+    response_slot.put(_recompute_job_public(job))
+    _schedule_recompute_resume(job["job_id"])
+
+
 def process_gui_tasks():
     global _gui_tasks_running
     if _gui_tasks_running:

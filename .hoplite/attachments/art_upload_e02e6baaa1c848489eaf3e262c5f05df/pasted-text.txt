@@ -1,0 +1,57 @@
+fix the following agent reported errors, possibly bridge (modules/src/bridge), agentui (agentUi), backend (backend/) related, investigate, then fix. then pr it, do not wait for me to tell you to make a massive change, i dont want that constant asking, then just pr it, DO NOT ASK ME FOR PERMISSION, JUST DO IT, also smoke test the shit out of it locally: > Filed automatically by the Parashell agent via Reception.
+
+Requester
+Email: odin@glynn.cc
+WorkOS user id: user_01KXBYQ0JRVD8RB3ZKSVSJHNT5
+Requested at: 2026-07-14 02:29:12 UTC
+Classification
+Area: performance
+Expected impact: moderate
+Summary
+recompute_document(force=true) has no visible progress reporting and no internal timeout/circuit-breaker, so a slow or stuck recompute (e.g. spreadsheet formula chains, large object counts) looks identical to a hang from the caller's side - the agent has to blind-cancel and guess at the cause.
+
+Problem this solves
+When a recompute takes a long time or gets stuck, the tool gives zero feedback until it either finishes or the caller gives up waiting. This makes it impossible to distinguish 'still working on a big model' from 'genuinely hung', forces manual interruption, and leaves the agent unable to report a precise root cause back to the user.
+
+Proposed solution
+Add an internal soft timeout (configurable) to recompute_document that, if exceeded, returns a partial-progress report (objects recomputed so far, which object it was stuck on, touched/dependency state) instead of hanging silently. Optionally support incremental/streaming status for long recomputes so the caller can poll instead of blocking indefinitely.
+
+Use cases
+Large parametric assemblies with many chained spreadsheet expressions
+Complex feature trees where a single object's recompute is unexpectedly slow
+Agent-driven workflows that need to fail fast and report a specific stuck object rather than hanging
+Alternatives considered
+Caller-side timeout wrapping (already effectively what happened here via manual cancel), but that loses all diagnostic info about where the recompute stalled.
+
+Filed automatically by the Parashell agent via Reception.
+
+Reporter
+Email: odin@glynn.cc
+WorkOS user id: user_01KXBYQ0JRVD8RB3ZKSVSJHNT5
+Reported at: 2026-07-14 02:28:59 UTC
+Classification
+Category: tool_failure
+Severity: medium
+Tool / operation: recompute_document
+Summary
+Calling recompute_document with force=true on a document containing only a Spreadsheet (no 3D geometry yet, ~38 aliased cells with a few chained formulas) never returned. No error, no partial result, no timeout message - the call was simply interrupted by the user after an extended wait.
+
+Actual behavior
+The tool call produced no output at all and had to be manually interrupted by the user. No exception, no partial recompute report, no indication of progress or failure.
+
+Expected behavior
+recompute_document should either complete within a reasonable time and report per-object health (as documented), or fail fast with a clear timeout/error message so the agent can react. It should never hang indefinitely with zero feedback.
+
+Reproduction steps
+Create a new document
+Create a Spreadsheet::Sheet
+Write ~38-40 key/value rows of aliased variables into columns A and B, including a few formula cells that reference other aliases (e.g. EngineLength = PlugStartX + PlugLength)
+Call recompute_document with doc_name set and force=true
+Document context
+Document: Turbofan
+Object count: 1
+Units: mm
+Error details
+No error text was returned by the tool; the call simply did not resolve and was cancelled by the user after a long wait. transaction_list for the document returned empty (no transaction was open), and is_file_saved confirmed the document remained saved and responsive afterward, suggesting the hang was isolated to the recompute call itself rather than the whole document/session.
+Agent assessment
+Suspect the force=true path is doing a full re-evaluation of every object (or every spreadsheet cell/expression edge) rather than only touched ones, and something in that pass - possibly formula/alias dependency resolution across the chained cells - is looping or blocking without yielding a response. Since the document had no Part/PartDesign geometry yet, the hang is most likely in spreadsheet expression re-evaluation, not solid geometry kernel work.
