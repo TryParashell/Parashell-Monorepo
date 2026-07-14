@@ -1519,6 +1519,17 @@ mcp = FastMCP(
 )
 
 
+_mcp_tool = mcp.tool
+
+
+def _tool_text_only(*args: Any, **kwargs: Any):
+    kwargs.setdefault("structured_output", False)
+    return _mcp_tool(*args, **kwargs)
+
+
+mcp.tool = _tool_text_only
+
+
 def _inject_looking_for_into_tools(server: FastMCP) -> None:
     tool_manager = getattr(server, "_tool_manager", None)
     if tool_manager is None or not hasattr(tool_manager, "list_tools"):
