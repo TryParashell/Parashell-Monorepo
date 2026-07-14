@@ -1,11 +1,11 @@
 import argparse
 import base64
 import importlib
-import importlib.machinery
 import io
 import json
 import logging
 import os
+import pkgutil
 import re
 import sys
 import urllib.error
@@ -1732,24 +1732,12 @@ _tools_loaded = False
 
 
 def _discover_importable_modules(directory: str) -> list[str]:
-    suffixes = tuple(importlib.machinery.SOURCE_SUFFIXES) + tuple(
-        sorted(importlib.machinery.EXTENSION_SUFFIXES, key=len, reverse=True)
+    importlib.invalidate_caches()
+    return sorted(
+        info.name
+        for info in pkgutil.iter_modules([directory])
+        if not info.name.startswith("_")
     )
-    seen: set[str] = set()
-    names: list[str] = []
-    for entry in sorted(os.listdir(directory)):
-        if entry.startswith("_"):
-            continue
-        stem = None
-        for suffix in suffixes:
-            if entry.endswith(suffix):
-                stem = entry[: -len(suffix)]
-                break
-        if stem is None or "." in stem or stem in seen:
-            continue
-        seen.add(stem)
-        names.append(stem)
-    return names
 
 
 def _load_tools() -> None:
@@ -1763,8 +1751,18 @@ def _load_tools() -> None:
     names = _discover_importable_modules(_TOOLS_DIR)
     if not names:
         raise RuntimeError(f"No Bridge tool modules found in {_TOOLS_DIR}")
+    loaded = 0
     for name in names:
-        importlib.import_module(name)
+        try:
+            importlib.import_module(name)
+        except ImportError as exc:
+            logger.warning(
+                "Skipping incompatible Bridge tool module '%s': %s", name, exc
+            )
+            continue
+        loaded += 1
+    if loaded == 0:
+        raise RuntimeError(f"No Bridge tool modules were importable in {_TOOLS_DIR}")
     _tools_loaded = True
 
 
