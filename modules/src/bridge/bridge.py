@@ -137,12 +137,20 @@ def _observer_summarize(text: str, looking_for: str) -> str | None:
     try:
         observer_url = _get_observer_url()
     except Exception as e:
-        logger.error(f"Observer endpoint resolution failed: {e}")
+        logger.error(
+            "Observer endpoint resolution failed (is service 'obs' in HostControl, "
+            "or set PARASHELL_OBSERVER_URL?): %s",
+            e,
+        )
         return None
     token = _observer_workos_access_token()
     if not token:
-        logger.info("Observer skipped: no signed-in Parashell user was found")
+        logger.warning(
+            "Observer skipped: no signed-in Parashell user token; cannot call %s",
+            observer_url,
+        )
         return None
+    logger.info("Observer: POST %s/ (%d chars)", observer_url, len(text))
     encoded = base64.b64encode(text.encode("utf-8")).decode("ascii")
     payload = json.dumps({"c": encoded, "l": looking_for}).encode("utf-8")
     request = urllib.request.Request(
@@ -310,9 +318,19 @@ def route_through_observer(response: ToolResponse, looking_for: str) -> ToolResp
     if total <= OBSERVER_OUTPUT_THRESHOLD:
         return response
     combined = "\n".join(response[i].text for i in text_indices)
+    logger.info(
+        "Observer: routing %d chars (threshold %d, lookingFor=%r)",
+        total,
+        OBSERVER_OUTPUT_THRESHOLD,
+        looking_for,
+    )
     markdown = _observer_summarize(combined, looking_for)
     if markdown is None:
+        logger.warning(
+            "Observer: no markdown returned; passing original %d chars through", total
+        )
         return response
+    logger.info("Observer: condensed %d chars into %d chars", total, len(markdown))
     rebuilt: ToolResponse = [TextContent(type="text", text=markdown)]
     for part in response:
         if not (isinstance(part, TextContent) and isinstance(part.text, str)):
@@ -1523,11 +1541,21 @@ def _inject_looking_for_into_tools(server: FastMCP) -> None:
             required.append("lookingFor")
 
 
+_observer_dispatch_installed = False
+
+
 def _install_observer_dispatch(server: FastMCP) -> None:
+    global _observer_dispatch_installed
     low_level = getattr(server, "_mcp_server", None)
     original_call_tool = getattr(server, "call_tool", None)
     if low_level is None or not callable(original_call_tool):
+        logger.warning(
+            "Observer dispatch NOT installed: FastMCP is missing _mcp_server or "
+            "call_tool; large tool outputs will not be routed to Observer"
+        )
         return
+
+    from mcp.types import CallToolResult
 
     @low_level.call_tool(validate_input=False)
     async def _call_tool_with_observer(name, arguments):
@@ -1535,7 +1563,9 @@ def _install_observer_dispatch(server: FastMCP) -> None:
         raw_looking_for = args.pop("lookingFor", None)
         error = _looking_for_error(raw_looking_for)
         if error is not None:
-            return [TextContent(type="text", text=error)]
+            return CallToolResult(
+                content=[TextContent(type="text", text=error)], isError=False
+            )
         looking_for = _normalize_looking_for(raw_looking_for)
         result = await original_call_tool(name, args)
         try:
@@ -1552,6 +1582,8 @@ def _install_observer_dispatch(server: FastMCP) -> None:
         except Exception as e:
             logger.error(f"Observer routing failed: {e}")
         return result
+
+    _observer_dispatch_installed = True
 
 
 _install_observer_dispatch(mcp)
@@ -1679,6 +1711,19 @@ def _load_tools() -> None:
 
 def main():
     _configure_standalone_logging()
+    logger.info(
+        "Observer dispatch installed: %s (routing tool outputs over %d chars)",
+        _observer_dispatch_installed,
+        OBSERVER_OUTPUT_THRESHOLD,
+    )
+    try:
+        logger.info("Observer endpoint resolved: %s", _get_observer_url())
+    except Exception as e:
+        logger.warning(
+            "Observer endpoint NOT resolvable at startup (service 'obs' in "
+            "HostControl or PARASHELL_OBSERVER_URL): %s",
+            e,
+        )
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--only-text-feedback", action="store_true", help="Only return text feedback"
