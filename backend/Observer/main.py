@@ -24,6 +24,8 @@ from core import (
 )
 from favicon import register_favicon_routes
 
+logger = logging.getLogger("uvicorn.error")
+
 
 _DEFAULT_HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 _HOSTCONTROL_SCHEMA = 1
@@ -139,7 +141,7 @@ def _compile_messages(
             tool_output=tool_output,
         )
     except Exception as exc:
-        logging.exception("failed to load prompt")
+        logger.exception("failed to load prompt")
         raise HTTPException(status_code=502, detail="failed to load prompt") from exc
     if isinstance(compiled, str):
         messages = [{"role": "user", "content": compiled}]
@@ -167,7 +169,7 @@ async def _run_inference(http_client: httpx.AsyncClient, settings: Settings, mes
             headers=headers,
         )
     except httpx.HTTPError as exc:
-        logging.exception("inference request failed")
+        logger.exception("inference request failed")
         raise HTTPException(status_code=502, detail="inference request failed") from exc
     if response.status_code >= 400:
         raise HTTPException(
@@ -177,7 +179,7 @@ async def _run_inference(http_client: httpx.AsyncClient, settings: Settings, mes
         data = response.json()
         content = data["choices"][0]["message"]["content"]
     except (ValueError, KeyError, IndexError, TypeError) as exc:
-        logging.exception("malformed inference response")
+        logger.exception("malformed inference response")
         raise HTTPException(
             status_code=502, detail="malformed inference response"
         ) from exc
