@@ -11,6 +11,9 @@ dependencies = [
     "uvicorn[standard]==0.34.0",
 ]
 
+[tool.uv]
+constraint-dependencies = ["pycparser<3"]
+
 [dependency-groups]
 dev = [
     "pytest",

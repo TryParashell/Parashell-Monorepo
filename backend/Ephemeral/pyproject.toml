@@ -9,3 +9,6 @@ dependencies = [
     "pyjwt[crypto]==2.13.0",
     "uvicorn[standard]==0.34.0",
 ]
+
+[tool.uv]
+constraint-dependencies = ["pycparser<3"]
