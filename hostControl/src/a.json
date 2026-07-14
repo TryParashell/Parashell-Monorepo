@@ -55,7 +55,10 @@
       "host": "api7.parashell.cloud",
       "ver": 0,
       "extra_data": {
-        "toolWhitelist": ["report_issue", "suggest_feature"]
+        "toolWhitelist": [
+          "report_issue",
+          "suggest_feature"
+        ]
       }
     },
     "wos": {
