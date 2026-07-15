@@ -22,15 +22,7 @@ def create_object(
     body_name: str | None = None,
     obj_properties: dict[str, Any] = None,
 ) -> list[TextContent | ImageContent]:
-    """Create a single object in a document.
-
-    For Sketcher::SketchObject and PartDesign::* features, pass ``body_name``
-    (a PartDesign::Body name or label) to create the object inside that body's
-    feature chain via the native ``body.newObject`` path. This wires Group, Tip
-    (for solid features), BaseFeature chaining, and visibility exactly like the
-    FreeCAD GUI, so the body's shape computes. Omitting ``body_name`` creates a
-    loose document object via ``doc.addObject`` (unchanged behavior).
-    """
+    """create a single object in a document"""
     try:
         obj_data = {
             "Name": obj_name,
