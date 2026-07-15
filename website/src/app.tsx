@@ -2,7 +2,6 @@ import { MetaProvider, Title, Meta, Link } from "@solidjs/meta";
 import { Router } from "@solidjs/router";
 import { FileRoutes } from "@solidjs/start/router";
 import { Suspense } from "solid-js";
-import { Font } from "@opencode-ai/ui/font";
 import "@ibm/plex/css/ibm-plex.css";
 import "./app.css";
 import { LanguageProvider } from "~/context/language";
@@ -18,7 +17,6 @@ function AppMeta() {
       <Link rel="icon" href="/favicon.ico" sizes="any" />
       <Link rel="icon" type="image/png" href="/favicon.png" />
       <Link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-      <Font />
     </>
   );
 }
