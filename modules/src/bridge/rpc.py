@@ -2631,7 +2631,6 @@ def _type_belongs_in_body(type_id: str) -> bool:
 
 
 def _resolve_body(doc, body_ident: str):
-    """Return the PartDesign::Body named/labeled by ``body_ident`` or raise."""
     ref, _ = _resolve_target(doc, body_ident)
     if ref is None:
         for candidate in doc.Objects:
@@ -2651,13 +2650,6 @@ def _resolve_body(doc, body_ident: str):
 
 
 def _create_object_in_body(doc, body, type_id: str, name: str):
-    """Create ``type_id`` inside ``body`` via the native ``newObject`` path.
-
-    ``Body.newObject`` funnels through ``Body::addObject``, which wires Group,
-    the ``_Body`` back-link, ``BaseFeature`` chaining, the ``Tip`` (for solid
-    features only), and PartDesign visibility exactly the way the FreeCAD GUI
-    does. ``doc.addObject`` skips all of that, leaving the body shape null.
-    """
     if not _type_belongs_in_body(type_id):
         raise ValueError(
             f"Type '{type_id}' cannot be created inside a PartDesign::Body; "
