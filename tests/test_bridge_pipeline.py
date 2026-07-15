@@ -1377,9 +1377,6 @@ class _FakeViewObject:
 
 
 def _make_value_types_serializable(rpc, monkeypatch: pytest.MonkeyPatch) -> None:
-    # The lightweight FreeCAD stub uses lambdas for Rotation/Placement, which are
-    # not valid isinstance() targets. Swap in real classes so _serialize_value
-    # can run over placeholder property values without raising TypeError.
     monkeypatch.setattr(rpc.FreeCAD, "Rotation", type("Rotation", (), {}))
     monkeypatch.setattr(rpc.FreeCAD, "Placement", type("Placement", (), {}))
 
@@ -1400,8 +1397,6 @@ def test_serialize_object_skips_view_object_when_gui_unsafe(
 ) -> None:
     rpc = _load_rpc_engine_module(monkeypatch)
     _make_value_types_serializable(rpc, monkeypatch)
-    # No GuiUp / no Qt application: GUI access must be treated as unsafe so the
-    # headless App-layer serialization never touches FreeCADGui.getDocument.
     monkeypatch.setattr(rpc, "_gui_access_safe", lambda: False)
 
     def _boom(*_a, **_k):
@@ -1421,8 +1416,6 @@ def test_serialize_object_includes_view_object_when_forced(
 ) -> None:
     rpc = _load_rpc_engine_module(monkeypatch)
     _make_value_types_serializable(rpc, monkeypatch)
-    # Even with GUI access flagged unsafe, an explicit opt-in serializes the
-    # ViewObject via the real headless-safe attribute reader.
     monkeypatch.setattr(rpc, "_gui_access_safe", lambda: False)
 
     result = rpc.serialize_object(_FakeCadObject(), include_view_object=True)
