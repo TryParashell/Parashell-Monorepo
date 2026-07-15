@@ -1,4 +1,2 @@
 export type DownloadPlatform =
-  | `darwin-${"x64" | "aarch64"}-dmg`
-  | "windows-x64-nsis"
-  | `linux-x64-${"deb" | "rpm" | "appimage"}`
+  "darwin-aarch64" | "windows-x64" | "linux-x64" | "linux-aarch64";

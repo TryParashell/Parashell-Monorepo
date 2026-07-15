@@ -25,13 +25,13 @@ function detectOS(): OS {
 function getDownloadPlatform(os: OS): DownloadPlatform {
   switch (os) {
     case "macOS":
-      return "darwin-aarch64-dmg";
+      return "darwin-aarch64";
     case "Windows":
-      return "windows-x64-nsis";
+      return "windows-x64";
     case "Linux":
-      return "linux-x64-deb";
+      return "linux-x64";
     default:
-      return "darwin-aarch64-dmg";
+      return "darwin-aarch64";
   }
 }
 
@@ -165,21 +165,7 @@ export default function Download() {
                   <span>{i18n.t("download.platform.macosAppleSilicon")}</span>
                 </div>
                 <a
-                  href={language.route(getDownloadHref("darwin-aarch64-dmg"))}
-                  data-component="action-button"
-                >
-                  {i18n.t("download.action.download")}
-                </a>
-              </div>
-              <div data-component="download-row">
-                <div data-component="download-info">
-                  <span data-slot="icon">
-                    <IconApple />
-                  </span>
-                  <span>{i18n.t("download.platform.macosIntel")}</span>
-                </div>
-                <a
-                  href={language.route(getDownloadHref("darwin-x64-dmg"))}
+                  href={language.route(getDownloadHref("darwin-aarch64"))}
                   data-component="action-button"
                 >
                   {i18n.t("download.action.download")}
@@ -193,7 +179,7 @@ export default function Download() {
                   <span>{i18n.t("download.platform.windowsX64")}</span>
                 </div>
                 <a
-                  href={language.route(getDownloadHref("windows-x64-nsis"))}
+                  href={language.route(getDownloadHref("windows-x64"))}
                   data-component="action-button"
                 >
                   {i18n.t("download.action.download")}
@@ -207,7 +193,7 @@ export default function Download() {
                   <span>{i18n.t("download.platform.linuxDeb")}</span>
                 </div>
                 <a
-                  href={language.route(getDownloadHref("linux-x64-deb"))}
+                  href={language.route(getDownloadHref("linux-x64"))}
                   data-component="action-button"
                 >
                   {i18n.t("download.action.download")}
@@ -221,7 +207,7 @@ export default function Download() {
                   <span>{i18n.t("download.platform.linuxRpm")}</span>
                 </div>
                 <a
-                  href={language.route(getDownloadHref("linux-x64-rpm"))}
+                  href={language.route(getDownloadHref("linux-aarch64"))}
                   data-component="action-button"
                 >
                   {i18n.t("download.action.download")}

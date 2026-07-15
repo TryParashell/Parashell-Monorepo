@@ -788,8 +788,8 @@ export const dict = {
   "download.platform.macosAppleSilicon": "macOS (Apple Silicon)",
   "download.platform.macosIntel": "macOS (Intel)",
   "download.platform.windowsX64": "Windows (x64)",
-  "download.platform.linuxDeb": "Linux (.deb)",
-  "download.platform.linuxRpm": "Linux (.rpm)",
+  "download.platform.linuxDeb": "Linux (x64)",
+  "download.platform.linuxRpm": "Linux (aarch64)",
 
   "download.faq.a3.beforeLocal":
     "Not necessarily, but probably. You'll need an AI subscription if you want to connect Parashell to a paid provider, although you can work with",

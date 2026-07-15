@@ -1,19 +1,16 @@
-import type { APIEvent } from "@solidjs/start";
+import type { APIEvent } from "@solidjs/start/server";
 import type { DownloadPlatform } from "../types";
 
 const assetNames: Record<string, string> = {
-  "darwin-aarch64-dmg": "parashell-desktop-mac-arm64.dmg",
-  "darwin-x64-dmg": "parashell-desktop-mac-x64.dmg",
-  "windows-x64-nsis": "parashell-desktop-win-x64.exe",
-  "linux-x64-deb": "parashell-desktop-linux-amd64.deb",
-  "linux-x64-appimage": "parashell-desktop-linux-x86_64.AppImage",
-  "linux-x64-rpm": "parashell-desktop-linux-x86_64.rpm",
+  "darwin-aarch64": "parashell-desktop-mac-arm64.dmg",
+  "windows-x64": "parashell-desktop-win-x64.exe",
+  "linux-x64": "parashell-desktop-linux-x86_64.AppImage",
+  "linux-aarch64": "parashell-desktop-linux-aarch64.AppImage",
 } satisfies Record<DownloadPlatform, string>;
 
 const downloadNames: Record<string, string> = {
-  "darwin-aarch64-dmg": "Parashell Desktop.dmg",
-  "darwin-x64-dmg": "Parashell Desktop.dmg",
-  "windows-x64-nsis": "Parashell Desktop Installer.exe",
+  "darwin-aarch64": "Parashell Desktop.dmg",
+  "windows-x64": "Parashell Desktop Installer.exe",
 } satisfies { [K in DownloadPlatform]?: string };
 
 function releaseBase(channel: string) {

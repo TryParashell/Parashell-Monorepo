@@ -11,17 +11,10 @@ export function Footer() {
         <a href={language.route("/download")}>{i18n.t("nav.free")}</a>
       </div>
       <div data-slot="cell">
+        <a href="https://docs.parashell.cloud">{i18n.t("nav.docs")}</a>
+      </div>
+      <div data-slot="cell">
         <a href={language.route("/contact")}>{i18n.t("nav.contact")}</a>
-      </div>
-      <div data-slot="cell">
-        <a href={language.route("/legal/privacy-policy")}>
-          {i18n.t("legal.privacy")}
-        </a>
-      </div>
-      <div data-slot="cell">
-        <a href={language.route("/legal/terms-of-service")}>
-          {i18n.t("legal.terms")}
-        </a>
       </div>
     </footer>
   );

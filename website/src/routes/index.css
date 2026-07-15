@@ -624,6 +624,46 @@ body {
       background: var(--color-background-strong-hover);
     }
   }
+
+  [data-slot="hero-actions"] {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+
+    a {
+      text-decoration: none;
+    }
+
+    [data-slot="cta-button"] {
+      background: var(--color-background-strong);
+      color: var(--color-text-inverted);
+      padding: 8px 16px 8px 10px;
+      border-radius: 4px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    [data-slot="cta-button"]:hover {
+      background: var(--color-background-strong-hover);
+    }
+
+    [data-slot="cta-button"] svg {
+      color: var(--color-text-inverted);
+    }
+
+    a:not([data-slot="cta-button"]) {
+      color: var(--color-text-strong);
+    }
+
+    a:not([data-slot="cta-button"]):hover {
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      text-decoration-thickness: 1px;
+    }
+  }
+
   [data-slot="model-logos"] {
     display: flex;
     gap: 24px;
