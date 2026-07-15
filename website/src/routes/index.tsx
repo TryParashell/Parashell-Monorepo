@@ -26,10 +26,7 @@ export default function Home() {
           <section data-component="hero">
             <div data-slot="hero-copy">
               <h1>{i18n.t("home.hero.title")}</h1>
-              <p>
-                {i18n.t("home.hero.subtitle.a")} <span data-slot="br"></span>
-                {i18n.t("home.hero.subtitle.b")}
-              </p>
+              <p>{i18n.t("home.hero.subtitle.a")}</p>
             </div>
             <div data-slot="hero-actions">
               <A href={language.route("/download")} data-slot="cta-button">

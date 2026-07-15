@@ -116,8 +116,8 @@ export const dict = {
   "home.promo.close": "Dismiss desktop app announcement",
 
   "home.hero.title": "AI-driven CAD that builds with you, not for you.",
-  "home.hero.subtitle.a": "Parashell is a CAD software driven by AI,",
-  "home.hero.subtitle.b": "capable of creating and editing large assemblies.",
+  "home.hero.subtitle.a": "Parashell builds large assemblies, runs simulations, and more.",
+  "home.hero.subtitle.b": "",
 
   "home.install.ariaLabel": "Install options",
 
