@@ -25,7 +25,7 @@ def transaction_create(
                             "before creating another."
                         )
                     }
-                txn_id = _uuid7()
+                txn_id = _word_id()
                 try:
                     doc.UndoMode = 1
                 except Exception:
