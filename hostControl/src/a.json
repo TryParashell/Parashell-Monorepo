@@ -99,7 +99,28 @@
       "host": "127.0.0.1:9875",
       "ver": 0,
       "extra_data": {
-        "BRIDGE_ONLY_EXCLUDE_TOOLS": true
+        "BRIDGE_ONLY_EXCLUDE_TOOLS": true,
+        "included_tools": [
+          "execute_code",
+          "report_issue",
+          "suggest_feature",
+          "gather_context",
+          "get_article",
+          "web_search",
+          "web_fetch",
+          "transaction_apply",
+          "transaction_cancel",
+          "transaction_create",
+          "transaction_delete",
+          "transaction_get",
+          "transaction_list",
+          "transaction_plan",
+          "rollback_to_transaction",
+          "request_code_approval",
+          "autosave",
+          "get_active_screenshot",
+          "ping"
+        ]
       }
     }
   }

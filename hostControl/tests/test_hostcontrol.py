@@ -65,7 +65,7 @@ EXPECTED_EXTRA_FIELDS = {
         "callback_path",
     ),
     "app": ("mecontrol_path", "setup_path"),
-    "bdg": ("BRIDGE_ONLY_EXCLUDE_TOOLS",),
+    "bdg": ("BRIDGE_ONLY_EXCLUDE_TOOLS", "included_tools"),
 }
 HOST_RE = re.compile(r"^(https?://)?[^\s/]+$")
 PATH_RE = re.compile(r"^/.+")

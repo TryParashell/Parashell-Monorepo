@@ -90,11 +90,18 @@
         "extra_data": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["BRIDGE_ONLY_EXCLUDE_TOOLS"],
+          "required": ["BRIDGE_ONLY_EXCLUDE_TOOLS", "included_tools"],
           "properties": {
             "BRIDGE_ONLY_EXCLUDE_TOOLS": {
-              "description": "When strictly true, the bridge build ships only the allowlisted tools (execute_code, report_issue, suggest_feature, the hubble tools, and the transaction commands).",
+              "description": "When strictly true, the bridge build ships only the capabilities listed in included_tools.",
               "type": "boolean"
+            },
+            "included_tools": {
+              "description": "Capability names kept when BRIDGE_ONLY_EXCLUDE_TOOLS is true: tools kept as tools/<name>.py and rpc methods kept as rpc_methods/rpc_<name>.py.",
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"$ref": "#/$defs/nonEmptyString"}
             }
           }
         }
