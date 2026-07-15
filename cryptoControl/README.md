@@ -1,6 +1,6 @@
 # CryptoControl (cryptocontrol.parashell.cloud) IN_DEVELOPMENT
 
-## This acts as a source of truth for all crypto public keys, signatures and hashes that can be pulled by publically facing services and backend services
+## This acts as a source of truth for all crypto public keys, signatures and hashes that can be pulled by publicly facing services and backend services
 
 
 The **EXACT** URL is as follows:
