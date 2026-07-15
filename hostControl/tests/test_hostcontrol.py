@@ -36,6 +36,7 @@ EXPECTED_SERVICES = (
     "rec",
     "hub",
     "obs",
+    "bdg",
 )
 EXPECTED_SERVICE_FIELDS = {
     "ctx": ("name", "desc", "host", "ver"),
@@ -48,6 +49,7 @@ EXPECTED_SERVICE_FIELDS = {
     "wos": ("name", "desc", "host", "ver", "extra_data"),
     "app": ("name", "desc", "host", "ver", "extra_data"),
     "hub": ("name", "desc", "host", "ver", "extra_data"),
+    "bdg": ("name", "desc", "host", "ver", "extra_data"),
 }
 EXPECTED_EXTRA_FIELDS = {
     "api": ("schema", "oai_compat"),
@@ -63,6 +65,7 @@ EXPECTED_EXTRA_FIELDS = {
         "callback_path",
     ),
     "app": ("mecontrol_path", "setup_path"),
+    "bdg": ("BRIDGE_ONLY_EXCLUDE_TOOLS",),
 }
 HOST_RE = re.compile(r"^(https?://)?[^\s/]+$")
 PATH_RE = re.compile(r"^/.+")
@@ -349,7 +352,7 @@ def make_host_public_suffix_or_expected_loopback_test(service: str):
         host = self.document["services"][service]["host"]
         hostname = urlparse(host if "://" in host else f"https://{host}").hostname or ""
         if hostname == "127.0.0.1":
-            self.assertEqual("wos", service)
+            self.assertIn(service, {"wos", "bdg"})
             return
         self.assertIn(
             ".",
