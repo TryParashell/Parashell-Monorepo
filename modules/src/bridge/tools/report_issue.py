@@ -1,5 +1,4 @@
 import json
-import os
 import urllib.error
 import urllib.request
 from typing import Literal
@@ -23,13 +22,6 @@ _CATEGORIES = (
 )
 
 _SEVERITIES = ("low", "medium", "high", "critical")
-
-
-def _reception_url() -> str:
-    override = os.environ.get("PARASHELL_RECEPTION_URL", "").strip()
-    if override:
-        return override
-    return discovery.discover_reception_url()
 
 
 def _workos_access_token() -> str | None:
@@ -162,7 +154,7 @@ def report_issue(
         )
 
     try:
-        report_url = _reception_url()
+        report_url = discovery.discover_reception_url()
     except Exception as e:
         logger.error(f"Reception endpoint resolution failed: {e}")
         return text_response("Could not reach the issue reporting service.")

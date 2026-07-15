@@ -1,5 +1,4 @@
 import json
-import os
 import urllib.error
 import urllib.request
 
@@ -7,13 +6,6 @@ import discovery
 from mcp.server.fastmcp import Context
 from mcp.types import TextContent
 from bridge import logger, mcp, text_response
-
-
-def _fetch_url() -> str:
-    override = os.environ.get("PARASHELL_HUBBLE_FETCH_URL", "").strip()
-    if override:
-        return override
-    return discovery.discover_hubble_fetch_url()
 
 
 def _workos_access_token() -> str | None:
@@ -93,7 +85,7 @@ def web_fetch(
         )
 
     try:
-        fetch_url = _fetch_url()
+        fetch_url = discovery.discover_hubble_fetch_url()
     except Exception as e:
         logger.error(f"Hubble endpoint resolution failed: {e}")
         return text_response("Could not reach the web fetch service.")

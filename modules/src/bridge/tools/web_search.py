@@ -1,5 +1,4 @@
 import json
-import os
 import urllib.error
 import urllib.request
 
@@ -10,13 +9,6 @@ from bridge import logger, mcp, text_response
 
 _TYPES = ("auto", "fast", "instant")
 _MAX_RESULTS = 25
-
-
-def _search_url() -> str:
-    override = os.environ.get("PARASHELL_HUBBLE_SEARCH_URL", "").strip()
-    if override:
-        return override
-    return discovery.discover_hubble_search_url()
 
 
 def _workos_access_token() -> str | None:
@@ -95,7 +87,7 @@ def web_search(
         )
 
     try:
-        search_url = _search_url()
+        search_url = discovery.discover_hubble_search_url()
     except Exception as e:
         logger.error(f"Hubble endpoint resolution failed: {e}")
         return text_response("Could not reach the web search service.")

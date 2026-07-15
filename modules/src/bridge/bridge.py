@@ -58,60 +58,33 @@ OBSERVER_OUTPUT_THRESHOLD = 3072
 _OBSERVER_LOOKING_FOR_MIN_WORDS = 3
 _OBSERVER_LOOKING_FOR_MAX_WORDS = 50
 _OBSERVER_LOOKING_FOR_DISALLOWED = re.compile(r"[^a-z0-9 *]")
-LOOKING_FOR_PARAM_DESCRIPTION = (
-    "Mandatory. What you need out of this tool's output, literally as direct as possible, MUST be between 3-50 words exact, no punctuation or capitalisation."
-)
+LOOKING_FOR_PARAM_DESCRIPTION = "Mandatory. What you need out of this tool's output, literally as direct as possible, MUST be between 3-50 words exact, no punctuation or capitalisation."
 
 
 def _get_cortex_url() -> str:
     global _cortex_url
     if _cortex_url is None:
-        override = os.environ.get("PARASHELL_CORTEX_URL", "").strip()
-        if override:
-            _cortex_url = discovery._service_url(override)
-        else:
-            _cortex_url = discovery.discover_cortex_url()
+        _cortex_url = discovery.discover_cortex_url()
     return _cortex_url
 
 
 def _get_observer_url() -> str:
     global _observer_url
     if _observer_url is None:
-        override = os.environ.get("PARASHELL_OBSERVER_URL", "").strip()
-        if override:
-            _observer_url = discovery._service_url(override)
-        else:
-            _observer_url = discovery.discover_observer_url()
+        _observer_url = discovery.discover_observer_url()
     return _observer_url
 
 
-def _get_observer_tool_whitelist() -> frozenset[str] | None:
+def _get_observer_tool_whitelist() -> frozenset[str]:
     global _observer_tool_whitelist, _observer_tool_whitelist_resolved
     if not _observer_tool_whitelist_resolved:
-        override = os.environ.get("PARASHELL_OBSERVER_TOOL_WHITELIST", "").strip()
-        if override:
-            _observer_tool_whitelist = frozenset(
-                part for part in re.split(r"[,\s]+", override) if part
-            )
-        else:
-            try:
-                _observer_tool_whitelist = discovery.discover_observer_tool_whitelist()
-            except Exception as e:
-                logger.warning(
-                    "Observer tool whitelist unresolved (service 'obs' extra_data in "
-                    "HostControl, or set PARASHELL_OBSERVER_TOOL_WHITELIST?): %s; "
-                    "routing all tool outputs through Observer",
-                    e,
-                )
-                _observer_tool_whitelist = None
+        _observer_tool_whitelist = discovery.discover_observer_tool_whitelist()
         _observer_tool_whitelist_resolved = True
     return _observer_tool_whitelist
 
 
 def _tool_uses_observer(name: object) -> bool:
     whitelist = _get_observer_tool_whitelist()
-    if whitelist is None:
-        return True
     return isinstance(name, str) and name in whitelist
 
 
@@ -167,8 +140,7 @@ def _observer_summarize(text: str, looking_for: str) -> str | None:
         observer_url = _get_observer_url()
     except Exception as e:
         logger.error(
-            "Observer endpoint resolution failed (is service 'obs' in HostControl, "
-            "or set PARASHELL_OBSERVER_URL?): %s",
+            "Observer endpoint resolution failed (is service 'obs' in HostControl?): %s",
             e,
         )
         return None
@@ -1780,7 +1752,7 @@ def main():
     except Exception as e:
         logger.warning(
             "Observer endpoint NOT resolvable at startup (service 'obs' in "
-            "HostControl or PARASHELL_OBSERVER_URL): %s",
+            "HostControl): %s",
             e,
         )
     parser = argparse.ArgumentParser()
