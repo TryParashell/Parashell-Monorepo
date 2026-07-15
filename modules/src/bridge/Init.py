@@ -24,10 +24,13 @@
 Initialise the Bridge module
 """
 
-import FreeCAD
+import hostcontrol
 
-import parashell_telemetry
+if hostcontrol.preinit_ok():
+    import FreeCAD
 
-parashell_telemetry.install("Bridge")
+    import parashell_telemetry
 
-FreeCAD.Console.PrintMessage("Parashell MCP Bridge plugin loaded.\n")
+    parashell_telemetry.install("Bridge")
+
+    FreeCAD.Console.PrintMessage("Parashell MCP Bridge plugin loaded.\n")

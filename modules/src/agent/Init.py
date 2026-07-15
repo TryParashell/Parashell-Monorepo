@@ -24,23 +24,26 @@
 Initialise the Agent module
 """
 
-import os
+import hostcontrol
 
-import FreeCAD
+if hostcontrol.preinit_ok():
+    import os
 
-import parashell_telemetry
+    import FreeCAD
 
-parashell_telemetry.install("Agent")
+    import parashell_telemetry
 
-_chromium_flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").split()
-for _flag in (
-    "--disable-gpu-compositing",
-    "--disable-background-timer-throttling",
-    "--disable-renderer-backgrounding",
-    "--disable-backgrounding-occluded-windows",
-):
-    if _flag not in _chromium_flags:
-        _chromium_flags.append(_flag)
-os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(_chromium_flags).strip()
+    parashell_telemetry.install("Agent")
 
-FreeCAD.Console.PrintMessage("Parashell Agent plugin loaded.\n")
+    _chromium_flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").split()
+    for _flag in (
+        "--disable-gpu-compositing",
+        "--disable-background-timer-throttling",
+        "--disable-renderer-backgrounding",
+        "--disable-backgrounding-occluded-windows",
+    ):
+        if _flag not in _chromium_flags:
+            _chromium_flags.append(_flag)
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(_chromium_flags).strip()
+
+    FreeCAD.Console.PrintMessage("Parashell Agent plugin loaded.\n")

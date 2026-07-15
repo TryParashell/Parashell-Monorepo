@@ -43,6 +43,13 @@ MODULE_SERVICE_CALLERS = {
     "auth_config": REPO_ROOT / "modules" / "src" / "auth" / "auth_config.py",
     "agent_init_gui": REPO_ROOT / "modules" / "src" / "agent" / "InitGui.py",
 }
+PREINIT_GATES = {
+    "bridge_init": REPO_ROOT / "modules" / "src" / "bridge" / "Init.py",
+    "bridge_init_gui": REPO_ROOT / "modules" / "src" / "bridge" / "InitGui.py",
+    "auth_init": REPO_ROOT / "modules" / "src" / "auth" / "Init.py",
+    "auth_init_gui": REPO_ROOT / "modules" / "src" / "auth" / "InitGui.py",
+    "agent_init": REPO_ROOT / "modules" / "src" / "agent" / "Init.py",
+}
 AGENTUI_HOSTCONTROL_ROUTES = {
     "chat": REPO_ROOT / "agentUi" / "app" / "api" / "chat" / "route.ts",
     "models": REPO_ROOT / "agentUi" / "app" / "api" / "models" / "route.ts",
@@ -242,6 +249,12 @@ class DownstreamServiceCallerTests(unittest.TestCase):
                 self.assertIn(service_id, DOCUMENT["services"])
                 self.assertIn(f'"{service_id}"', content)
 
+    def test_preinit_gates_call_hostcontrol_preinit(self) -> None:
+        for path in PREINIT_GATES.values():
+            content = path.read_text(encoding="utf-8")
+            self.assertIn("import hostcontrol", content)
+            self.assertIn("hostcontrol.preinit_ok()", content)
+
     def test_agentui_routes_resolve_services_that_exist_in_hostcontrol(self) -> None:
         checks = {
             "chat": "resolveOpenAiBaseUrl",
@@ -280,6 +293,10 @@ class DownstreamServiceCallerTests(unittest.TestCase):
             *(
                 path.relative_to(REPO_ROOT).as_posix()
                 for path in AGENTUI_HOSTCONTROL_ROUTES.values()
+            ),
+            *(
+                path.relative_to(REPO_ROOT).as_posix()
+                for path in PREINIT_GATES.values()
             ),
             AGENT_UI_CONSUMER.relative_to(REPO_ROOT).as_posix(),
         }

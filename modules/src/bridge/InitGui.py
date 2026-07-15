@@ -27,6 +27,7 @@ Initialise the Bridge module's gui counterpart
 import FreeCAD
 import FreeCADGui
 
+import hostcontrol
 import parashell_telemetry
 
 try:
@@ -206,4 +207,5 @@ def _init_mcp_bridge():
     QtCore.QTimer.singleShot(1000, boot_rpc_server)
 
 
-_init_mcp_bridge()
+if hostcontrol.preinit_ok():
+    _init_mcp_bridge()
