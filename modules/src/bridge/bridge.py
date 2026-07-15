@@ -1444,6 +1444,11 @@ class ParashellConnection:
     ) -> dict[str, Any]:
         return self.server.make_sketch_extrude(doc_name, name, params, recompute)
 
+    def make_padded_rectangle(
+        self, doc_name: str, params: dict[str, Any], recompute: bool
+    ) -> dict[str, Any]:
+        return self.server.make_padded_rectangle(doc_name, params, recompute)
+
     def set_appearance(
         self, doc_name: str, targets: list[str], properties: dict[str, Any]
     ) -> dict[str, Any]:
