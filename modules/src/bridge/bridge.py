@@ -59,10 +59,7 @@ _OBSERVER_LOOKING_FOR_MIN_WORDS = 3
 _OBSERVER_LOOKING_FOR_MAX_WORDS = 50
 _OBSERVER_LOOKING_FOR_DISALLOWED = re.compile(r"[^a-z0-9 *]")
 LOOKING_FOR_PARAM_DESCRIPTION = (
-    "Mandatory. What you need out of this tool's output, direct and specific with "
-    "no fluff, e.g. 'coordinates of part1'. Use '*' for a summary of the whole "
-    "output, otherwise 3 to 50 lowercase words with no punctuation. Large outputs "
-    "are condensed to Markdown scoped to this before you see them."
+    "Mandatory. What you need out of this tool's output, literally as direct as possible, MUST be between 3-50 words exact, no punctuation or capitalisation."
 )
 
 

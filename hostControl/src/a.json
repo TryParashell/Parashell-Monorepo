@@ -92,6 +92,15 @@
         "mecontrol_path": "/api/mecontrol",
         "setup_path": "/onboarding"
       }
+    },
+    "bdg": {
+      "name": "bridge",
+      "desc": "Parashell FreeCAD bridge tool gating",
+      "host": "127.0.0.1:9875",
+      "ver": 0,
+      "extra_data": {
+        "BRIDGE_ONLY_EXCLUDE_TOOLS": true
+      }
     }
   }
 }

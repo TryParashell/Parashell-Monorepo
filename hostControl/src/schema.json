@@ -28,7 +28,8 @@
         "img",
         "rec",
         "hub",
-        "obs"
+        "obs",
+        "bdg"
       ],
       "properties": {
         "ctx": {
@@ -60,11 +61,45 @@
         },
         "obs": {
           "$ref": "#/$defs/observerService"
+        },
+        "bdg": {
+          "$ref": "#/$defs/bridgeService"
         }
       }
     }
   },
   "$defs": {
+    "bridgeService": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "desc", "host", "ver", "extra_data"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "desc": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "host": {
+          "$ref": "#/$defs/host"
+        },
+        "ver": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extra_data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["BRIDGE_ONLY_EXCLUDE_TOOLS"],
+          "properties": {
+            "BRIDGE_ONLY_EXCLUDE_TOOLS": {
+              "description": "When strictly true, the bridge build ships only the allowlisted tools (execute_code, report_issue, suggest_feature, the hubble tools, and the transaction commands).",
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
     "nonEmptyString": {
       "type": "string",
       "minLength": 1

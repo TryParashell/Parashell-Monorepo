@@ -5067,13 +5067,13 @@ def _create_rpc_server(host, port, token):
         )
 
 
-def start_rpc_server(port=9875):
+def start_rpc_server():
     global rpc_server_thread, rpc_server_instance
 
     if rpc_server_instance:
         return True
 
-    host = "127.0.0.1"
+    host, port = discovery.discover_bridge_endpoint()
     token = secrets.token_urlsafe(32)
 
     server = _create_rpc_server(host, port, token)
@@ -5091,7 +5091,7 @@ def start_rpc_server(port=9875):
         )
     except Exception as exc:
         FreeCAD.Console.PrintWarning(
-            f"Parashell MCP: Could not publish bridge discovery descriptor: {exc}\n"
+            f"Parashell MCP: Could not publish bridge discovery descriptor"
         )
 
     def server_loop():
@@ -5115,7 +5115,7 @@ def stop_rpc_server():
         rpc_server_instance = None
         rpc_server_thread = None
         discovery.clear()
-        FreeCAD.Console.PrintMessage("Parashell MCP RPC Server stopped.\n")
+        FreeCAD.Console.PrintMessage("Parashell MCP RPC Server stopped!")
 
 
 _RPC_METHODS_DIR = os.path.join(
@@ -5151,7 +5151,7 @@ def _load_rpc_methods():
                 if _is_foreign_binary_import_error(exc, name):
                     FreeCAD.Console.PrintLog(
                         f"Parashell MCP: skipping foreign-platform rpc method "
-                        f"binary '{name}': {exc}\n"
+                        f"binary '{name}'!"
                     )
                     continue
                 raise

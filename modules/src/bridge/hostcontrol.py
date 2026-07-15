@@ -14,6 +14,7 @@ HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 HOSTCONTROL_SCHEMA = 1
 HOSTCONTROL_TIMEOUT = 10.0
 DEVICE_ID_HEADER = "X-Parashell-D-ID"
+BRIDGE_SERVICE_ID = "bdg"
 BRIDGE_ONLY_EXCLUDE_TOOLS_KEY = "BRIDGE_ONLY_EXCLUDE_TOOLS"
 
 _device_id: str | None = None
@@ -172,4 +173,13 @@ def fetch_service(service_id: str, user_agent: str) -> dict:
 
 
 def read_bridge_only_exclude_tools(document: dict) -> bool:
-    return document.get(BRIDGE_ONLY_EXCLUDE_TOOLS_KEY) is True
+    services = document.get("services")
+    if not isinstance(services, dict):
+        return False
+    service = services.get(BRIDGE_SERVICE_ID)
+    if not isinstance(service, dict):
+        return False
+    extra = service.get("extra_data")
+    if not isinstance(extra, dict):
+        return False
+    return extra.get(BRIDGE_ONLY_EXCLUDE_TOOLS_KEY) is True
