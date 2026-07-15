@@ -821,15 +821,7 @@ _SKETCH_ORIGIN_NAMES = {"origin", "rootpoint", "root"}
 
 
 def _to_geo_id(value) -> tuple[int, "int | None"]:
-    """Resolve a geometry reference to a FreeCAD geometry index.
-
-    Returns ``(geo_id, forced_pos)``; ``forced_pos`` is the position id that
-    must be used because the reference named a specific vertex (currently only
-    the sketch origin), or ``None`` when the caller keeps its own position.
-    Accepts non-negative geometry indices, the axis indices -1/-2, external
-    geometry indices (<= -3), and the named aliases in ``_SKETCH_GEO_FROM_NAME``
-    / ``_SKETCH_ORIGIN_NAMES``.
-    """
+    """resolve a geometry reference to a FreeCAD geometry index"""
     if isinstance(value, bool):
         raise TypeError("geometry index cannot be a boolean")
     if isinstance(value, int):
@@ -1440,7 +1432,7 @@ def _describe_constraint_entry(entry) -> str:
 
 
 def _constraint_geo_refs(constraint):
-    """Yield (attr_name, geo_index) pairs for a built Sketcher.Constraint."""
+    """yield (attr_name, geo_index) pairs for a built Sketcher.Constraint"""
     for attr in ("First", "Second", "Third"):
         if hasattr(constraint, attr):
             try:
@@ -1450,13 +1442,7 @@ def _constraint_geo_refs(constraint):
 
 
 def _invalid_geometry_refs(constraint, geometry_count, external_count):
-    """Return a human-readable description of out-of-range geometry indices.
-
-    Valid indices are 0..geometry_count-1 for regular geometry, -1 (X axis),
-    -2 (Y axis), and -3..-(external_count+2) for external geometry. FreeCAD
-    uses -2000 (GeoUndef) as a sentinel for "no reference", which is always
-    allowed. Returns "" when every reference is in range.
-    """
+    """return a human-readable description of out-of-range geometry indices"""
     bad = []
     for attr, geo in _constraint_geo_refs(constraint):
         if geo <= -2000:  # GeoUndef sentinel: no reference set
