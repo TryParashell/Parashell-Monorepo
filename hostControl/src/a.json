@@ -115,7 +115,11 @@
           "transaction_get",
           "transaction_list",
           "transaction_plan",
-          "rollback_to_transaction"
+          "rollback_to_transaction",
+          "autosave",
+          "get_world_state",
+          "get_object",
+          "get_objects"
         ],
         "included_rpc_methods": [
           "rpc_execute_code",
@@ -130,7 +134,10 @@
           "rpc_transaction_get",
           "rpc_transaction_list",
           "rpc_transaction_plan",
-          "rpc_rollback_to_transaction"
+          "rpc_rollback_to_transaction",
+          "rpc_get_world_state",
+          "rpc_get_object",
+          "rpc_get_objects"
         ]
       }
     }
