@@ -45,9 +45,7 @@ def copy_compiled_binaries(
             if binary.suffix not in (".so", ".pyd"):
                 continue
             rel = binary.relative_to(bin_dir)
-            if bridge_tool_gating.is_excluded_tool(
-                rel.as_posix(), tool_exclusion_active
-            ):
+            if bridge_tool_gating.is_excluded(rel.as_posix(), tool_exclusion_active):
                 continue
             key = rel.as_posix()
             if key in seen:

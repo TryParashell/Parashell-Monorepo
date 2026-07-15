@@ -10,6 +10,7 @@ from pathlib import Path
 CI_USER_AGENT = "PS-CI/0.0.1"
 GATED_MODULE = "bridge"
 TOOLS_DIR_NAME = "tools"
+RPC_METHODS_DIR_NAME = "rpc_methods"
 
 BRIDGE_ONLY_TOOL_ALLOWLIST = frozenset(
     {
@@ -28,6 +29,24 @@ BRIDGE_ONLY_TOOL_ALLOWLIST = frozenset(
         "transaction_list",
         "transaction_plan",
         "rollback_to_transaction",
+    }
+)
+
+BRIDGE_ONLY_RPC_METHOD_ALLOWLIST = frozenset(
+    {
+        "rpc_execute_code",
+        "rpc_request_code_approval",
+        "rpc_autosave",
+        "rpc_get_active_screenshot",
+        "rpc_ping",
+        "rpc_transaction_apply",
+        "rpc_transaction_cancel",
+        "rpc_transaction_create",
+        "rpc_transaction_delete",
+        "rpc_transaction_get",
+        "rpc_transaction_list",
+        "rpc_transaction_plan",
+        "rpc_rollback_to_transaction",
     }
 )
 
@@ -96,11 +115,15 @@ def exclusion_active(module: str) -> bool:
     return _exclusion_cache[module]
 
 
-def is_excluded_tool(rel_posix: str, active: bool) -> bool:
+def is_excluded(rel_posix: str, active: bool) -> bool:
     if not active:
         return False
     parts = rel_posix.split("/")
-    if len(parts) < 2 or parts[0] != TOOLS_DIR_NAME:
+    if len(parts) < 2:
         return False
     stem = parts[-1].split(".")[0]
-    return stem not in BRIDGE_ONLY_TOOL_ALLOWLIST
+    if parts[0] == TOOLS_DIR_NAME:
+        return stem not in BRIDGE_ONLY_TOOL_ALLOWLIST
+    if parts[0] == RPC_METHODS_DIR_NAME:
+        return stem not in BRIDGE_ONLY_RPC_METHOD_ALLOWLIST
+    return False

@@ -151,7 +151,7 @@ def collect_extensions(
         rel = entry.relative_to(source_dir)
         if any(part == "__pycache__" for part in rel.parts):
             continue
-        if bridge_tool_gating.is_excluded_tool(rel.as_posix(), tool_exclusion_active):
+        if bridge_tool_gating.is_excluded(rel.as_posix(), tool_exclusion_active):
             continue
         if any(part in ASSET_DIR_NAMES for part in rel.parts):
             continue
