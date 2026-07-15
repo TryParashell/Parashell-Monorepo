@@ -36,7 +36,7 @@ export const dict = {
   "email.subscribe": "Підписатися",
   "email.success": "Майже готово! Перевірте пошту та підтвердьте адресу",
 
-  "notFound.title": "Не знайдено | Parashell",
+  "notFound.title": "Не знайдено :: Parashell",
   "notFound.heading": "404 — Сторінку не знайдено",
   "notFound.home": "Головна",
   "notFound.docs": "Документація",
@@ -83,7 +83,7 @@ export const dict = {
 
   "app.meta.description": "Parashell — відкритий агент для програмування.",
 
-  "home.title": "Parashell | Відкритий AI-агент для кодування",
+  "home.title": "Parashell :: Відкритий AI-агент для кодування",
 
   "temp.title": "Parashell | AI-агент для кодування, створений для термінала",
   "temp.hero.title": "AI-агент для кодування, створений для термінала",
@@ -672,7 +672,7 @@ export const dict = {
   "workspace.lite.promo.otherMethods": "Інші способи оплати",
   "workspace.lite.promo.selectMethod": "Виберіть спосіб оплати",
 
-  "download.title": "Parashell | Завантажити",
+  "download.title": "Parashell :: Завантажити",
   "download.meta.description": "Завантажте Parashell для macOS, Windows та Linux",
   "download.hero.title": "Завантажити Parashell Desktop",
   "download.hero.subtitle": "Доступно в бета-версії для macOS, Windows та Linux",
@@ -706,7 +706,7 @@ export const dict = {
   "download.faq.a6.p2.beforeShare": "Дізнайтеся більше про",
   "download.faq.a6.shareLink": "сторінки обміну",
 
-  "enterprise.title": "Parashell | Enterprise-рішення для вашої організації",
+  "enterprise.title": "Parashell :: Enterprise-рішення для вашої організації",
   "enterprise.meta.description": "Зв'яжіться з Parashell для Enterprise-рішень",
   "enterprise.hero.title": "Ваш код належить вам",
   "enterprise.hero.body1":

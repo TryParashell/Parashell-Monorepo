@@ -37,7 +37,7 @@ export const dict = {
   "email.subscribe": "اشتراك",
   "email.success": "تبقّت خطوة واحدة: تحقق من بريدك وأكّد عنوانك",
 
-  "notFound.title": "غير موجود | Parashell",
+  "notFound.title": "غير موجود :: Parashell",
   "notFound.heading": "404 - الصفحة غير موجودة",
   "notFound.home": "الرئيسية",
   "notFound.docs": "الوثائق",
@@ -83,7 +83,7 @@ export const dict = {
 
   "app.meta.description": "Parashell - وكيل البرمجة مفتوح المصدر.",
 
-  "home.title": "Parashell | وكيل برمجة بالذكاء الاصطناعي مفتوح المصدر",
+  "home.title": "Parashell :: وكيل برمجة بالذكاء الاصطناعي مفتوح المصدر",
 
   "temp.title": "Parashell | وكيل برمجة بالذكاء الاصطناعي مبني للطرفية",
   "temp.hero.title": "وكيل البرمجة بالذكاء الاصطناعي المبني للطرفية",
@@ -702,7 +702,7 @@ export const dict = {
   "workspace.referral.apply.confirmBody": "طبِّق {{amount}} لتقليل الاستخدام الحالي في مساحة العمل هذه.",
   "workspace.referral.apply.confirmAction": "تطبيق",
 
-  "download.title": "Parashell | تنزيل",
+  "download.title": "Parashell :: تنزيل",
   "download.meta.description": "نزّل Parashell لـ macOS، Windows، وLinux",
   "download.hero.title": "تنزيل Parashell لسطح المكتب",
   "download.hero.subtitle": "متاح في نسخة تجريبية لـ macOS، Windows، وLinux",
@@ -735,7 +735,7 @@ export const dict = {
   "download.faq.a6.p2.beforeShare": "اعرف المزيد عن",
   "download.faq.a6.shareLink": "صفحات المشاركة",
 
-  "enterprise.title": "Parashell | حلول المؤسسات لمنظمتك",
+  "enterprise.title": "Parashell :: حلول المؤسسات لمنظمتك",
   "enterprise.meta.description": "تواصل مع Parashell لحلول المؤسسات",
   "enterprise.hero.title": "كودك ملكك",
   "enterprise.hero.body1":

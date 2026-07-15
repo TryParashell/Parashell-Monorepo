@@ -37,7 +37,7 @@ export const dict = {
   "email.subscribe": "สมัครรับข่าวสาร",
   "email.success": "เกือบเสร็จแล้ว ตรวจสอบกล่องจดหมายและยืนยันที่อยู่อีเมลของคุณ",
 
-  "notFound.title": "ไม่พบหน้า | Parashell",
+  "notFound.title": "ไม่พบหน้า :: Parashell",
   "notFound.heading": "404 - ไม่พบหน้าที่ค้นหา",
   "notFound.home": "หน้าหลัก",
   "notFound.docs": "เอกสาร",
@@ -83,7 +83,7 @@ export const dict = {
 
   "app.meta.description": "Parashell - เอเจนต์เขียนโค้ดแบบโอเพนซอร์ส",
 
-  "home.title": "Parashell | เอเจนต์เขียนโค้ดด้วย AI แบบโอเพนซอร์ส",
+  "home.title": "Parashell :: เอเจนต์เขียนโค้ดด้วย AI แบบโอเพนซอร์ส",
 
   "temp.title": "Parashell | เอเจนต์เขียนโค้ด AI ที่สร้างมาเพื่อเทอร์มินัล",
   "temp.hero.title": "เอเจนต์เขียนโค้ด AI ที่สร้างมาเพื่อเทอร์มินัล",
@@ -705,7 +705,7 @@ export const dict = {
   "workspace.referral.apply.confirmBody": "ใช้ {{amount}} เพื่อลดการใช้งานปัจจุบันของ workspace นี้",
   "workspace.referral.apply.confirmAction": "ใช้",
 
-  "download.title": "Parashell | ดาวน์โหลด",
+  "download.title": "Parashell :: ดาวน์โหลด",
   "download.meta.description": "ดาวน์โหลด Parashell สำหรับ macOS, Windows และ Linux",
   "download.hero.title": "ดาวน์โหลด Parashell สำหรับเดสก์ท็อป",
   "download.hero.subtitle": "พร้อมใช้งานในเวอร์ชันเบต้าสำหรับ macOS, Windows และ Linux",
@@ -738,7 +738,7 @@ export const dict = {
   "download.faq.a6.p2.beforeShare": "เรียนรู้เพิ่มเติมเกี่ยวกับ",
   "download.faq.a6.shareLink": "หน้าแชร์",
 
-  "enterprise.title": "Parashell | โซลูชันระดับองค์กรสำหรับองค์กรของคุณ",
+  "enterprise.title": "Parashell :: โซลูชันระดับองค์กรสำหรับองค์กรของคุณ",
   "enterprise.meta.description": "ติดต่อ Parashell สำหรับโซลูชันระดับองค์กร",
   "enterprise.hero.title": "โค้ดของคุณเป็นของคุณ",
   "enterprise.hero.body1":

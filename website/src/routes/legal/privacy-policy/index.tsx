@@ -13,7 +13,7 @@ const html = marked.parse(content, { async: false, gfm: true }) as string;
 export default function PrivacyPolicy() {
   return (
     <main data-page="legal">
-      <Title>Parashell | Privacy Policy</Title>
+      <Title>Parashell :: Privacy Policy</Title>
       <LocaleLinks path="/legal/privacy-policy" />
       <Meta name="description" content="Parashell privacy policy" />
       <div data-component="container">

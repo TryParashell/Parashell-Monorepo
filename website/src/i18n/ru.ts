@@ -37,7 +37,7 @@ export const dict = {
   "email.subscribe": "Подписаться",
   "email.success": "Почти готово, проверьте почту и подтвердите ваш email",
 
-  "notFound.title": "Не найдено | Parashell",
+  "notFound.title": "Не найдено :: Parashell",
   "notFound.heading": "404 - Страница не найдена",
   "notFound.home": "Главная",
   "notFound.docs": "Документация",
@@ -83,7 +83,7 @@ export const dict = {
 
   "app.meta.description": "Parashell - AI-агент с открытым кодом для программирования.",
 
-  "home.title": "Parashell | AI-агент с открытым кодом для программирования",
+  "home.title": "Parashell :: AI-агент с открытым кодом для программирования",
 
   "temp.title": "Parashell | AI-агент для программирования в терминале",
   "temp.hero.title": "AI-агент для программирования в терминале",
@@ -718,7 +718,7 @@ export const dict = {
     "Используйте {{amount}}, чтобы уменьшить текущее использование этого workspace.",
   "workspace.referral.apply.confirmAction": "Применить",
 
-  "download.title": "Parashell | Скачать",
+  "download.title": "Parashell :: Скачать",
   "download.meta.description": "Скачать Parashell для macOS, Windows и Linux",
   "download.hero.title": "Скачать Parashell Desktop",
   "download.hero.subtitle": "Доступна бета для macOS, Windows и Linux",
@@ -752,7 +752,7 @@ export const dict = {
   "download.faq.a6.p2.beforeShare": "Подробнее о",
   "download.faq.a6.shareLink": "страницах шеринга",
 
-  "enterprise.title": "Parashell | Корпоративные решения для вашей организации",
+  "enterprise.title": "Parashell :: Корпоративные решения для вашей организации",
   "enterprise.meta.description": "Свяжитесь с Parashell для корпоративных решений",
   "enterprise.hero.title": "Ваш код принадлежит вам",
   "enterprise.hero.body1":

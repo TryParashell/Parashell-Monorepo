@@ -37,7 +37,7 @@ export const dict = {
   "email.subscribe": "Iscriviti",
   "email.success": "Quasi fatto, controlla la posta in arrivo e conferma il tuo indirizzo email",
 
-  "notFound.title": "Non trovato | Parashell",
+  "notFound.title": "Non trovato :: Parashell",
   "notFound.heading": "404 - Pagina non trovata",
   "notFound.home": "Home",
   "notFound.docs": "Documentazione",
@@ -83,7 +83,7 @@ export const dict = {
 
   "app.meta.description": "Parashell - L'agente di programmazione open source.",
 
-  "home.title": "Parashell | L'agente di coding IA open source",
+  "home.title": "Parashell :: L'agente di coding IA open source",
 
   "temp.title": "Parashell | Agente di coding IA costruito per il terminale",
   "temp.hero.title": "L'agente di coding IA costruito per il terminale",
@@ -711,7 +711,7 @@ export const dict = {
   "workspace.referral.apply.confirmBody": "Utilizza {{amount}} per ridurre l'utilizzo attuale di questo workspace.",
   "workspace.referral.apply.confirmAction": "Utilizza",
 
-  "download.title": "Parashell | Download",
+  "download.title": "Parashell :: Download",
   "download.meta.description": "Scarica Parashell per macOS, Windows e Linux",
   "download.hero.title": "Scarica Parashell Desktop",
   "download.hero.subtitle": "Disponibile in Beta per macOS, Windows e Linux",
@@ -744,7 +744,7 @@ export const dict = {
   "download.faq.a6.p2.beforeShare": "Scopri di più sulle",
   "download.faq.a6.shareLink": "pagine condivise",
 
-  "enterprise.title": "Parashell | Soluzioni Enterprise per la tua organizzazione",
+  "enterprise.title": "Parashell :: Soluzioni Enterprise per la tua organizzazione",
   "enterprise.meta.description": "Contatta Parashell per soluzioni enterprise",
   "enterprise.hero.title": "Il tuo codice è tuo",
   "enterprise.hero.body1":

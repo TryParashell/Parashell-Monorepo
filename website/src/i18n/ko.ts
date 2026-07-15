@@ -37,7 +37,7 @@ export const dict = {
   "email.subscribe": "구독",
   "email.success": "거의 완료되었습니다. 이메일 수신함을 확인하고 주소를 인증해주세요.",
 
-  "notFound.title": "페이지를 찾을 수 없음 | Parashell",
+  "notFound.title": "페이지를 찾을 수 없음 :: Parashell",
   "notFound.heading": "404 - 페이지를 찾을 수 없음",
   "notFound.home": "홈",
   "notFound.docs": "문서",
@@ -83,7 +83,7 @@ export const dict = {
 
   "app.meta.description": "Parashell - 오픈 소스 코딩 에이전트.",
 
-  "home.title": "Parashell | 오픈 소스 AI 코딩 에이전트",
+  "home.title": "Parashell :: 오픈 소스 AI 코딩 에이전트",
 
   "temp.title": "Parashell | 터미널을 위해 만들어진 AI 코딩 에이전트",
   "temp.hero.title": "터미널을 위해 만들어진 AI 코딩 에이전트",
@@ -702,7 +702,7 @@ export const dict = {
   "workspace.referral.apply.confirmBody": "{{amount}}를 사용하여 이 워크스페이스의 현재 사용량을 줄입니다.",
   "workspace.referral.apply.confirmAction": "사용",
 
-  "download.title": "Parashell | 다운로드",
+  "download.title": "Parashell :: 다운로드",
   "download.meta.description": "macOS, Windows, Linux용 Parashell 다운로드",
   "download.hero.title": "Parashell 데스크톱 다운로드",
   "download.hero.subtitle": "macOS, Windows, Linux용 베타 버전 사용 가능",
@@ -735,7 +735,7 @@ export const dict = {
   "download.faq.a6.p2.beforeShare": "더 알아보기:",
   "download.faq.a6.shareLink": "공유 페이지",
 
-  "enterprise.title": "Parashell | 조직을 위한 엔터프라이즈 솔루션",
+  "enterprise.title": "Parashell :: 조직을 위한 엔터프라이즈 솔루션",
   "enterprise.meta.description": "Parashell 엔터프라이즈 솔루션 문의",
   "enterprise.hero.title": "여러분의 코드는 여러분의 것입니다",
   "enterprise.hero.body1":

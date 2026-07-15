@@ -37,7 +37,7 @@ export const dict = {
   "email.subscribe": "Abone ol",
   "email.success": "Neredeyse bitti, gelen kutunuzu kontrol edin ve e-postanızı onaylayın",
 
-  "notFound.title": "Bulunamadı | Parashell",
+  "notFound.title": "Bulunamadı :: Parashell",
   "notFound.heading": "404 - Sayfa bulunamadı",
   "notFound.home": "Ana sayfa",
   "notFound.docs": "Dokümantasyon",
@@ -83,7 +83,7 @@ export const dict = {
 
   "app.meta.description": "Parashell - Açık kaynaklı kodlama ajanı.",
 
-  "home.title": "Parashell | Açık kaynaklı yapay zeka kodlama ajanı",
+  "home.title": "Parashell :: Açık kaynaklı yapay zeka kodlama ajanı",
 
   "temp.title": "Parashell | Terminal için geliştirilmiş yapay zeka kodlama ajanı",
   "temp.hero.title": "Terminal için geliştirilmiş yapay zeka kodlama ajanı",
@@ -713,7 +713,7 @@ export const dict = {
   "workspace.referral.apply.confirmBody": "Bu workspace'in mevcut kullanımını azaltmak için {{amount}} kullan.",
   "workspace.referral.apply.confirmAction": "Kullan",
 
-  "download.title": "Parashell | İndir",
+  "download.title": "Parashell :: İndir",
   "download.meta.description": "Parashell'u macOS, Windows ve Linux için indirin",
   "download.hero.title": "Parashell Desktop'u İndir",
   "download.hero.subtitle": "macOS, Windows ve Linux için Beta olarak sunuluyor",
@@ -748,7 +748,7 @@ export const dict = {
   "download.faq.a6.p2.beforeShare": "Daha fazla bilgi:",
   "download.faq.a6.shareLink": "paylaşım sayfaları",
 
-  "enterprise.title": "Parashell | Kurumunuz için kurumsal çözümler",
+  "enterprise.title": "Parashell :: Kurumunuz için kurumsal çözümler",
   "enterprise.meta.description": "Kurumsal çözümler için Parashell ile iletişime geçin",
   "enterprise.hero.title": "Kodunuz size aittir",
   "enterprise.hero.body1":

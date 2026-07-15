@@ -13,7 +13,7 @@ const html = marked.parse(content, { async: false, gfm: true }) as string;
 export default function TermsOfService() {
   return (
     <main data-page="legal">
-      <Title>Parashell | Terms of Service</Title>
+      <Title>Parashell :: Terms of Service</Title>
       <LocaleLinks path="/legal/terms-of-service" />
       <Meta name="description" content="Parashell terms of service" />
       <div data-component="container">

@@ -38,7 +38,7 @@ export const dict = {
   "email.subscribe": "S'abonner",
   "email.success": "Presque terminé - vérifiez votre boîte de réception et confirmez votre adresse e-mail",
 
-  "notFound.title": "Introuvable | Parashell",
+  "notFound.title": "Introuvable :: Parashell",
   "notFound.heading": "404 - Page introuvable",
   "notFound.home": "Accueil",
   "notFound.docs": "Documentation",
@@ -81,7 +81,7 @@ export const dict = {
   "error.reloadTriggerMin": "Le seuil de déclenchement doit être d'au moins {{amount}} $",
   "auth.callback.error.codeMissing": "Aucun code d'autorisation trouvé.",
 
-  "home.title": "Parashell | L'agent de code IA open source",
+  "home.title": "Parashell :: L'agent de code IA open source",
 
   "temp.title": "Parashell | Agent de code IA conçu pour le terminal",
   "temp.hero.title": "L'agent de code IA conçu pour le terminal",
@@ -720,7 +720,7 @@ export const dict = {
   "workspace.referral.apply.confirmBody": "Utilisez {{amount}} pour réduire l'utilisation actuelle de ce workspace.",
   "workspace.referral.apply.confirmAction": "Utiliser",
 
-  "download.title": "Parashell | Téléchargement",
+  "download.title": "Parashell :: Téléchargement",
   "download.meta.description": "Téléchargez Parashell pour macOS, Windows et Linux",
   "download.hero.title": "Télécharger Parashell Desktop",
   "download.hero.subtitle": "Disponible en bêta pour macOS, Windows et Linux",
@@ -755,7 +755,7 @@ export const dict = {
   "download.faq.a6.p2.beforeShare": "En savoir plus sur",
   "download.faq.a6.shareLink": "les pages de partage",
 
-  "enterprise.title": "Parashell | Solutions entreprise pour votre organisation",
+  "enterprise.title": "Parashell :: Solutions entreprise pour votre organisation",
   "enterprise.meta.description": "Contactez Parashell pour des solutions entreprise",
   "enterprise.hero.title": "Votre code vous appartient",
   "enterprise.hero.body1":

@@ -38,7 +38,7 @@ export const dict = {
   "email.success":
     "Almost done, check your inbox and confirm your email address",
 
-  "notFound.title": "Not Found | Parashell",
+  "notFound.title": "Not Found :: Parashell",
   "notFound.heading": "404 - Page Not Found",
   "notFound.home": "Home",
   "notFound.docs": "Docs",
@@ -86,7 +86,7 @@ export const dict = {
   "app.meta.description":
     "Parashell — AI-driven CAD that builds with you, not for you.",
 
-  "home.title": "Parashell | AI-driven CAD",
+  "home.title": "Parashell :: AI-driven CAD",
 
   "temp.title": "Parashell | AI coding agent built for the terminal",
   "temp.hero.title": "The AI coding agent built for the terminal",
@@ -116,9 +116,8 @@ export const dict = {
   "home.promo.close": "Dismiss desktop app announcement",
 
   "home.hero.title": "AI-driven CAD that builds with you, not for you.",
-  "home.hero.subtitle.a":
-    "Parashell builds CAD software with AI integration capable of creating large assemblies,",
-  "home.hero.subtitle.b": "running simulations and more.",
+  "home.hero.subtitle.a": "Parashell is a CAD software driven by AI,",
+  "home.hero.subtitle.b": "capable of creating and editing large assemblies.",
 
   "home.install.ariaLabel": "Install options",
 
@@ -772,7 +771,7 @@ export const dict = {
     "Apply {{amount}} to reduce this workspace's current usage.",
   "workspace.referral.apply.confirmAction": "Apply",
 
-  "download.title": "Parashell | Download",
+  "download.title": "Parashell :: Download",
   "download.meta.description":
     "Download Parashell for macOS, Windows, and Linux",
   "download.hero.title": "Download Parashell Desktop",
@@ -809,7 +808,7 @@ export const dict = {
   "download.faq.a6.p2.beforeShare": "Learn more about",
   "download.faq.a6.shareLink": "share pages",
 
-  "enterprise.title": "Parashell | Enterprise solutions for your organisation",
+  "enterprise.title": "Parashell :: Enterprise solutions for your organisation",
   "enterprise.meta.description": "Contact Parashell for enterprise solutions",
   "enterprise.hero.title": "Your code is yours",
   "enterprise.hero.body1":

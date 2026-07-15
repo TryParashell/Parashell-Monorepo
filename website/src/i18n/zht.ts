@@ -38,7 +38,7 @@ export const dict = {
   "email.subscribe": "訂閱",
   "email.success": "就差一步，請查收你的信箱並確認電子郵件地址",
 
-  "notFound.title": "找不到頁面 | Parashell",
+  "notFound.title": "找不到頁面 :: Parashell",
   "notFound.heading": "404 - 找不到頁面",
   "notFound.home": "首頁",
   "notFound.docs": "文件",
@@ -84,7 +84,7 @@ export const dict = {
 
   "app.meta.description": "Parashell - 開源編碼代理。",
 
-  "home.title": "Parashell | 開源 AI 編碼代理",
+  "home.title": "Parashell :: 開源 AI 編碼代理",
 
   "temp.title": "Parashell | 專為終端打造的 AI 編碼代理",
   "temp.hero.title": "專為終端打造的 AI 編碼代理",
@@ -684,7 +684,7 @@ export const dict = {
   "workspace.referral.apply.confirmBody": "使用 {{amount}} 抵扣目前工作區的用量。",
   "workspace.referral.apply.confirmAction": "使用",
 
-  "download.title": "Parashell | 下載",
+  "download.title": "Parashell :: 下載",
   "download.meta.description": "下載適用於 macOS、Windows 與 Linux 的 Parashell",
   "download.hero.title": "下載 Parashell 桌面版",
   "download.hero.subtitle": "適用於 macOS、Windows 與 Linux 的 Beta 版現已提供",
@@ -716,7 +716,7 @@ export const dict = {
   "download.faq.a6.p2.beforeShare": "了解更多關於",
   "download.faq.a6.shareLink": "分享頁面",
 
-  "enterprise.title": "Parashell | 面向組織的企業解決方案",
+  "enterprise.title": "Parashell :: 面向組織的企業解決方案",
   "enterprise.meta.description": "聯絡 Parashell 取得企業解決方案",
   "enterprise.hero.title": "你的程式碼屬於你",
   "enterprise.hero.body1":

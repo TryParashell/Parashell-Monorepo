@@ -37,7 +37,7 @@ export const dict = {
   "email.subscribe": "登録",
   "email.success": "ほぼ完了です。受信トレイを確認してメールアドレスを認証してください",
 
-  "notFound.title": "見つかりません | Parashell",
+  "notFound.title": "見つかりません :: Parashell",
   "notFound.heading": "404 - ページが見つかりません",
   "notFound.home": "ホーム",
   "notFound.docs": "ドキュメント",
@@ -83,7 +83,7 @@ export const dict = {
 
   "app.meta.description": "Parashell - オープンソースのコーディングエージェント。",
 
-  "home.title": "Parashell | オープンソースのAIコーディングエージェント",
+  "home.title": "Parashell :: オープンソースのAIコーディングエージェント",
 
   "temp.title": "Parashell | ターミナル向けに構築されたAIコーディングエージェント",
   "temp.hero.title": "ターミナル向けに構築されたAIコーディングエージェント",
@@ -710,7 +710,7 @@ export const dict = {
   "workspace.referral.apply.confirmBody": "{{amount}} を適用して、このワークスペースの現在の使用量を減らします。",
   "workspace.referral.apply.confirmAction": "適用",
 
-  "download.title": "Parashell | ダウンロード",
+  "download.title": "Parashell :: ダウンロード",
   "download.meta.description": "Parashell を macOS、Windows、Linux 向けにダウンロード",
   "download.hero.title": "Parashell デスクトップ版をダウンロード",
   "download.hero.subtitle": "macOS、Windows、Linux 向けベータ版を利用可能",
@@ -744,7 +744,7 @@ export const dict = {
   "download.faq.a6.p2.beforeShare": "詳しくは",
   "download.faq.a6.shareLink": "共有ページ",
 
-  "enterprise.title": "Parashell | 組織向けエンタープライズソリューション",
+  "enterprise.title": "Parashell :: 組織向けエンタープライズソリューション",
   "enterprise.meta.description": "エンタープライズソリューションについてParashellに問い合わせる",
   "enterprise.hero.title": "あなたのコードはあなたのもの",
   "enterprise.hero.body1":

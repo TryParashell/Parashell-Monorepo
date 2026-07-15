@@ -37,7 +37,7 @@ export const dict = {
   "email.subscribe": "Abonner",
   "email.success": "Nesten ferdig - sjekk innboksen din og bekreft e-postadressen",
 
-  "notFound.title": "Ikke funnet | Parashell",
+  "notFound.title": "Ikke funnet :: Parashell",
   "notFound.heading": "404 - Side ikke funnet",
   "notFound.home": "Hjem",
   "notFound.docs": "Dokumentasjon",
@@ -83,7 +83,7 @@ export const dict = {
 
   "app.meta.description": "Parashell - Den åpne kildekode kodingsagenten.",
 
-  "home.title": "Parashell | Den åpne kildekode AI-kodingsagenten",
+  "home.title": "Parashell :: Den åpne kildekode AI-kodingsagenten",
 
   "temp.title": "Parashell | AI-kodingsagent bygget for terminalen",
   "temp.hero.title": "AI-kodingsagenten bygget for terminalen",
@@ -709,7 +709,7 @@ export const dict = {
   "workspace.referral.apply.confirmBody": "Bruk {{amount}} for å redusere dette workspacets nåværende forbruk.",
   "workspace.referral.apply.confirmAction": "Bruk",
 
-  "download.title": "Parashell | Last ned",
+  "download.title": "Parashell :: Last ned",
   "download.meta.description": "Last ned Parashell for macOS, Windows og Linux",
   "download.hero.title": "Last ned Parashell Desktop",
   "download.hero.subtitle": "Tilgjengelig i beta for macOS, Windows og Linux",
@@ -742,7 +742,7 @@ export const dict = {
   "download.faq.a6.p2.beforeShare": "Les mer om",
   "download.faq.a6.shareLink": "delingssider",
 
-  "enterprise.title": "Parashell | Enterprise-løsninger for din organisasjon",
+  "enterprise.title": "Parashell :: Enterprise-løsninger for din organisasjon",
   "enterprise.meta.description": "Kontakt Parashell for enterprise-løsninger",
   "enterprise.hero.title": "Koden din er din",
   "enterprise.hero.body1":
