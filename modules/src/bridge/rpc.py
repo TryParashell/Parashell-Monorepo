@@ -2419,7 +2419,10 @@ def _recompute_one(doc, obj, force: bool) -> tuple[str, str | None]:
                     needs = True
             if not needs:
                 return "skipped", None
-        doc.recomputeFeature(obj)
+        try:
+            doc.recompute([obj], force, False)
+        except (AttributeError, TypeError):
+            obj.recompute(False)
         return "recomputed", None
     except Exception as e:
         return "error", str(e)
