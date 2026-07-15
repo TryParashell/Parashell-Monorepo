@@ -85,8 +85,7 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
 function createWaitTool(): Tool {
   return {
     type: "frontend",
-    description:
-      "Pause for a fixed number of seconds (0 to 23) before your next step, then return. Use it to pace long operations or to let a running subagent make progress before you call check_in_subagent. The wait happens locally and does not consume model tokens while it runs.",
+    description: "wait a fixed number of seconds before continuing",
     parameters,
     execute: async (
       rawArgs: WaitArgs,

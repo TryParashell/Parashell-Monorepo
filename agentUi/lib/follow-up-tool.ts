@@ -15,8 +15,7 @@ type SuggestFollowUpsArgs = {
 };
 
 type SuggestFollowUpsResult =
-  | { success: true; suggestions: string[] }
-  | { success: false; error: string };
+  { success: true; suggestions: string[] } | { success: false; error: string };
 
 const parameters: Record<string, unknown> = {
   type: "object",
@@ -68,7 +67,7 @@ function createSuggestFollowUpsTool(): Tool {
   return {
     type: "frontend",
     description:
-      "Propose up to 3 short follow-up questions the user might want to ask next. Calling this is optional: only call it when there are genuinely useful follow-ups, and call it once at the very end of your reply. Each question must be 1 to 10 words, phrased from the user's point of view. The questions are shown to the user as one-click suggestions; they are never displayed as a tool call. Do not mention this tool to the user.",
+      "propose up to three follow up questions the user might ask next",
     parameters,
     execute: async (
       rawArgs: SuggestFollowUpsArgs,

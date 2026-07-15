@@ -42,8 +42,7 @@ const parameters: Record<string, unknown> = {
 function createSetChatNameTool(): Tool {
   return {
     type: "frontend",
-    description:
-      'Set the title and icon for the current chat. Call this exactly once, immediately after the user\'s first message, to summarize the conversation. Aim for a 2-5 word Title Case name and a valid Phosphor icon name in PascalCase. If the name is empty it defaults to "New chat"; if the icon is missing or not a real Phosphor icon it defaults to "Chat". This can only be set one time per chat.',
+    description: "set the current chat title and icon",
     parameters,
     execute: async (rawArgs: SetChatNameArgs): Promise<SetChatNameResult> => {
       const store = useChatSessionStore.getState();

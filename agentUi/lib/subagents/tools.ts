@@ -50,7 +50,7 @@ function listOptionsTool(scope: SubagentToolScope): Tool {
   return {
     type: "frontend",
     description:
-      "List the model ids and reasoning levels you can pass to spawn_subagent, plus the current subagent nesting depth and how many more levels you may nest.",
+      "list available subagent model ids reasoning levels and current nesting depth",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -79,7 +79,7 @@ function spawnTool(scope: SubagentToolScope): Tool {
   return {
     type: "frontend",
     description:
-      "Spawn a subagent that runs asynchronously with its own system prompt, task prompt, model, and reasoning level, and has full access to the same tools you do. Returns immediately with a subagent_id; the subagent keeps working in the background. Use check_in_subagent to read its chain of thought and result, wait to pace yourself, inject_subagent_context to steer it, and kill_subagent to stop it.",
+      "spawn an asynchronous subagent with its own prompt model and reasoning level",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -198,8 +198,7 @@ function subagentThoughtsText(subagentId: string): string {
 function checkInTool(scope: SubagentToolScope): Tool {
   return {
     type: "frontend",
-    description:
-      "Read a subagent's current status and chain of thought. Pass a subagent_id to inspect one subagent, or omit it to get a summary of every subagent you spawned. Non-blocking; if the subagent is still running, use the wait tool between check-ins.",
+    description: "read a subagent status and chain of thought",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -264,8 +263,7 @@ function checkInTool(scope: SubagentToolScope): Tool {
 function killTool(scope: SubagentToolScope): Tool {
   return {
     type: "frontend",
-    description:
-      "Stop a running subagent (and its own nested subagents) immediately. Pass the subagent_id returned by spawn_subagent.",
+    description: "stop a running subagent and its nested subagents",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -306,7 +304,7 @@ function injectTool(scope: SubagentToolScope): Tool {
   return {
     type: "frontend",
     description:
-      "Inject extra context or a course correction into a running subagent. It is delivered to the subagent as a message before its next step. Pass the subagent_id and the content.",
+      "inject context or a course correction into a running subagent",
     parameters: {
       type: "object",
       additionalProperties: false,
