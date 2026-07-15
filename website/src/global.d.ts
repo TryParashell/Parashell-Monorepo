@@ -1,5 +1,4 @@
-/// <reference types="@solidjs/start/env" />
-
-export declare module "@solidjs/start/server" {
-  export type APIEvent = { request: Request }
+declare module "*.md?raw" {
+  const content: string;
+  export default content;
 }

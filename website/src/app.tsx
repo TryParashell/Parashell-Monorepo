@@ -1,26 +1,26 @@
-import { MetaProvider, Title, Meta } from "@solidjs/meta"
-import { Router } from "@solidjs/router"
-import { FileRoutes } from "@solidjs/start/router"
-import { Suspense } from "solid-js"
-import { Favicon } from "@opencode-ai/ui/favicon"
-import { Font } from "@opencode-ai/ui/font"
-import "@ibm/plex/css/ibm-plex.css"
-import "./app.css"
-import { LanguageProvider } from "~/context/language"
-import { I18nProvider, useI18n } from "~/context/i18n"
-import { strip } from "~/lib/language"
-import { DesktopPromo } from "~/component/desktop-promo"
+import { MetaProvider, Title, Meta, Link } from "@solidjs/meta";
+import { Router } from "@solidjs/router";
+import { FileRoutes } from "@solidjs/start/router";
+import { Suspense } from "solid-js";
+import { Font } from "@opencode-ai/ui/font";
+import "@ibm/plex/css/ibm-plex.css";
+import "./app.css";
+import { LanguageProvider } from "~/context/language";
+import { I18nProvider, useI18n } from "~/context/i18n";
+import { strip } from "~/lib/language";
 
 function AppMeta() {
-  const i18n = useI18n()
+  const i18n = useI18n();
   return (
     <>
-      <Title>opencode</Title>
+      <Title>Parashell</Title>
       <Meta name="description" content={i18n.t("app.meta.description")} />
-      <Favicon />
+      <Link rel="icon" href="/favicon.ico" sizes="any" />
+      <Link rel="icon" type="image/png" href="/favicon.png" />
+      <Link rel="apple-touch-icon" href="/apple-touch-icon.png" />
       <Font />
     </>
-  )
+  );
 }
 
 export default function App() {
@@ -34,7 +34,6 @@ export default function App() {
             <MetaProvider>
               <AppMeta />
               <Suspense>{props.children}</Suspense>
-              <DesktopPromo />
             </MetaProvider>
           </I18nProvider>
         </LanguageProvider>
@@ -42,5 +41,5 @@ export default function App() {
     >
       <FileRoutes />
     </Router>
-  )
+  );
 }
