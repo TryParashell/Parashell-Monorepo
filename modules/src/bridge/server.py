@@ -87,14 +87,59 @@ def _assign_to_job(proc):
         kernel32.CloseHandle(handle)
 
 
-def _find_python():
-    fc_bin_dir = os.path.dirname(os.path.abspath(sys.executable))
-    for name in ("python.exe", "python3.exe", "python", "python3"):
-        candidate = os.path.join(fc_bin_dir, name)
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
+def _python_exe_names():
+    major = sys.version_info.major
+    minor = sys.version_info.minor
+    if sys.platform == "win32":
+        return (
+            f"python{major}.{minor}.exe",
+            f"python{major}.exe",
+            "python.exe",
+            "python3.exe",
+        )
+    return (
+        f"python{major}.{minor}",
+        f"python{major}",
+        "python3",
+        "python",
+    )
 
-    for name in ("python3", "python3.exe", "python", "python.exe"):
+
+def _bundled_python_dirs():
+    dirs = []
+    seen = set()
+
+    def add(directory):
+        if directory and directory not in seen and os.path.isdir(directory):
+            seen.add(directory)
+            dirs.append(directory)
+
+    if sys.executable:
+        add(os.path.dirname(os.path.abspath(sys.executable)))
+
+    for prefix in (sys.exec_prefix, sys.base_exec_prefix, sys.prefix, sys.base_prefix):
+        if not prefix:
+            continue
+        if sys.platform == "win32":
+            add(prefix)
+            add(os.path.join(prefix, "Scripts"))
+            add(os.path.join(prefix, "bin"))
+        else:
+            add(os.path.join(prefix, "bin"))
+
+    return dirs
+
+
+def _find_python():
+    names = _python_exe_names()
+
+    for directory in _bundled_python_dirs():
+        for name in names:
+            candidate = os.path.join(directory, name)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+
+    for name in names:
         for d in os.environ.get("PATH", "").split(os.pathsep):
             full = os.path.join(d, name)
             if os.path.isfile(full) and os.access(full, os.X_OK):
