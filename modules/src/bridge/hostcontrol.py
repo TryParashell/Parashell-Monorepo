@@ -14,6 +14,7 @@ HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 HOSTCONTROL_SCHEMA = 1
 HOSTCONTROL_TIMEOUT = 10.0
 DEVICE_ID_HEADER = "X-Parashell-D-ID"
+BRIDGE_ONLY_EXCLUDE_TOOLS_KEY = "BRIDGE_ONLY_EXCLUDE_TOOLS"
 
 _device_id: str | None = None
 _killed = False
@@ -168,3 +169,7 @@ def fetch_service(service_id: str, user_agent: str) -> dict:
     if not isinstance(service, dict):
         raise HostControlError("HostControl has no service " + service_id)
     return service
+
+
+def read_bridge_only_exclude_tools(document: dict) -> bool:
+    return document.get(BRIDGE_ONLY_EXCLUDE_TOOLS_KEY) is True

@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import bridge_tool_gating
+
 
 FREECAD_INIT = "Init.py"
 FREECAD_INITGUI = "InitGui.py"
@@ -138,6 +140,7 @@ def collect_extensions(
     source_dir: Path,
     work_dir: Path,
     skip_compile: set[str],
+    tool_exclusion_active: bool = False,
 ) -> tuple[list[tuple[str, str]], dict[str, str]]:
     extensions: list[tuple[str, str]] = []
     out_subdirs: dict[str, str] = {}
@@ -147,6 +150,8 @@ def collect_extensions(
             continue
         rel = entry.relative_to(source_dir)
         if any(part == "__pycache__" for part in rel.parts):
+            continue
+        if bridge_tool_gating.is_excluded_tool(rel.as_posix(), tool_exclusion_active):
             continue
         if any(part in ASSET_DIR_NAMES for part in rel.parts):
             continue
@@ -223,9 +228,11 @@ def compile_module(
         shutil.rmtree(work_dir)
     work_dir.mkdir(parents=True)
 
+    tool_exclusion_active = bridge_tool_gating.exclusion_active(module)
+
     try:
         extensions, out_subdirs = collect_extensions(
-            module, source_dir, work_dir, skip_compile
+            module, source_dir, work_dir, skip_compile, tool_exclusion_active
         )
         if not extensions:
             raise SystemExit(f"No Python source files to compile in {source_dir}")

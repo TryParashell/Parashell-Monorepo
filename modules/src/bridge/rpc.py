@@ -5141,30 +5141,20 @@ def _load_rpc_methods():
     global _rpc_methods_loaded
     if _rpc_methods_loaded:
         return
-    if not os.path.isdir(_RPC_METHODS_DIR):
-        raise RuntimeError(f"rpc_methods directory missing: {_RPC_METHODS_DIR}")
-    if _RPC_METHODS_DIR not in sys.path:
-        sys.path.insert(0, _RPC_METHODS_DIR)
-    names = _discover_importable_modules(_RPC_METHODS_DIR)
-    if not names:
-        raise RuntimeError(f"No rpc method modules found in {_RPC_METHODS_DIR}")
-    loaded = 0
-    for name in names:
-        try:
-            importlib.import_module(name)
-        except ImportError as exc:
-            if _is_foreign_binary_import_error(exc, name):
-                FreeCAD.Console.PrintWarning(
-                    f"Parashell MCP: skipping foreign-platform rpc method "
-                    f"binary '{name}': {exc}\n"
-                )
-                continue
-            raise
-        loaded += 1
-    if loaded == 0:
-        raise RuntimeError(
-            f"No rpc method modules were importable in {_RPC_METHODS_DIR}"
-        )
+    if os.path.isdir(_RPC_METHODS_DIR):
+        if _RPC_METHODS_DIR not in sys.path:
+            sys.path.insert(0, _RPC_METHODS_DIR)
+        for name in _discover_importable_modules(_RPC_METHODS_DIR):
+            try:
+                importlib.import_module(name)
+            except ImportError as exc:
+                if _is_foreign_binary_import_error(exc, name):
+                    FreeCAD.Console.PrintLog(
+                        f"Parashell MCP: skipping foreign-platform rpc method "
+                        f"binary '{name}': {exc}\n"
+                    )
+                    continue
+                raise
     for name, fn in _RPC_METHOD_REGISTRY.items():
         setattr(FreeCADRPC, name, fn)
     _rpc_methods_loaded = True

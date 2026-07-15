@@ -1754,26 +1754,20 @@ def _load_tools() -> None:
     if _tools_loaded:
         return
     if not os.path.isdir(_TOOLS_DIR):
-        raise RuntimeError(f"Bridge tools directory missing: {_TOOLS_DIR}")
+        _tools_loaded = True
+        return
     if _TOOLS_DIR not in sys.path:
         sys.path.insert(0, _TOOLS_DIR)
-    names = _discover_importable_modules(_TOOLS_DIR)
-    if not names:
-        raise RuntimeError(f"No Bridge tool modules found in {_TOOLS_DIR}")
-    loaded = 0
-    for name in names:
+    for name in _discover_importable_modules(_TOOLS_DIR):
         try:
             importlib.import_module(name)
         except ImportError as exc:
             if _is_foreign_binary_import_error(exc, name):
-                logger.warning(
+                logger.info(
                     "Skipping foreign-platform Bridge tool binary '%s': %s", name, exc
                 )
                 continue
             raise
-        loaded += 1
-    if loaded == 0:
-        raise RuntimeError(f"No Bridge tool modules were importable in {_TOOLS_DIR}")
     _tools_loaded = True
 
 

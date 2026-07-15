@@ -4,6 +4,8 @@ import argparse
 import shutil
 from pathlib import Path
 
+import bridge_tool_gating
+
 
 ALWAYS_ALLOWED_ASSETS = {"CMakeLists.txt"}
 
@@ -26,7 +28,11 @@ def wrapper_initgui_source(module: str) -> str:
     return f"import {target}\n"
 
 
-def copy_compiled_binaries(binaries_dirs: list[Path], output_dir: Path) -> int:
+def copy_compiled_binaries(
+    binaries_dirs: list[Path],
+    output_dir: Path,
+    tool_exclusion_active: bool = False,
+) -> int:
     copied = 0
     seen: dict[str, Path] = {}
 
@@ -39,6 +45,10 @@ def copy_compiled_binaries(binaries_dirs: list[Path], output_dir: Path) -> int:
             if binary.suffix not in (".so", ".pyd"):
                 continue
             rel = binary.relative_to(bin_dir)
+            if bridge_tool_gating.is_excluded_tool(
+                rel.as_posix(), tool_exclusion_active
+            ):
+                continue
             key = rel.as_posix()
             if key in seen:
                 raise SystemExit(
@@ -84,9 +94,7 @@ def audit_no_unwrapped_python(output_dir: Path, allowed: set[str]) -> None:
         if p.is_file() and p.suffix == ".py" and p.name not in allowed
     )
     if leaks:
-        raise SystemExit(
-            f"Refusing to publish unwrapped Python source: {leaks}."
-        )
+        raise SystemExit(f"Refusing to publish unwrapped Python source: {leaks}.")
 
 
 def write_wrappers(module: str, output_dir: Path) -> None:
@@ -110,7 +118,10 @@ def assemble_module(
         shutil.rmtree(output_dir)
     output_dir.mkdir(parents=True)
 
-    binary_count = copy_compiled_binaries(binaries_dirs, output_dir)
+    tool_exclusion_active = bridge_tool_gating.exclusion_active(module)
+    binary_count = copy_compiled_binaries(
+        binaries_dirs, output_dir, tool_exclusion_active
+    )
     if binary_count == 0:
         raise SystemExit(
             f"No compiled binaries found for module '{module}'. "
