@@ -877,9 +877,7 @@ def _to_geo_id(value) -> tuple[int, "int | None"]:
             "geometry index (<= -3), or a name like 'origin', 'x_axis', "
             "'y_axis'."
         )
-    raise TypeError(
-        f"Cannot interpret geometry index from {type(value).__name__}"
-    )
+    raise TypeError(f"Cannot interpret geometry index from {type(value).__name__}")
 
 
 def _to_pos_id(value) -> int:
@@ -2805,10 +2803,70 @@ def _create_object_in_body(doc, body, type_id: str, name: str):
     return res
 
 
+def _is_partdesign_body(obj) -> bool:
+    return str(getattr(obj, "TypeId", "")).startswith("PartDesign::Body")
+
+
+def _resolve_object_refs(doc, val):
+    if isinstance(val, str):
+        ref = doc.getObject(val)
+        if ref is None:
+            raise ValueError(f"Referenced object '{val}' not found.")
+        return ref
+    if isinstance(val, (list, tuple)):
+        resolved = []
+        for name in val:
+            ref = doc.getObject(name) if isinstance(name, str) else name
+            if ref is None:
+                raise ValueError(f"Referenced object '{name}' not found.")
+            resolved.append(ref)
+        return resolved
+    return val
+
+
+def _assign_body_group(doc, body, val):
+    """Attach features/sketches to a PartDesign Body via its own API.
+
+    Assigning Body.Group directly does not establish the PartDesign
+    linkage (BaseFeature chain and _Body backref) that features need to
+    compute a solid, so we route through body.addObject(), which sets up
+    membership, the feature dependency chain, and the Tip. If addObject()
+    rejects a feature the exception propagates: a broken attachment is
+    reported as an error rather than silently written to Body.Group,
+    which would leave the model without the required linkage.
+    """
+    targets = _resolve_object_refs(doc, val)
+    if not isinstance(targets, list):
+        targets = [targets]
+    existing = set(getattr(body, "Group", []) or [])
+    add_object = getattr(body, "addObject", None)
+    if not callable(add_object):
+        raise ValueError(
+            f"Body '{getattr(body, 'Name', body)}' does not support addObject(); "
+            "cannot attach features with the required PartDesign linkage."
+        )
+    for feature in targets:
+        if feature in existing:
+            continue
+        add_object(feature)
+        existing.add(feature)
+
+
+def _assign_body_tip(doc, body, val):
+    tip = _resolve_object_refs(doc, val) if val else None
+    if tip is not None and tip not in (getattr(body, "Group", []) or []):
+        _assign_body_group(doc, body, tip)
+    body.Tip = tip
+
+
 def _set_object_property(doc, obj, properties: dict[str, Any]):
     for prop, val in properties.items():
         try:
-            if prop in obj.PropertiesList:
+            if _is_partdesign_body(obj) and prop == "Group":
+                _assign_body_group(doc, obj, val)
+            elif _is_partdesign_body(obj) and prop == "Tip":
+                _assign_body_tip(doc, obj, val)
+            elif prop in obj.PropertiesList:
                 if prop == "Placement" and isinstance(val, dict):
                     if "Base" in val:
                         pos = val["Base"]
