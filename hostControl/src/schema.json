@@ -90,14 +90,21 @@
         "extra_data": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["BRIDGE_ONLY_EXCLUDE_TOOLS", "included_tools"],
+          "required": ["BRIDGE_ONLY_EXCLUDE_TOOLS", "included_tools", "included_rpc_methods"],
           "properties": {
             "BRIDGE_ONLY_EXCLUDE_TOOLS": {
-              "description": "When strictly true, the bridge build ships only the capabilities listed in included_tools.",
+              "description": "When strictly true, the bridge build ships only the tools in included_tools and the rpc methods in included_rpc_methods.",
               "type": "boolean"
             },
             "included_tools": {
-              "description": "Capability names kept when BRIDGE_ONLY_EXCLUDE_TOOLS is true: tools kept as tools/<name>.py and rpc methods kept as rpc_methods/rpc_<name>.py.",
+              "description": "Tool module names kept as tools/<name>.py when BRIDGE_ONLY_EXCLUDE_TOOLS is true.",
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"$ref": "#/$defs/nonEmptyString"}
+            },
+            "included_rpc_methods": {
+              "description": "RPC method module names kept as rpc_methods/<name>.py when BRIDGE_ONLY_EXCLUDE_TOOLS is true.",
               "type": "array",
               "minItems": 1,
               "uniqueItems": true,

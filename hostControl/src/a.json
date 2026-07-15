@@ -115,11 +115,22 @@
           "transaction_get",
           "transaction_list",
           "transaction_plan",
-          "rollback_to_transaction",
-          "request_code_approval",
-          "autosave",
-          "get_active_screenshot",
-          "ping"
+          "rollback_to_transaction"
+        ],
+        "included_rpc_methods": [
+          "rpc_execute_code",
+          "rpc_request_code_approval",
+          "rpc_autosave",
+          "rpc_get_active_screenshot",
+          "rpc_ping",
+          "rpc_transaction_apply",
+          "rpc_transaction_cancel",
+          "rpc_transaction_create",
+          "rpc_transaction_delete",
+          "rpc_transaction_get",
+          "rpc_transaction_list",
+          "rpc_transaction_plan",
+          "rpc_rollback_to_transaction"
         ]
       }
     }
