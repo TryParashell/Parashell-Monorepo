@@ -19,7 +19,17 @@ def create_objects(
     items: list[dict[str, Any]],
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """create objects"""
+    """Batch-create objects from a list of item specs.
+
+    Each item is a dict with 'Type' (required, a FreeCAD TypeId), optional
+    'Name', 'Analysis', and 'Properties'. For Sketcher::SketchObject and
+    PartDesign::* features, add a 'Body' (aliases: 'body', 'ParentBody',
+    'parent_body') field naming a PartDesign::Body to create the object inside
+    that body's feature chain via the native ``body.newObject`` path — this
+    wires Group, Tip (solid features only), BaseFeature chaining, and
+    visibility so the body computes. Without 'Body', the object is created
+    loose via ``doc.addObject``.
+    """
     try:
         parashell = get_parashell_connection()
         res = parashell.create_objects(doc_name, items, recompute)

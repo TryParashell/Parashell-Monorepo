@@ -60,6 +60,14 @@ def _create_object_gui(self, doc_name, obj: _Object):
                 )
             if obj.type != "Fem::AnalysisPython" and obj.analysis:
                 getattr(doc, obj.analysis).addObject(res)
+        elif obj.body:
+            body = _resolve_body(doc, obj.body)
+            res = _create_object_in_body(doc, body, obj.type, obj.name)
+            _set_object_property(doc, res, obj.properties)
+            FreeCAD.Console.PrintMessage(
+                f"{res.TypeId} '{res.Name}' added to body '{body.Name}' "
+                f"in '{doc_name}' via RPC.\n"
+            )
         else:
             res = doc.addObject(obj.type, obj.name)
             _set_object_property(doc, res, obj.properties)

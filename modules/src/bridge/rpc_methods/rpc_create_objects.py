@@ -30,6 +30,12 @@ def create_objects(
                     name=raw.get("Name") or raw.get("name") or f"BatchObject_{index}",
                     type=raw.get("Type") or raw.get("type"),
                     analysis=raw.get("Analysis") or raw.get("analysis"),
+                    body=(
+                        raw.get("Body")
+                        or raw.get("body")
+                        or raw.get("ParentBody")
+                        or raw.get("parent_body")
+                    ),
                     properties=raw.get("Properties") or raw.get("properties") or {},
                 )
                 if not obj_spec.type:

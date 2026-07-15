@@ -906,6 +906,7 @@ def test_create_object_tool_sends_transaction_payload_and_returns_screenshot(
                 "Type": "Part::Box",
                 "Properties": {"Length": 10},
                 "Analysis": None,
+                "Body": None,
             },
             "txn-1",
         ),
@@ -1267,6 +1268,111 @@ def test_recompute_async_threshold_bound_never_drops_below_minimum(
 
     bounded = rpc._bound_recompute_async_threshold(8.0, 1.0)
     assert bounded == rpc.RECOMPUTE_MIN_SOFT_TIMEOUT
+
+
+class _FakeBody:
+    def __init__(self, name: str, type_id: str = "PartDesign::Body") -> None:
+        self.Name = name
+        self.Label = name
+        self.TypeId = type_id
+        self.new_object_calls: list[tuple[str, str]] = []
+
+    def newObject(self, type_id: str, name: str):
+        self.new_object_calls.append((type_id, name))
+        created = types_simple_namespace(
+            Name=name, Label=name, TypeId=type_id, PropertiesList=[]
+        )
+        return created
+
+
+class _FakeDocForBody:
+    def __init__(self, objects: list[object]) -> None:
+        self.Name = "Doc"
+        self.Objects = objects
+        self._by_name = {getattr(o, "Name", None): o for o in objects}
+
+    def getObject(self, name: str):
+        return self._by_name.get(name)
+
+
+def types_simple_namespace(**kwargs):
+    import types
+
+    return types.SimpleNamespace(**kwargs)
+
+
+def test_type_belongs_in_body_matches_partdesign_and_sketch_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+
+    assert rpc._type_belongs_in_body("Sketcher::SketchObject") is True
+    assert rpc._type_belongs_in_body("PartDesign::Pad") is True
+    assert rpc._type_belongs_in_body("PartDesign::Pocket") is True
+    assert rpc._type_belongs_in_body("Part::Box") is False
+    assert rpc._type_belongs_in_body("App::DocumentObjectGroup") is False
+
+
+def test_resolve_body_finds_body_by_name_and_rejects_non_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    body = _FakeBody("Body")
+    box = types_simple_namespace(Name="Box", Label="Box", TypeId="Part::Box")
+    doc = _FakeDocForBody([body, box])
+
+    assert rpc._resolve_body(doc, "Body") is body
+
+    with pytest.raises(ValueError, match="not a PartDesign::Body"):
+        rpc._resolve_body(doc, "Box")
+
+    with pytest.raises(ValueError, match="not found"):
+        rpc._resolve_body(doc, "Missing")
+
+
+def test_create_object_in_body_routes_through_newobject_for_features(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    body = _FakeBody("Body")
+    doc = _FakeDocForBody([body])
+
+    sketch = rpc._create_object_in_body(doc, body, "Sketcher::SketchObject", "Sketch")
+    assert body.new_object_calls == [("Sketcher::SketchObject", "Sketch")]
+    assert sketch.Name == "Sketch"
+
+    pad = rpc._create_object_in_body(doc, body, "PartDesign::Pad", "Pad")
+    assert body.new_object_calls[-1] == ("PartDesign::Pad", "Pad")
+    assert pad.Name == "Pad"
+
+
+def test_create_object_in_body_rejects_non_body_types(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    body = _FakeBody("Body")
+    doc = _FakeDocForBody([body])
+
+    with pytest.raises(ValueError, match="cannot be created inside"):
+        rpc._create_object_in_body(doc, body, "Part::Box", "Box")
+    assert body.new_object_calls == []
+
+
+def test_create_object_in_body_unwraps_newobject_list_return(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+
+    class _ListReturningBody(_FakeBody):
+        def newObject(self, type_id: str, name: str):
+            self.new_object_calls.append((type_id, name))
+            return [types_simple_namespace(Name=name, TypeId=type_id)]
+
+    body = _ListReturningBody("Body")
+    doc = _FakeDocForBody([body])
+
+    pad = rpc._create_object_in_body(doc, body, "PartDesign::Pad", "Pad")
+    assert pad.Name == "Pad"
 
 
 def test_calc_evaluate_tool_returns_strict_json_from_calcinator_stub() -> None:

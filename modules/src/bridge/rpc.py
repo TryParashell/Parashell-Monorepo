@@ -2619,7 +2619,55 @@ class _Object:
     name: str
     type: str | None = None
     analysis: str | None = None
+    body: str | None = None
     properties: dict[str, Any] = field(default_factory=dict)
+
+
+_BODY_ROUTED_TYPE_PREFIXES = ("PartDesign::", "Sketcher::SketchObject")
+
+
+def _type_belongs_in_body(type_id: str) -> bool:
+    return any(str(type_id).startswith(prefix) for prefix in _BODY_ROUTED_TYPE_PREFIXES)
+
+
+def _resolve_body(doc, body_ident: str):
+    """Return the PartDesign::Body named/labeled by ``body_ident`` or raise."""
+    ref, _ = _resolve_target(doc, body_ident)
+    if ref is None:
+        for candidate in doc.Objects:
+            if getattr(candidate, "Label", None) == body_ident and str(
+                getattr(candidate, "TypeId", "")
+            ).startswith("PartDesign::Body"):
+                ref = candidate
+                break
+    if ref is None:
+        raise ValueError(f"Body '{body_ident}' not found in '{doc.Name}'.")
+    if not str(getattr(ref, "TypeId", "")).startswith("PartDesign::Body"):
+        raise ValueError(
+            f"Object '{ref.Name}' is not a PartDesign::Body "
+            f"(TypeId={getattr(ref, 'TypeId', 'unknown')})."
+        )
+    return ref
+
+
+def _create_object_in_body(doc, body, type_id: str, name: str):
+    """Create ``type_id`` inside ``body`` via the native ``newObject`` path.
+
+    ``Body.newObject`` funnels through ``Body::addObject``, which wires Group,
+    the ``_Body`` back-link, ``BaseFeature`` chaining, the ``Tip`` (for solid
+    features only), and PartDesign visibility exactly the way the FreeCAD GUI
+    does. ``doc.addObject`` skips all of that, leaving the body shape null.
+    """
+    if not _type_belongs_in_body(type_id):
+        raise ValueError(
+            f"Type '{type_id}' cannot be created inside a PartDesign::Body; "
+            "only Sketcher::SketchObject and PartDesign::* features are routed "
+            "through the body's feature chain."
+        )
+    res = body.newObject(type_id, name)
+    if isinstance(res, (list, tuple)):
+        res = res[0]
+    return res
 
 
 def _set_object_property(doc, obj, properties: dict[str, Any]):
