@@ -1369,3 +1369,71 @@ def test_parashell_connection_proxy_methods_forward_to_xmlrpc_server(
         [(server_method, tuple(bound.arguments[name] for name in forwarded_names))]
     )
     assert result["method"] == server_method
+
+
+class _FakeViewObject:
+    Visibility = True
+    Transparency = 0
+
+
+def _make_value_types_serializable(rpc, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The lightweight FreeCAD stub uses lambdas for Rotation/Placement, which are
+    # not valid isinstance() targets. Swap in real classes so _serialize_value
+    # can run over placeholder property values without raising TypeError.
+    monkeypatch.setattr(rpc.FreeCAD, "Rotation", type("Rotation", (), {}))
+    monkeypatch.setattr(rpc.FreeCAD, "Placement", type("Placement", (), {}))
+
+
+class _FakeCadObject:
+    Name = "Box"
+    Label = "Box"
+    TypeId = "Part::Box"
+    PropertiesList = ("Length",)
+    Length = 10.0
+    Placement = None
+    Shape = None
+    ViewObject = _FakeViewObject()
+
+
+def test_serialize_object_skips_view_object_when_gui_unsafe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    _make_value_types_serializable(rpc, monkeypatch)
+    # No GuiUp / no Qt application: GUI access must be treated as unsafe so the
+    # headless App-layer serialization never touches FreeCADGui.getDocument.
+    monkeypatch.setattr(rpc, "_gui_access_safe", lambda: False)
+
+    def _boom(*_a, **_k):
+        raise RuntimeError("GUI can only be accessed from the main thread")
+
+    monkeypatch.setattr(rpc, "_serialize_view_object", _boom)
+
+    result = rpc.serialize_object(_FakeCadObject())
+
+    assert result["Name"] == "Box"
+    assert result["Properties"]["Length"] == 10.0
+    assert result["ViewObject"] == {}
+
+
+def test_serialize_object_includes_view_object_when_forced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    _make_value_types_serializable(rpc, monkeypatch)
+    # Even with GUI access flagged unsafe, an explicit opt-in serializes the
+    # ViewObject via the real headless-safe attribute reader.
+    monkeypatch.setattr(rpc, "_gui_access_safe", lambda: False)
+
+    result = rpc.serialize_object(_FakeCadObject(), include_view_object=True)
+
+    assert result["ViewObject"]["Visibility"] is True
+    assert result["ViewObject"]["Transparency"] == 0
+
+
+def test_gui_access_safe_false_without_gui_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    monkeypatch.setattr(rpc.FreeCAD, "GuiUp", False, raising=False)
+    assert rpc._gui_access_safe() is False
