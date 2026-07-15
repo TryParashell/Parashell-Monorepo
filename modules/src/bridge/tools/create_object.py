@@ -19,15 +19,17 @@ def create_object(
     obj_name: str,
     transaction_id: str,
     analysis_name: str | None = None,
+    body_name: str | None = None,
     obj_properties: dict[str, Any] = None,
 ) -> list[TextContent | ImageContent]:
-    """create object"""
+    """create a single object in a document"""
     try:
         obj_data = {
             "Name": obj_name,
             "Type": obj_type,
             "Properties": obj_properties or {},
             "Analysis": analysis_name,
+            "Body": body_name,
         }
         parashell = get_parashell_connection()
         res = parashell.create_object(doc_name, obj_data, transaction_id)

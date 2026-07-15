@@ -19,7 +19,7 @@ def create_objects(
     items: list[dict[str, Any]],
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """create objects"""
+    """batch-create objects"""
     try:
         parashell = get_parashell_connection()
         res = parashell.create_objects(doc_name, items, recompute)
