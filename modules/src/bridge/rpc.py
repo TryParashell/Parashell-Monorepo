@@ -6,12 +6,12 @@ import contextlib
 import hashlib
 import hmac
 import importlib
-import importlib.machinery
 import io
 import ipaddress
 import json
 import math
 import os
+import pkgutil
 import queue
 import re
 import secrets
@@ -4984,24 +4984,16 @@ _rpc_methods_loaded = False
 
 
 def _discover_importable_modules(directory):
-    suffixes = tuple(importlib.machinery.SOURCE_SUFFIXES) + tuple(
-        sorted(importlib.machinery.EXTENSION_SUFFIXES, key=len, reverse=True)
+    importlib.invalidate_caches()
+    return sorted(
+        info.name
+        for info in pkgutil.iter_modules([directory])
+        if not info.name.startswith("_")
     )
-    seen = set()
-    names = []
-    for entry in sorted(os.listdir(directory)):
-        if entry.startswith("_"):
-            continue
-        stem = None
-        for suffix in suffixes:
-            if entry.endswith(suffix):
-                stem = entry[: -len(suffix)]
-                break
-        if stem is None or "." in stem or stem in seen:
-            continue
-        seen.add(stem)
-        names.append(stem)
-    return names
+
+
+def _is_foreign_binary_import_error(exc, name):
+    return exc.name is None or exc.name == name
 
 
 def _load_rpc_methods():
@@ -5015,8 +5007,23 @@ def _load_rpc_methods():
     names = _discover_importable_modules(_RPC_METHODS_DIR)
     if not names:
         raise RuntimeError(f"No rpc method modules found in {_RPC_METHODS_DIR}")
+    loaded = 0
     for name in names:
-        importlib.import_module(name)
+        try:
+            importlib.import_module(name)
+        except ImportError as exc:
+            if _is_foreign_binary_import_error(exc, name):
+                FreeCAD.Console.PrintWarning(
+                    f"Parashell MCP: skipping foreign-platform rpc method "
+                    f"binary '{name}': {exc}\n"
+                )
+                continue
+            raise
+        loaded += 1
+    if loaded == 0:
+        raise RuntimeError(
+            f"No rpc method modules were importable in {_RPC_METHODS_DIR}"
+        )
     for name, fn in _RPC_METHOD_REGISTRY.items():
         setattr(FreeCADRPC, name, fn)
     _rpc_methods_loaded = True
