@@ -86,15 +86,7 @@ def exclusion_active(module: str) -> bool:
     if module != GATED_MODULE:
         return False
     if module not in _exclusion_cache:
-        try:
-            active = _fetch_exclude_flag()
-        except Exception as exc:
-            sys.stderr.write(
-                "bridge tool gating: could not resolve BRIDGE_ONLY_EXCLUDE_TOOLS "
-                "from HostControl (" + str(exc) + "); building the full bridge tool "
-                "set\n"
-            )
-            active = False
+        active = _fetch_exclude_flag()
         if active:
             sys.stderr.write(
                 "bridge tool gating: BRIDGE_ONLY_EXCLUDE_TOOLS is enabled; shipping "

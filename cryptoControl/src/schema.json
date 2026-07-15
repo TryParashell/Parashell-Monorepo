@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cryptocontrol.parashell.cloud/schema.json",
+  "title": "Parashell CryptoControl document",
+  "description": "Schema for the CryptoControl document served from cryptocontrol.parashell.cloud/a.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "schema",
+    "identifiers"
+  ],
+  "properties": {
+    "$schema": {
+      "const": "./schema.json"
+    },
+    "schema": {
+      "const": 1
+    },
+    "identifiers": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/identifier"
+      }
+    }
+  },
+  "$defs": {
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1
+    },
+    "identifier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "desc",
+        "updated",
+        "tz",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "desc": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "updated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tz": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "data": {
+          "$ref": "#/$defs/signatureData"
+        }
+      }
+    },
+    "signatureData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "encoding",
+        "content",
+        "contentHashes"
+      ],
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "encoding": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "content": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "contentHashes": {
+          "$ref": "#/$defs/contentHashes"
+        }
+      }
+    },
+    "contentHashes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sha3",
+        "sha2",
+        "blake2X"
+      ],
+      "properties": {
+        "sha3": {
+          "$ref": "#/$defs/shaDigests"
+        },
+        "sha2": {
+          "$ref": "#/$defs/shaDigests"
+        },
+        "blake2X": {
+          "$ref": "#/$defs/blake2xDigests"
+        }
+      }
+    },
+    "shaDigests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "224",
+        "256",
+        "384",
+        "512"
+      ],
+      "properties": {
+        "224": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "256": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "384": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "512": {
+          "$ref": "#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "blake2xDigests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "512",
+        "1024",
+        "2048",
+        "4096"
+      ],
+      "properties": {
+        "512": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "1024": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "2048": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "4096": {
+          "$ref": "#/$defs/nonEmptyString"
+        }
+      }
+    }
+  }
+}
