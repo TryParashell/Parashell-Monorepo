@@ -678,6 +678,27 @@ def _serialize_shape(shape):
     return out
 
 
+def _on_gui_thread() -> bool:
+    try:
+        QtCore = _resolve_qtcore()
+    except Exception:
+        return False
+    QtWidgets = _resolve_qtwidgets()
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        return False
+    try:
+        return QtCore.QThread.currentThread() is app.thread()
+    except Exception:
+        return False
+
+
+def _gui_access_safe() -> bool:
+    if not bool(getattr(FreeCAD, "GuiUp", False)):
+        return False
+    return _on_gui_thread()
+
+
 def _serialize_view_object(view):
     if view is None:
         return None
@@ -700,16 +721,24 @@ def _serialize_view_object(view):
     return out
 
 
-def serialize_object(obj, include_sketch_detail: bool = True):
+def serialize_object(
+    obj,
+    include_sketch_detail: bool = True,
+    include_view_object: bool | None = None,
+):
     if isinstance(obj, list):
-        return [serialize_object(item, include_sketch_detail) for item in obj]
+        return [
+            serialize_object(item, include_sketch_detail, include_view_object)
+            for item in obj
+        ]
     elif isinstance(obj, FreeCAD.Document):
         return {
             "Name": obj.Name,
             "Label": obj.Label,
             "FileName": obj.FileName,
             "Objects": [
-                serialize_object(child, include_sketch_detail) for child in obj.Objects
+                serialize_object(child, include_sketch_detail, include_view_object)
+                for child in obj.Objects
             ],
         }
     else:
@@ -727,8 +756,18 @@ def serialize_object(obj, include_sketch_detail: bool = True):
                 result["Properties"][prop] = _serialize_value(getattr(obj, prop))
             except Exception as e:
                 result["Properties"][prop] = f"<error: {str(e)}>"
-        if hasattr(obj, "ViewObject") and obj.ViewObject is not None:
-            result["ViewObject"] = _serialize_view_object(obj.ViewObject)
+        want_view_object = (
+            _gui_access_safe()
+            if include_view_object is None
+            else bool(include_view_object)
+        )
+        if want_view_object:
+            try:
+                view = getattr(obj, "ViewObject", None)
+            except Exception:
+                view = None
+            if view is not None:
+                result["ViewObject"] = _serialize_view_object(view)
         if str(getattr(obj, "TypeId", "")).startswith("Sketcher::SketchObject"):
             try:
                 geometry_count = len(list(getattr(obj, "Geometry", []) or []))
