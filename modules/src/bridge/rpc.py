@@ -699,6 +699,26 @@ def _gui_access_safe() -> bool:
     return _on_gui_thread()
 
 
+def _run_gui_read(fn, timeout=None):
+    if not bool(getattr(FreeCAD, "GuiUp", False)) or _on_gui_thread():
+        return fn()
+
+    outcome: dict[str, Any] = {}
+
+    def task():
+        try:
+            outcome["value"] = fn()
+        except Exception as e:
+            outcome["error"] = e
+        return outcome
+
+    rpc_request_queue.put(task)
+    rpc_response_queue.get(timeout=timeout if timeout is not None else 30)
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("value")
+
+
 def _serialize_view_object(view):
     if view is None:
         return None
@@ -719,6 +739,20 @@ def _serialize_view_object(view):
         except Exception:
             continue
     return out
+
+
+def _safe_serialize_placement(obj):
+    try:
+        return _serialize_value(getattr(obj, "Placement", None))
+    except Exception:
+        return None
+
+
+def _safe_serialize_shape(obj):
+    try:
+        return _serialize_shape(getattr(obj, "Shape", None))
+    except Exception:
+        return None
 
 
 def serialize_object(
@@ -747,8 +781,8 @@ def serialize_object(
             "Label": obj.Label,
             "TypeId": obj.TypeId,
             "Properties": {},
-            "Placement": _serialize_value(getattr(obj, "Placement", None)),
-            "Shape": _serialize_shape(getattr(obj, "Shape", None)),
+            "Placement": _safe_serialize_placement(obj),
+            "Shape": _safe_serialize_shape(obj),
             "ViewObject": {},
         }
         for prop in obj.PropertiesList:
@@ -877,9 +911,7 @@ def _to_geo_id(value) -> tuple[int, "int | None"]:
             "geometry index (<= -3), or a name like 'origin', 'x_axis', "
             "'y_axis'."
         )
-    raise TypeError(
-        f"Cannot interpret geometry index from {type(value).__name__}"
-    )
+    raise TypeError(f"Cannot interpret geometry index from {type(value).__name__}")
 
 
 def _to_pos_id(value) -> int:

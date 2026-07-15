@@ -1536,3 +1536,93 @@ def test_gui_access_safe_false_without_gui_up(
     rpc = _load_rpc_engine_module(monkeypatch)
     monkeypatch.setattr(rpc.FreeCAD, "GuiUp", False, raising=False)
     assert rpc._gui_access_safe() is False
+
+
+class _GuiThreadHostileObject:
+    Name = "CCX_Results"
+    Label = "CCX_Results"
+    TypeId = "Fem::FemResultObjectPython"
+    PropertiesList = ("Stress", "DisplacementLengths")
+    Stress = (1.0, 2.0, 3.0)
+    DisplacementLengths = (0.1, 0.2)
+
+    @property
+    def Placement(self):
+        raise RuntimeError(
+            "GUI API 'FreeCADGui.getDocument' may only be used from the main thread"
+        )
+
+    @property
+    def Shape(self):
+        raise RuntimeError(
+            "GUI API 'FreeCADGui.getDocument' may only be used from the main thread"
+        )
+
+
+def test_serialize_object_tolerates_gui_thread_error_on_placement_and_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    _make_value_types_serializable(rpc, monkeypatch)
+    monkeypatch.setattr(rpc, "_gui_access_safe", lambda: False)
+
+    result = rpc.serialize_object(_GuiThreadHostileObject())
+
+    assert result["Name"] == "CCX_Results"
+    assert result["Placement"] is None
+    assert result["Shape"] is None
+    assert result["Properties"]["Stress"] == [1.0, 2.0, 3.0]
+    assert result["Properties"]["DisplacementLengths"] == [0.1, 0.2]
+
+
+def test_run_gui_read_runs_inline_when_gui_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    monkeypatch.setattr(rpc.FreeCAD, "GuiUp", False, raising=False)
+
+    def _should_not_queue(*_a, **_k):
+        raise AssertionError("must not marshal to the GUI queue when GUI is down")
+
+    monkeypatch.setattr(rpc.rpc_request_queue, "put", _should_not_queue)
+
+    assert rpc._run_gui_read(lambda: "inline-value") == "inline-value"
+
+
+def test_run_gui_read_marshals_to_gui_thread_when_off_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    monkeypatch.setattr(rpc.FreeCAD, "GuiUp", True, raising=False)
+    monkeypatch.setattr(rpc, "_on_gui_thread", lambda: False)
+
+    executed: dict[str, object] = {}
+
+    def _fake_put(task):
+        executed["result"] = task()
+
+    monkeypatch.setattr(rpc.rpc_request_queue, "put", _fake_put)
+    monkeypatch.setattr(rpc.rpc_response_queue, "get", lambda timeout=None: None)
+
+    assert rpc._run_gui_read(lambda: 42, timeout=5) == 42
+    assert executed["result"]["value"] == 42
+
+
+def test_run_gui_read_propagates_exception_from_gui_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+    monkeypatch.setattr(rpc.FreeCAD, "GuiUp", True, raising=False)
+    monkeypatch.setattr(rpc, "_on_gui_thread", lambda: False)
+
+    def _fake_put(task):
+        task()
+
+    monkeypatch.setattr(rpc.rpc_request_queue, "put", _fake_put)
+    monkeypatch.setattr(rpc.rpc_response_queue, "get", lambda timeout=None: None)
+
+    def _boom():
+        raise RuntimeError("gui boom")
+
+    with pytest.raises(RuntimeError, match="gui boom"):
+        rpc._run_gui_read(_boom)
