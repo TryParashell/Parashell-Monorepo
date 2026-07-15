@@ -186,6 +186,38 @@ def read_bridge_only_exclude_tools(document: dict) -> bool:
     return extra.get(BRIDGE_ONLY_EXCLUDE_TOOLS_KEY) is True
 
 
+def read_bridge_included_tools(document: dict) -> frozenset[str]:
+    services = document.get("services")
+    if not isinstance(services, dict):
+        return frozenset()
+    service = services.get(BRIDGE_SERVICE_ID)
+    if not isinstance(service, dict):
+        return frozenset()
+    extra = service.get("extra_data")
+    if not isinstance(extra, dict):
+        return frozenset()
+    values = extra.get("included_tools")
+    if not isinstance(values, list):
+        return frozenset()
+    return frozenset(item for item in values if isinstance(item, str) and item)
+
+
+def read_bridge_included_rpc_methods(document: dict) -> frozenset[str]:
+    services = document.get("services")
+    if not isinstance(services, dict):
+        return frozenset()
+    service = services.get(BRIDGE_SERVICE_ID)
+    if not isinstance(service, dict):
+        return frozenset()
+    extra = service.get("extra_data")
+    if not isinstance(extra, dict):
+        return frozenset()
+    values = extra.get("included_rpc_methods")
+    if not isinstance(values, list):
+        return frozenset()
+    return frozenset(item for item in values if isinstance(item, str) and item)
+
+
 _preinit_ok_cache: bool | None = None
 
 
