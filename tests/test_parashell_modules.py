@@ -12,11 +12,6 @@ import pytest
 
 from parashell_test_support import BRIDGE_DIR, MODULE_SOURCE, load_module_from_path
 
-# Extension suffixes as reported by CPython 3.11 on each target platform. The CI
-# assembles all three platforms' tagged binaries into one addon folder, so at
-# runtime every platform sees the other two platforms' extensions alongside its
-# own. The discovery loop must derive one clean, importable stem per module and
-# ignore foreign-platform binaries.
 _PLATFORM_EXTENSION_SUFFIXES = {
     "linux": [".cpython-311-x86_64-linux-gnu.so", ".abi3.so", ".so"],
     "macos": [".cpython-311-darwin.so", ".abi3.so", ".so"],
@@ -71,8 +66,6 @@ def test_module_discovery_ignores_foreign_platform_binaries(
         list(_PLATFORM_EXTENSION_SUFFIXES[platform]),
     )
 
-    # Two compiled modules, each present as all three platforms' tagged binaries,
-    # plus a plain-Python skip-compiled helper and ignorable dunder/pycache noise.
     for stem in ("rpc_ping", "rpc_get_object"):
         (tmp_path / f"{stem}.cpython-311-x86_64-linux-gnu.so").touch()
         (tmp_path / f"{stem}.cpython-311-darwin.so").touch()
@@ -84,8 +77,6 @@ def test_module_discovery_ignores_foreign_platform_binaries(
     discovered = bridge._discover_importable_modules(str(tmp_path))
 
     assert discovered == ["acs", "rpc_get_object", "rpc_ping"]
-    # Every stem must be a bare, importable top-level module name (no dotted
-    # foreign-platform tags leaking through).
     assert all("." not in name for name in discovered)
     assert not any(name.startswith("_") for name in discovered)
 
@@ -111,9 +102,7 @@ def test_module_loader_skips_unloadable_foreign_binary(
 
     tools_dir = tmp_path / "tools"
     tools_dir.mkdir()
-    # One genuinely importable native tool module...
     (tools_dir / "native_tool.py").write_text("loaded = True\n", encoding="utf-8")
-    # ...and a foreign bare-'.so' that discovery reports but import rejects.
     (tools_dir / "foreign_tool.so").write_bytes(b"not a real ELF shared object")
 
     monkeypatch.setattr(bridge, "_TOOLS_DIR", str(tools_dir))
@@ -148,7 +137,6 @@ def test_module_loader_propagates_broken_native_dependency(
 
     tools_dir = tmp_path / "tools"
     tools_dir.mkdir()
-    # A native tool whose own import line references a dependency that is absent.
     (tools_dir / "broken_tool.py").write_text(
         "import a_dependency_that_does_not_exist_xyz\n", encoding="utf-8"
     )
@@ -171,14 +159,11 @@ def test_is_foreign_binary_import_error_discriminates_by_name() -> None:
     sys.modules.pop("bridge", None)
     bridge = importlib.import_module("bridge")
 
-    # Foreign/unloadable extension: the module we asked for is the one that
-    # failed, so exc.name matches (or is None when the loader supplies no name).
     self_failure = ImportError("wrong ELF class", name="rpc_ping")
     assert bridge._is_foreign_binary_import_error(self_failure, "rpc_ping") is True
     nameless_failure = ImportError("file too short")
     assert bridge._is_foreign_binary_import_error(nameless_failure, "rpc_ping") is True
 
-    # Broken internal dependency: a different module is missing -> never skip.
     dep_failure = ModuleNotFoundError("No module named 'numpy'", name="numpy")
     assert bridge._is_foreign_binary_import_error(dep_failure, "rpc_ping") is False
 
