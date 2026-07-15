@@ -1,11 +1,11 @@
 import argparse
 import base64
 import importlib
-import importlib.machinery
 import io
 import json
 import logging
 import os
+import pkgutil
 import re
 import sys
 import urllib.error
@@ -1444,6 +1444,11 @@ class ParashellConnection:
     ) -> dict[str, Any]:
         return self.server.make_sketch_extrude(doc_name, name, params, recompute)
 
+    def make_padded_rectangle(
+        self, doc_name: str, params: dict[str, Any], recompute: bool
+    ) -> dict[str, Any]:
+        return self.server.make_padded_rectangle(doc_name, params, recompute)
+
     def set_appearance(
         self, doc_name: str, targets: list[str], properties: dict[str, Any]
     ) -> dict[str, Any]:
@@ -1732,24 +1737,16 @@ _tools_loaded = False
 
 
 def _discover_importable_modules(directory: str) -> list[str]:
-    suffixes = tuple(importlib.machinery.SOURCE_SUFFIXES) + tuple(
-        sorted(importlib.machinery.EXTENSION_SUFFIXES, key=len, reverse=True)
+    importlib.invalidate_caches()
+    return sorted(
+        info.name
+        for info in pkgutil.iter_modules([directory])
+        if not info.name.startswith("_")
     )
-    seen: set[str] = set()
-    names: list[str] = []
-    for entry in sorted(os.listdir(directory)):
-        if entry.startswith("_"):
-            continue
-        stem = None
-        for suffix in suffixes:
-            if entry.endswith(suffix):
-                stem = entry[: -len(suffix)]
-                break
-        if stem is None or "." in stem or stem in seen:
-            continue
-        seen.add(stem)
-        names.append(stem)
-    return names
+
+
+def _is_foreign_binary_import_error(exc: ImportError, name: str) -> bool:
+    return exc.name is None or exc.name == name
 
 
 def _load_tools() -> None:
@@ -1763,8 +1760,20 @@ def _load_tools() -> None:
     names = _discover_importable_modules(_TOOLS_DIR)
     if not names:
         raise RuntimeError(f"No Bridge tool modules found in {_TOOLS_DIR}")
+    loaded = 0
     for name in names:
-        importlib.import_module(name)
+        try:
+            importlib.import_module(name)
+        except ImportError as exc:
+            if _is_foreign_binary_import_error(exc, name):
+                logger.warning(
+                    "Skipping foreign-platform Bridge tool binary '%s': %s", name, exc
+                )
+                continue
+            raise
+        loaded += 1
+    if loaded == 0:
+        raise RuntimeError(f"No Bridge tool modules were importable in {_TOOLS_DIR}")
     _tools_loaded = True
 
 

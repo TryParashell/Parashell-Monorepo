@@ -6,12 +6,12 @@ import contextlib
 import hashlib
 import hmac
 import importlib
-import importlib.machinery
 import io
 import ipaddress
 import json
 import math
 import os
+import pkgutil
 import queue
 import re
 import secrets
@@ -678,6 +678,27 @@ def _serialize_shape(shape):
     return out
 
 
+def _on_gui_thread() -> bool:
+    try:
+        QtCore = _resolve_qtcore()
+    except Exception:
+        return False
+    QtWidgets = _resolve_qtwidgets()
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        return False
+    try:
+        return QtCore.QThread.currentThread() is app.thread()
+    except Exception:
+        return False
+
+
+def _gui_access_safe() -> bool:
+    if not bool(getattr(FreeCAD, "GuiUp", False)):
+        return False
+    return _on_gui_thread()
+
+
 def _serialize_view_object(view):
     if view is None:
         return None
@@ -700,16 +721,24 @@ def _serialize_view_object(view):
     return out
 
 
-def serialize_object(obj, include_sketch_detail: bool = True):
+def serialize_object(
+    obj,
+    include_sketch_detail: bool = True,
+    include_view_object: bool | None = None,
+):
     if isinstance(obj, list):
-        return [serialize_object(item, include_sketch_detail) for item in obj]
+        return [
+            serialize_object(item, include_sketch_detail, include_view_object)
+            for item in obj
+        ]
     elif isinstance(obj, FreeCAD.Document):
         return {
             "Name": obj.Name,
             "Label": obj.Label,
             "FileName": obj.FileName,
             "Objects": [
-                serialize_object(child, include_sketch_detail) for child in obj.Objects
+                serialize_object(child, include_sketch_detail, include_view_object)
+                for child in obj.Objects
             ],
         }
     else:
@@ -727,8 +756,18 @@ def serialize_object(obj, include_sketch_detail: bool = True):
                 result["Properties"][prop] = _serialize_value(getattr(obj, prop))
             except Exception as e:
                 result["Properties"][prop] = f"<error: {str(e)}>"
-        if hasattr(obj, "ViewObject") and obj.ViewObject is not None:
-            result["ViewObject"] = _serialize_view_object(obj.ViewObject)
+        want_view_object = (
+            _gui_access_safe()
+            if include_view_object is None
+            else bool(include_view_object)
+        )
+        if want_view_object:
+            try:
+                view = getattr(obj, "ViewObject", None)
+            except Exception:
+                view = None
+            if view is not None:
+                result["ViewObject"] = _serialize_view_object(view)
         if str(getattr(obj, "TypeId", "")).startswith("Sketcher::SketchObject"):
             try:
                 geometry_count = len(list(getattr(obj, "Geometry", []) or []))
@@ -805,6 +844,42 @@ _SKETCH_POS_FROM_NAME = {
 }
 
 _SKETCH_POS_NAME = {0: "none", 1: "start", 2: "end", 3: "center"}
+_SKETCH_GEO_H_AXIS = -1
+_SKETCH_GEO_V_AXIS = -2
+
+_SKETCH_GEO_FROM_NAME = {
+    "xaxis": _SKETCH_GEO_H_AXIS,
+    "haxis": _SKETCH_GEO_H_AXIS,
+    "horizontalaxis": _SKETCH_GEO_H_AXIS,
+    "yaxis": _SKETCH_GEO_V_AXIS,
+    "vaxis": _SKETCH_GEO_V_AXIS,
+    "verticalaxis": _SKETCH_GEO_V_AXIS,
+}
+
+_SKETCH_ORIGIN_NAMES = {"origin", "rootpoint", "root"}
+
+
+def _to_geo_id(value) -> tuple[int, "int | None"]:
+    """resolve a geometry reference to a FreeCAD geometry index"""
+    if isinstance(value, bool):
+        raise TypeError("geometry index cannot be a boolean")
+    if isinstance(value, int):
+        return value, None
+    if isinstance(value, str):
+        key = value.strip().lower().replace(" ", "").replace("-", "").replace("_", "")
+        if key in _SKETCH_ORIGIN_NAMES:
+            return _SKETCH_GEO_H_AXIS, 1
+        if key in _SKETCH_GEO_FROM_NAME:
+            return _SKETCH_GEO_FROM_NAME[key], None
+        raise ValueError(
+            f"Invalid geometry reference '{value}'. Use a geometry index "
+            "(>= 0), -1 for the X axis, -2 for the Y axis, an external "
+            "geometry index (<= -3), or a name like 'origin', 'x_axis', "
+            "'y_axis'."
+        )
+    raise TypeError(
+        f"Cannot interpret geometry index from {type(value).__name__}"
+    )
 
 
 def _to_pos_id(value) -> int:
@@ -1183,11 +1258,28 @@ def _build_sketch_constraint(constr_dict: dict):
         raise ValueError("constraint entry missing 'type'")
 
     name = constr_dict.get("name", "") or ""
+    _forced_pos: dict[str, int] = {}
+
+    def _need_geo(key):
+        if key not in constr_dict or constr_dict[key] is None:
+            raise ValueError(f"Constraint '{ctype}' requires '{key}'")
+        geo_id, forced_pos = _to_geo_id(constr_dict[key])
+        if forced_pos is not None:
+            _forced_pos[key] = forced_pos
+        return geo_id
 
     def _need_int(key):
+        if key in ("first", "second", "third"):
+            return _need_geo(key)
         if key not in constr_dict or constr_dict[key] is None:
             raise ValueError(f"Constraint '{ctype}' requires '{key}'")
         return int(constr_dict[key])
+
+    def _second_geo():
+        geo_id, forced_pos = _to_geo_id(constr_dict["second"])
+        if forced_pos is not None:
+            _forced_pos["second"] = forced_pos
+        return geo_id
 
     def _need_float(key):
         if key not in constr_dict or constr_dict[key] is None:
@@ -1195,6 +1287,9 @@ def _build_sketch_constraint(constr_dict: dict):
         return float(constr_dict[key])
 
     def _opt_pos(key, default=0):
+        geo_key = key[: -len("_pos")] if key.endswith("_pos") else key
+        if geo_key in _forced_pos:
+            return _forced_pos[geo_key]
         if key not in constr_dict or constr_dict[key] is None:
             return default
         return _to_pos_id(constr_dict[key])
@@ -1256,7 +1351,7 @@ def _build_sketch_constraint(constr_dict: dict):
                 "Distance",
                 _need_int("first"),
                 _opt_pos("first_pos", 1),
-                int(constr_dict["second"]),
+                _second_geo(),
                 _opt_pos("second_pos", 1),
                 _need_float("value"),
             )
@@ -1277,7 +1372,7 @@ def _build_sketch_constraint(constr_dict: dict):
                 "DistanceX",
                 _need_int("first"),
                 _opt_pos("first_pos", 1),
-                int(constr_dict["second"]),
+                _second_geo(),
                 _opt_pos("second_pos", 1),
                 _need_float("value"),
             )
@@ -1291,7 +1386,7 @@ def _build_sketch_constraint(constr_dict: dict):
                 "DistanceY",
                 _need_int("first"),
                 _opt_pos("first_pos", 1),
-                int(constr_dict["second"]),
+                _second_geo(),
                 _opt_pos("second_pos", 1),
                 _need_float("value"),
             )
@@ -1312,13 +1407,13 @@ def _build_sketch_constraint(constr_dict: dict):
                     "Angle",
                     _need_int("first"),
                     _opt_pos("first_pos", 0),
-                    int(constr_dict["second"]),
+                    _second_geo(),
                     _opt_pos("second_pos", 0),
                     value_rad,
                 )
             else:
                 c = Sketcher.Constraint(
-                    "Angle", _need_int("first"), int(constr_dict["second"]), value_rad
+                    "Angle", _need_int("first"), _second_geo(), value_rad
                 )
         else:
             c = Sketcher.Constraint("Angle", _need_int("first"), value_rad)
@@ -1360,6 +1455,51 @@ def _build_sketch_constraint(constr_dict: dict):
         except Exception:
             pass
     return c
+
+
+def _describe_constraint_entry(entry) -> str:
+    if not isinstance(entry, dict):
+        return f"type={type(entry).__name__}"
+    parts = []
+    ctype = entry.get("type")
+    if ctype:
+        parts.append(f"type={ctype!r}")
+    for key in ("first", "first_pos", "second", "second_pos", "third", "third_pos"):
+        if key in entry and entry[key] is not None:
+            parts.append(f"{key}={entry[key]!r}")
+    return ", ".join(parts) if parts else "empty"
+
+
+def _constraint_geo_refs(constraint):
+    """yield (attr_name, geo_index) pairs for a built Sketcher.Constraint"""
+    for attr in ("First", "Second", "Third"):
+        if hasattr(constraint, attr):
+            try:
+                yield attr, int(getattr(constraint, attr))
+            except Exception:
+                continue
+
+
+def _invalid_geometry_refs(constraint, geometry_count, external_count):
+    """return a human-readable description of out-of-range geometry indices"""
+    bad = []
+    for attr, geo in _constraint_geo_refs(constraint):
+        if geo <= -2000:  # GeoUndef sentinel: no reference set
+            continue
+        if geo >= 0:
+            if geo >= geometry_count:
+                bad.append(f"{attr}={geo}")
+        elif geo in (-1, -2):
+            continue
+        else:
+            external_index = -geo - 3
+            if external_index >= external_count:
+                bad.append(f"{attr}={geo}")
+    if not bad:
+        return ""
+    if len(bad) == 1:
+        return f"out-of-range geometry index ({bad[0]})"
+    return "out-of-range geometry indices (" + ", ".join(bad) + ")"
 
 
 _FAILURE_STATE_TOKENS = {
@@ -2419,7 +2559,10 @@ def _recompute_one(doc, obj, force: bool) -> tuple[str, str | None]:
                     needs = True
             if not needs:
                 return "skipped", None
-        doc.recomputeFeature(obj)
+        try:
+            doc.recompute([obj], force, False)
+        except (AttributeError, TypeError):
+            obj.recompute(False)
         return "recomputed", None
     except Exception as e:
         return "error", str(e)
@@ -2619,7 +2762,47 @@ class _Object:
     name: str
     type: str | None = None
     analysis: str | None = None
+    body: str | None = None
     properties: dict[str, Any] = field(default_factory=dict)
+
+
+_BODY_ROUTED_TYPE_PREFIXES = ("PartDesign::", "Sketcher::SketchObject")
+
+
+def _type_belongs_in_body(type_id: str) -> bool:
+    return any(str(type_id).startswith(prefix) for prefix in _BODY_ROUTED_TYPE_PREFIXES)
+
+
+def _resolve_body(doc, body_ident: str):
+    ref, _ = _resolve_target(doc, body_ident)
+    if ref is None:
+        for candidate in doc.Objects:
+            if getattr(candidate, "Label", None) == body_ident and str(
+                getattr(candidate, "TypeId", "")
+            ).startswith("PartDesign::Body"):
+                ref = candidate
+                break
+    if ref is None:
+        raise ValueError(f"Body '{body_ident}' not found in '{doc.Name}'.")
+    if not str(getattr(ref, "TypeId", "")).startswith("PartDesign::Body"):
+        raise ValueError(
+            f"Object '{ref.Name}' is not a PartDesign::Body "
+            f"(TypeId={getattr(ref, 'TypeId', 'unknown')})."
+        )
+    return ref
+
+
+def _create_object_in_body(doc, body, type_id: str, name: str):
+    if not _type_belongs_in_body(type_id):
+        raise ValueError(
+            f"Type '{type_id}' cannot be created inside a PartDesign::Body; "
+            "only Sketcher::SketchObject and PartDesign::* features are routed "
+            "through the body's feature chain."
+        )
+    res = body.newObject(type_id, name)
+    if isinstance(res, (list, tuple)):
+        res = res[0]
+    return res
 
 
 def _set_object_property(doc, obj, properties: dict[str, Any]):
@@ -4942,24 +5125,16 @@ _rpc_methods_loaded = False
 
 
 def _discover_importable_modules(directory):
-    suffixes = tuple(importlib.machinery.SOURCE_SUFFIXES) + tuple(
-        sorted(importlib.machinery.EXTENSION_SUFFIXES, key=len, reverse=True)
+    importlib.invalidate_caches()
+    return sorted(
+        info.name
+        for info in pkgutil.iter_modules([directory])
+        if not info.name.startswith("_")
     )
-    seen = set()
-    names = []
-    for entry in sorted(os.listdir(directory)):
-        if entry.startswith("_"):
-            continue
-        stem = None
-        for suffix in suffixes:
-            if entry.endswith(suffix):
-                stem = entry[: -len(suffix)]
-                break
-        if stem is None or "." in stem or stem in seen:
-            continue
-        seen.add(stem)
-        names.append(stem)
-    return names
+
+
+def _is_foreign_binary_import_error(exc, name):
+    return exc.name is None or exc.name == name
 
 
 def _load_rpc_methods():
@@ -4973,8 +5148,23 @@ def _load_rpc_methods():
     names = _discover_importable_modules(_RPC_METHODS_DIR)
     if not names:
         raise RuntimeError(f"No rpc method modules found in {_RPC_METHODS_DIR}")
+    loaded = 0
     for name in names:
-        importlib.import_module(name)
+        try:
+            importlib.import_module(name)
+        except ImportError as exc:
+            if _is_foreign_binary_import_error(exc, name):
+                FreeCAD.Console.PrintWarning(
+                    f"Parashell MCP: skipping foreign-platform rpc method "
+                    f"binary '{name}': {exc}\n"
+                )
+                continue
+            raise
+        loaded += 1
+    if loaded == 0:
+        raise RuntimeError(
+            f"No rpc method modules were importable in {_RPC_METHODS_DIR}"
+        )
     for name, fn in _RPC_METHOD_REGISTRY.items():
         setattr(FreeCADRPC, name, fn)
     _rpc_methods_loaded = True

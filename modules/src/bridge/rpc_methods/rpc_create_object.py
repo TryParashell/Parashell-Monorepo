@@ -14,6 +14,7 @@ def create_object(self, doc_name, obj_data: dict[str, Any], transaction_id: str)
         name=obj_data.get("Name", "New_Object"),
         type=obj_data["Type"],
         analysis=obj_data.get("Analysis", None),
+        body=obj_data.get("Body", None),
         properties=obj_data.get("Properties", {}),
     )
     rpc_request_queue.put(lambda: self._create_object_gui(doc_name, obj))
