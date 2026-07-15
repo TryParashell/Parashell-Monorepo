@@ -806,6 +806,59 @@ _SKETCH_POS_FROM_NAME = {
 
 _SKETCH_POS_NAME = {0: "none", 1: "start", 2: "end", 3: "center"}
 
+# FreeCAD Sketcher reserves negative geometry indices for the implicit
+# construction geometry every sketch owns (Sketcher GeoEnum):
+#   -1  H_Axis  (the sketch X axis)
+#   -2  V_Axis  (the sketch Y axis)
+#   -3, -4, ... external geometry, in import order
+# The sketch origin (root point) is not a geometry of its own: it is the
+# start point (PosId 1) of the H_Axis, i.e. geometry -1 with first_pos="start".
+_SKETCH_GEO_H_AXIS = -1
+_SKETCH_GEO_V_AXIS = -2
+
+_SKETCH_GEO_FROM_NAME = {
+    "xaxis": _SKETCH_GEO_H_AXIS,
+    "haxis": _SKETCH_GEO_H_AXIS,
+    "horizontalaxis": _SKETCH_GEO_H_AXIS,
+    "yaxis": _SKETCH_GEO_V_AXIS,
+    "vaxis": _SKETCH_GEO_V_AXIS,
+    "verticalaxis": _SKETCH_GEO_V_AXIS,
+}
+
+# Names that resolve to the origin point (H_Axis start) rather than a full edge.
+_SKETCH_ORIGIN_NAMES = {"origin", "rootpoint", "root"}
+
+
+def _to_geo_id(value) -> tuple[int, "int | None"]:
+    """Resolve a geometry reference to a FreeCAD geometry index.
+
+    Returns ``(geo_id, forced_pos)``; ``forced_pos`` is the position id that
+    must be used because the reference named a specific vertex (currently only
+    the sketch origin), or ``None`` when the caller keeps its own position.
+    Accepts non-negative geometry indices, the axis indices -1/-2, external
+    geometry indices (<= -3), and the named aliases in ``_SKETCH_GEO_FROM_NAME``
+    / ``_SKETCH_ORIGIN_NAMES``.
+    """
+    if isinstance(value, bool):
+        raise TypeError("geometry index cannot be a boolean")
+    if isinstance(value, int):
+        return value, None
+    if isinstance(value, str):
+        key = value.strip().lower().replace(" ", "").replace("-", "").replace("_", "")
+        if key in _SKETCH_ORIGIN_NAMES:
+            return _SKETCH_GEO_H_AXIS, 1
+        if key in _SKETCH_GEO_FROM_NAME:
+            return _SKETCH_GEO_FROM_NAME[key], None
+        raise ValueError(
+            f"Invalid geometry reference '{value}'. Use a geometry index "
+            "(>= 0), -1 for the X axis, -2 for the Y axis, an external "
+            "geometry index (<= -3), or a name like 'origin', 'x_axis', "
+            "'y_axis'."
+        )
+    raise TypeError(
+        f"Cannot interpret geometry index from {type(value).__name__}"
+    )
+
 
 def _to_pos_id(value) -> int:
     if value is None:
@@ -1184,10 +1237,31 @@ def _build_sketch_constraint(constr_dict: dict):
 
     name = constr_dict.get("name", "") or ""
 
+    # Named references (e.g. "origin") can force the position of their vertex;
+    # record those so the paired *_pos default respects them.
+    _forced_pos: dict[str, int] = {}
+
+    def _need_geo(key):
+        if key not in constr_dict or constr_dict[key] is None:
+            raise ValueError(f"Constraint '{ctype}' requires '{key}'")
+        geo_id, forced_pos = _to_geo_id(constr_dict[key])
+        if forced_pos is not None:
+            _forced_pos[key] = forced_pos
+        return geo_id
+
     def _need_int(key):
+        # Geometry indices for first/second/third accept axis/origin aliases.
+        if key in ("first", "second", "third"):
+            return _need_geo(key)
         if key not in constr_dict or constr_dict[key] is None:
             raise ValueError(f"Constraint '{ctype}' requires '{key}'")
         return int(constr_dict[key])
+
+    def _second_geo():
+        geo_id, forced_pos = _to_geo_id(constr_dict["second"])
+        if forced_pos is not None:
+            _forced_pos["second"] = forced_pos
+        return geo_id
 
     def _need_float(key):
         if key not in constr_dict or constr_dict[key] is None:
@@ -1195,6 +1269,10 @@ def _build_sketch_constraint(constr_dict: dict):
         return float(constr_dict[key])
 
     def _opt_pos(key, default=0):
+        # first_pos <-> first, second_pos <-> second, third_pos <-> third
+        geo_key = key[: -len("_pos")] if key.endswith("_pos") else key
+        if geo_key in _forced_pos:
+            return _forced_pos[geo_key]
         if key not in constr_dict or constr_dict[key] is None:
             return default
         return _to_pos_id(constr_dict[key])
@@ -1256,7 +1334,7 @@ def _build_sketch_constraint(constr_dict: dict):
                 "Distance",
                 _need_int("first"),
                 _opt_pos("first_pos", 1),
-                int(constr_dict["second"]),
+                _second_geo(),
                 _opt_pos("second_pos", 1),
                 _need_float("value"),
             )
@@ -1277,7 +1355,7 @@ def _build_sketch_constraint(constr_dict: dict):
                 "DistanceX",
                 _need_int("first"),
                 _opt_pos("first_pos", 1),
-                int(constr_dict["second"]),
+                _second_geo(),
                 _opt_pos("second_pos", 1),
                 _need_float("value"),
             )
@@ -1291,7 +1369,7 @@ def _build_sketch_constraint(constr_dict: dict):
                 "DistanceY",
                 _need_int("first"),
                 _opt_pos("first_pos", 1),
-                int(constr_dict["second"]),
+                _second_geo(),
                 _opt_pos("second_pos", 1),
                 _need_float("value"),
             )
@@ -1312,13 +1390,13 @@ def _build_sketch_constraint(constr_dict: dict):
                     "Angle",
                     _need_int("first"),
                     _opt_pos("first_pos", 0),
-                    int(constr_dict["second"]),
+                    _second_geo(),
                     _opt_pos("second_pos", 0),
                     value_rad,
                 )
             else:
                 c = Sketcher.Constraint(
-                    "Angle", _need_int("first"), int(constr_dict["second"]), value_rad
+                    "Angle", _need_int("first"), _second_geo(), value_rad
                 )
         else:
             c = Sketcher.Constraint("Angle", _need_int("first"), value_rad)
@@ -1360,6 +1438,57 @@ def _build_sketch_constraint(constr_dict: dict):
         except Exception:
             pass
     return c
+
+
+def _describe_constraint_entry(entry) -> str:
+    if not isinstance(entry, dict):
+        return f"type={type(entry).__name__}"
+    parts = []
+    ctype = entry.get("type")
+    if ctype:
+        parts.append(f"type={ctype!r}")
+    for key in ("first", "first_pos", "second", "second_pos", "third", "third_pos"):
+        if key in entry and entry[key] is not None:
+            parts.append(f"{key}={entry[key]!r}")
+    return ", ".join(parts) if parts else "empty"
+
+
+def _constraint_geo_refs(constraint):
+    """Yield (attr_name, geo_index) pairs for a built Sketcher.Constraint."""
+    for attr in ("First", "Second", "Third"):
+        if hasattr(constraint, attr):
+            try:
+                yield attr, int(getattr(constraint, attr))
+            except Exception:
+                continue
+
+
+def _invalid_geometry_refs(constraint, geometry_count, external_count):
+    """Return a human-readable description of out-of-range geometry indices.
+
+    Valid indices are 0..geometry_count-1 for regular geometry, -1 (X axis),
+    -2 (Y axis), and -3..-(external_count+2) for external geometry. FreeCAD
+    uses -2000 (GeoUndef) as a sentinel for "no reference", which is always
+    allowed. Returns "" when every reference is in range.
+    """
+    bad = []
+    for attr, geo in _constraint_geo_refs(constraint):
+        if geo <= -2000:  # GeoUndef sentinel: no reference set
+            continue
+        if geo >= 0:
+            if geo >= geometry_count:
+                bad.append(f"{attr}={geo}")
+        elif geo in (-1, -2):
+            continue
+        else:  # external geometry: -3, -4, ...
+            external_index = -geo - 3
+            if external_index >= external_count:
+                bad.append(f"{attr}={geo}")
+    if not bad:
+        return ""
+    if len(bad) == 1:
+        return f"out-of-range geometry index ({bad[0]})"
+    return "out-of-range geometry indices (" + ", ".join(bad) + ")"
 
 
 _FAILURE_STATE_TOKENS = {
