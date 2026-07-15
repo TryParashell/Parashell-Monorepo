@@ -727,8 +727,12 @@ def serialize_object(obj, include_sketch_detail: bool = True):
                 result["Properties"][prop] = _serialize_value(getattr(obj, prop))
             except Exception as e:
                 result["Properties"][prop] = f"<error: {str(e)}>"
-        if hasattr(obj, "ViewObject") and obj.ViewObject is not None:
-            result["ViewObject"] = _serialize_view_object(obj.ViewObject)
+        try:
+            view_object = getattr(obj, "ViewObject", None)
+            if view_object is not None:
+                result["ViewObject"] = _serialize_view_object(view_object)
+        except Exception:
+            result["ViewObject"] = {}
         if str(getattr(obj, "TypeId", "")).startswith("Sketcher::SketchObject"):
             try:
                 geometry_count = len(list(getattr(obj, "Geometry", []) or []))
