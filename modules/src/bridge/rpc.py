@@ -806,6 +806,57 @@ _SKETCH_POS_FROM_NAME = {
 
 _SKETCH_POS_NAME = {0: "none", 1: "start", 2: "end", 3: "center"}
 
+_SKETCH_GEO_FROM_NAME = {
+    "xaxis": -1,
+    "haxis": -1,
+    "horizontalaxis": -1,
+    "yaxis": -2,
+    "vaxis": -2,
+    "verticalaxis": -2,
+    "origin": -1,
+    "rootpoint": -1,
+}
+
+_SKETCH_ORIGIN_POINT_ALIASES = {"origin", "rootpoint"}
+
+
+def _to_geo_id(value) -> "tuple[int, int | None]":
+    """Resolve a geometry reference into ``(geo_id, forced_pos_id)``.
+
+    FreeCAD Sketcher reserves negative GeoIds for the sketch's own axes and
+    origin (see GeoEnum in Sketcher/App/Sketch.h):
+      -1  H_Axis  -> sketch X axis edge, and the RootPoint (origin) when
+                     referenced with PosId=1 (start).
+      -2  V_Axis  -> sketch Y axis edge.
+      -3  RefExt  -> the first *external geometry* reference, NOT the origin.
+
+    Ordinary geometry indices (``>= 0``) pass through with no forced position.
+    The symbolic aliases ``"origin"``/``"x_axis"``/``"y_axis"`` and the
+    long-documented ``-3`` origin shorthand are normalized here; ``-3`` is
+    remapped to the real origin reference ``(GeoId=-1, PosId=1)`` so callers
+    relying on the documentation do not hit FreeCAD's opaque "invalid indexes"
+    error.
+    """
+    if isinstance(value, str):
+        key = value.strip().lower().replace(" ", "").replace("_", "").replace("-", "")
+        if key in _SKETCH_GEO_FROM_NAME:
+            forced = 1 if key in _SKETCH_ORIGIN_POINT_ALIASES else None
+            return _SKETCH_GEO_FROM_NAME[key], forced
+        raise ValueError(
+            f"Invalid geometry reference '{value}'. Use a geometry index, or one "
+            "of: 'origin', 'x_axis', 'y_axis'."
+        )
+    idx = int(value)
+    if idx == -3:
+        return -1, 1
+    if idx < -2:
+        raise ValueError(
+            f"Invalid geometry index {idx}. Sketch axes/origin are -1 (X axis / "
+            "origin with pos 'start'), -2 (Y axis); all other geometry indices "
+            "must be >= 0."
+        )
+    return idx, None
+
 
 def _to_pos_id(value) -> int:
     if value is None:
@@ -1199,35 +1250,55 @@ def _build_sketch_constraint(constr_dict: dict):
             return default
         return _to_pos_id(constr_dict[key])
 
+    def _need_geo(idx_key, pos_key, default_pos=0):
+        """Resolve a (geometry, position) pair, honoring axis/origin refs.
+
+        Returns ``(geo_id, pos_id)``. When the geometry reference is the sketch
+        origin, the position id is forced to 1 (start) so it resolves to the
+        RootPoint vertex regardless of the caller-supplied position.
+        """
+        if idx_key not in constr_dict or constr_dict[idx_key] is None:
+            raise ValueError(f"Constraint '{ctype}' requires '{idx_key}'")
+        geo_id, forced_pos = _to_geo_id(constr_dict[idx_key])
+        if forced_pos is not None:
+            return geo_id, forced_pos
+        return geo_id, _opt_pos(pos_key, default_pos)
+
     norm = ctype.lower().replace(" ", "").replace("_", "")
 
     if norm == "coincident":
+        first_geo, first_pos = _need_geo("first", "first_pos", 1)
+        second_geo, second_pos = _need_geo("second", "second_pos", 1)
         c = Sketcher.Constraint(
             "Coincident",
-            _need_int("first"),
-            _opt_pos("first_pos", 1),
-            _need_int("second"),
-            _opt_pos("second_pos", 1),
+            first_geo,
+            first_pos,
+            second_geo,
+            second_pos,
         )
     elif norm == "horizontal":
         if "first_pos" in constr_dict or "second" in constr_dict:
+            first_geo, first_pos = _need_geo("first", "first_pos", 1)
+            second_geo, second_pos = _need_geo("second", "second_pos", 1)
             c = Sketcher.Constraint(
                 "Horizontal",
-                _need_int("first"),
-                _opt_pos("first_pos", 1),
-                _need_int("second"),
-                _opt_pos("second_pos", 1),
+                first_geo,
+                first_pos,
+                second_geo,
+                second_pos,
             )
         else:
             c = Sketcher.Constraint("Horizontal", _need_int("first"))
     elif norm == "vertical":
         if "first_pos" in constr_dict or "second" in constr_dict:
+            first_geo, first_pos = _need_geo("first", "first_pos", 1)
+            second_geo, second_pos = _need_geo("second", "second_pos", 1)
             c = Sketcher.Constraint(
                 "Vertical",
-                _need_int("first"),
-                _opt_pos("first_pos", 1),
-                _need_int("second"),
-                _opt_pos("second_pos", 1),
+                first_geo,
+                first_pos,
+                second_geo,
+                second_pos,
             )
         else:
             c = Sketcher.Constraint("Vertical", _need_int("first"))
@@ -1241,23 +1312,37 @@ def _build_sketch_constraint(constr_dict: dict):
         )
     elif norm == "tangent":
         if "first_pos" in constr_dict or "second_pos" in constr_dict:
+            first_geo, first_pos = _need_geo("first", "first_pos", 0)
+            second_geo, second_pos = _need_geo("second", "second_pos", 0)
             c = Sketcher.Constraint(
                 "Tangent",
-                _need_int("first"),
-                _opt_pos("first_pos", 0),
-                _need_int("second"),
-                _opt_pos("second_pos", 0),
+                first_geo,
+                first_pos,
+                second_geo,
+                second_pos,
             )
         else:
-            c = Sketcher.Constraint("Tangent", _need_int("first"), _need_int("second"))
+            first_geo, _ = (
+                _to_geo_id(constr_dict["first"])
+                if ("first" in constr_dict and constr_dict["first"] is not None)
+                else (_need_int("first"), None)
+            )
+            second_geo, _ = (
+                _to_geo_id(constr_dict["second"])
+                if ("second" in constr_dict and constr_dict["second"] is not None)
+                else (_need_int("second"), None)
+            )
+            c = Sketcher.Constraint("Tangent", first_geo, second_geo)
     elif norm == "distance":
         if "second" in constr_dict and constr_dict["second"] is not None:
+            first_geo, first_pos = _need_geo("first", "first_pos", 1)
+            second_geo, second_pos = _need_geo("second", "second_pos", 1)
             c = Sketcher.Constraint(
                 "Distance",
-                _need_int("first"),
-                _opt_pos("first_pos", 1),
-                int(constr_dict["second"]),
-                _opt_pos("second_pos", 1),
+                first_geo,
+                first_pos,
+                second_geo,
+                second_pos,
                 _need_float("value"),
             )
         elif "first_pos" in constr_dict and constr_dict["first_pos"] is not None:
@@ -1273,12 +1358,14 @@ def _build_sketch_constraint(constr_dict: dict):
             )
     elif norm == "distancex":
         if "second" in constr_dict and constr_dict["second"] is not None:
+            first_geo, first_pos = _need_geo("first", "first_pos", 1)
+            second_geo, second_pos = _need_geo("second", "second_pos", 1)
             c = Sketcher.Constraint(
                 "DistanceX",
-                _need_int("first"),
-                _opt_pos("first_pos", 1),
-                int(constr_dict["second"]),
-                _opt_pos("second_pos", 1),
+                first_geo,
+                first_pos,
+                second_geo,
+                second_pos,
                 _need_float("value"),
             )
         else:
@@ -1287,12 +1374,14 @@ def _build_sketch_constraint(constr_dict: dict):
             )
     elif norm == "distancey":
         if "second" in constr_dict and constr_dict["second"] is not None:
+            first_geo, first_pos = _need_geo("first", "first_pos", 1)
+            second_geo, second_pos = _need_geo("second", "second_pos", 1)
             c = Sketcher.Constraint(
                 "DistanceY",
-                _need_int("first"),
-                _opt_pos("first_pos", 1),
-                int(constr_dict["second"]),
-                _opt_pos("second_pos", 1),
+                first_geo,
+                first_pos,
+                second_geo,
+                second_pos,
                 _need_float("value"),
             )
         else:
@@ -1323,31 +1412,59 @@ def _build_sketch_constraint(constr_dict: dict):
         else:
             c = Sketcher.Constraint("Angle", _need_int("first"), value_rad)
     elif norm == "pointonobject":
+        first_geo, first_pos = _need_geo("first", "first_pos", 1)
+        second_geo, _ = (
+            _to_geo_id(constr_dict["second"])
+            if ("second" in constr_dict and constr_dict["second"] is not None)
+            else (_need_int("second"), None)
+        )
         c = Sketcher.Constraint(
             "PointOnObject",
-            _need_int("first"),
-            _opt_pos("first_pos", 1),
-            _need_int("second"),
+            first_geo,
+            first_pos,
+            second_geo,
         )
     elif norm == "symmetric":
+        first_geo, first_pos = _need_geo("first", "first_pos", 1)
+        second_geo, second_pos = _need_geo("second", "second_pos", 1)
+        third_geo, third_forced = (
+            _to_geo_id(constr_dict["third"])
+            if ("third" in constr_dict and constr_dict["third"] is not None)
+            else (_need_int("third"), None)
+        )
         if "third_pos" in constr_dict and constr_dict.get("third_pos") is not None:
+            third_pos = (
+                third_forced
+                if third_forced is not None
+                else _to_pos_id(constr_dict["third_pos"])
+            )
             c = Sketcher.Constraint(
                 "Symmetric",
-                _need_int("first"),
-                _opt_pos("first_pos", 1),
-                _need_int("second"),
-                _opt_pos("second_pos", 1),
-                _need_int("third"),
-                _opt_pos("third_pos", 1),
+                first_geo,
+                first_pos,
+                second_geo,
+                second_pos,
+                third_geo,
+                third_pos,
+            )
+        elif third_forced is not None:
+            c = Sketcher.Constraint(
+                "Symmetric",
+                first_geo,
+                first_pos,
+                second_geo,
+                second_pos,
+                third_geo,
+                third_forced,
             )
         else:
             c = Sketcher.Constraint(
                 "Symmetric",
-                _need_int("first"),
-                _opt_pos("first_pos", 1),
-                _need_int("second"),
-                _opt_pos("second_pos", 1),
-                _need_int("third"),
+                first_geo,
+                first_pos,
+                second_geo,
+                second_pos,
+                third_geo,
             )
     elif norm == "block":
         c = Sketcher.Constraint("Block", _need_int("first"))
