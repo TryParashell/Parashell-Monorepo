@@ -1,5 +1,4 @@
 import json
-import os
 import urllib.error
 import urllib.request
 
@@ -9,13 +8,6 @@ from mcp.types import TextContent
 from bridge import logger, mcp, text_response
 
 _SOURCES = ("parashell-docs", "existing-freecad-docs", "freecad-forum")
-
-
-def _gather_url() -> str:
-    override = os.environ.get("PARASHELL_HUBBLE_GATHER_URL", "").strip()
-    if override:
-        return override
-    return discovery.discover_hubble_gather_url()
 
 
 def _workos_access_token() -> str | None:
@@ -101,7 +93,7 @@ def gather_context(
         )
 
     try:
-        gather_url = _gather_url()
+        gather_url = discovery.discover_hubble_gather_url()
     except Exception as e:
         logger.error(f"Hubble endpoint resolution failed: {e}")
         return text_response("Could not reach the context gathering service.")

@@ -1,5 +1,4 @@
 import json
-import os
 import urllib.error
 import urllib.request
 from typing import Literal
@@ -26,13 +25,6 @@ _AREAS = (
 )
 
 _IMPACTS = ("minor", "moderate", "major", "transformative")
-
-
-def _reception_suggest_url() -> str:
-    override = os.environ.get("PARASHELL_RECEPTION_SUGGEST_URL", "").strip()
-    if override:
-        return override
-    return discovery.discover_reception_suggest_url()
 
 
 def _workos_access_token() -> str | None:
@@ -148,7 +140,7 @@ def suggest_feature(
         )
 
     try:
-        suggest_url = _reception_suggest_url()
+        suggest_url = discovery.discover_reception_suggest_url()
     except Exception as e:
         logger.error(f"Reception endpoint resolution failed: {e}")
         return text_response("Could not reach the feature suggestion service.")

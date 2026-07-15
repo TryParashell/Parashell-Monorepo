@@ -123,7 +123,7 @@ export const dict = {
 
   "home.what.title": "What is Parashell?",
   "home.what.body":
-    "Parashell builds CAD software driven by frontier AI models.",
+    "It's Cursor for CAD, done right.",
   "home.what.lsp.title": "Large assemblies",
   "home.what.lsp.body":
     "Create and manage large assemblies with AI that understands your design intent",

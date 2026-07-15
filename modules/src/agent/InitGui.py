@@ -475,4 +475,5 @@ def _start() -> None:
     _singleton.start()
 
 
-QtCore.QTimer.singleShot(_STARTUP_DELAY_MS, _start)
+if hostcontrol.preinit_ok():
+    QtCore.QTimer.singleShot(_STARTUP_DELAY_MS, _start)

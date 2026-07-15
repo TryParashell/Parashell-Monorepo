@@ -1,0 +1,37 @@
+{
+    "$schema": "./schema.json",
+    "schema": 1,
+    "identifiers": {
+        "hostControlSig": {
+            "id": "hcs",
+            "desc": "crypto signatures for the hostControl contents",
+            "updated": 1784139706,
+            "tz": "UTC+1",
+            "data": {
+                "type": "signature",
+                "encoding": "base64",
+                "content": "eyblahblahblah...",
+                "contentHashes": {
+                    "sha3": {
+                        "224": "blahblah",
+                        "256": "blahblah",
+                        "384": "blahblah",
+                        "512": "blahblah"
+                    },
+                    "sha2": {
+                        "224": "blahblah",
+                        "256": "blahblah",
+                        "384": "blahblah",
+                        "512": "blahblah"
+                    },
+                    "blake2X": {
+                        "512": "blahblah",
+                        "1024": "blahblah",
+                        "2048": "blahblah",
+                        "4096": "blahblah"
+                    }
+                }
+            }
+        }
+    }
+}

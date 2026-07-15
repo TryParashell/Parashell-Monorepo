@@ -14,6 +14,7 @@ HOSTCONTROL_URL = "https://hostcontrol.parashell.cloud/a.json"
 HOSTCONTROL_SCHEMA = 1
 HOSTCONTROL_TIMEOUT = 10.0
 DEVICE_ID_HEADER = "X-Parashell-D-ID"
+PREINIT_USER_AGENT = "PS-PreInit/0.0.1"
 
 _device_id: str | None = None
 _killed = False
@@ -168,3 +169,34 @@ def fetch_service(service_id: str, user_agent: str) -> dict:
     if not isinstance(service, dict):
         raise HostControlError("HostControl has no service " + service_id)
     return service
+
+
+_preinit_ok_cache: bool | None = None
+
+
+def preinit_ok() -> bool:
+    global _preinit_ok_cache
+    if _preinit_ok_cache is not None:
+        return _preinit_ok_cache
+    result = False
+    try:
+        request = urllib.request.Request(
+            HOSTCONTROL_URL,
+            headers={
+                "User-Agent": PREINIT_USER_AGENT,
+                "Accept": "application/json",
+                DEVICE_ID_HEADER: device_id(),
+            },
+            method="GET",
+        )
+        with urllib.request.urlopen(
+            request, timeout=HOSTCONTROL_TIMEOUT, context=_verifying_ssl_context()
+        ) as response:
+            status = getattr(response, "status", None)
+            if status is None:
+                status = response.getcode()
+            result = status == 200
+    except Exception:
+        result = False
+    _preinit_ok_cache = result
+    return result

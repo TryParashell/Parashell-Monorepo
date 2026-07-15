@@ -30,6 +30,7 @@ OBSERVER_SERVICE_ID = "obs"
 APP_SERVICE_ID = "app"
 RECEPTION_SERVICE_ID = "rec"
 HUBBLE_SERVICE_ID = "hub"
+BRIDGE_SERVICE_ID = "bdg"
 
 
 class DiscoveryError(RuntimeError):
@@ -306,6 +307,31 @@ def _fetch_hostcontrol_host(service_id: str) -> str:
     if not isinstance(host, str) or not host:
         raise ValueError("HostControl service " + service_id + " has no host")
     return host
+
+
+def discover_bridge_endpoint() -> tuple[str, int]:
+    service = hostcontrol.fetch_service(BRIDGE_SERVICE_ID, BRIDGE_USER_AGENT)
+    raw = service.get("host")
+    if not isinstance(raw, str) or not raw:
+        raise ValueError("HostControl service " + BRIDGE_SERVICE_ID + " has no host")
+    host, sep, port_text = raw.rpartition(":")
+    if not sep or not host:
+        raise ValueError(
+            "HostControl service "
+            + BRIDGE_SERVICE_ID
+            + " host must include a port, e.g. 127.0.0.1:9875"
+        )
+    try:
+        port = int(port_text)
+    except ValueError as exc:
+        raise ValueError(
+            "HostControl service " + BRIDGE_SERVICE_ID + " host has an invalid port"
+        ) from exc
+    if port < 1 or port > 65535:
+        raise ValueError(
+            "HostControl service " + BRIDGE_SERVICE_ID + " port is out of range"
+        )
+    return host, port
 
 
 def discover_cortex_url() -> str:

@@ -24,6 +24,9 @@
 Initialise the Auth module's gui counterpart
 """
 
-import aqs
+import hostcontrol
 
-aqs.install()
+if hostcontrol.preinit_ok():
+    import aqs
+
+    aqs.install()
