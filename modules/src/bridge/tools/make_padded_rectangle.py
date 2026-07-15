@@ -25,15 +25,7 @@ def make_padded_rectangle(
     placement: dict[str, Any] | None = None,
     recompute: bool = True,
 ) -> list[TextContent | ImageContent]:
-    """Build a rectangular block the constraint-driven PartDesign way in one call.
-
-    Creates (or reuses) a PartDesign::Body, adds a fully-constrained rectangular
-    sketch attached to the body's XY origin plane, pads it to the given height,
-    and sets Body.Tip. Pass equal length/width/height for a cube. This is the
-    high-level tool for 'make a cube' or 'make a 50x30x20 block' requests, so you
-    never hand-roll sketch geometry, redundant constraints, or Body Group/Tip
-    wiring.
-    """
+    """Build a rectangular block the constraint-driven PartDesign way in one call. Creates/reuses a PartDesign::Body"""
     params: dict[str, Any] = {
         "length": length,
         "width": width,
