@@ -805,14 +805,6 @@ _SKETCH_POS_FROM_NAME = {
 }
 
 _SKETCH_POS_NAME = {0: "none", 1: "start", 2: "end", 3: "center"}
-
-# FreeCAD Sketcher reserves negative geometry indices for the implicit
-# construction geometry every sketch owns (Sketcher GeoEnum):
-#   -1  H_Axis  (the sketch X axis)
-#   -2  V_Axis  (the sketch Y axis)
-#   -3, -4, ... external geometry, in import order
-# The sketch origin (root point) is not a geometry of its own: it is the
-# start point (PosId 1) of the H_Axis, i.e. geometry -1 with first_pos="start".
 _SKETCH_GEO_H_AXIS = -1
 _SKETCH_GEO_V_AXIS = -2
 
@@ -825,7 +817,6 @@ _SKETCH_GEO_FROM_NAME = {
     "verticalaxis": _SKETCH_GEO_V_AXIS,
 }
 
-# Names that resolve to the origin point (H_Axis start) rather than a full edge.
 _SKETCH_ORIGIN_NAMES = {"origin", "rootpoint", "root"}
 
 
@@ -1236,9 +1227,6 @@ def _build_sketch_constraint(constr_dict: dict):
         raise ValueError("constraint entry missing 'type'")
 
     name = constr_dict.get("name", "") or ""
-
-    # Named references (e.g. "origin") can force the position of their vertex;
-    # record those so the paired *_pos default respects them.
     _forced_pos: dict[str, int] = {}
 
     def _need_geo(key):
@@ -1250,7 +1238,6 @@ def _build_sketch_constraint(constr_dict: dict):
         return geo_id
 
     def _need_int(key):
-        # Geometry indices for first/second/third accept axis/origin aliases.
         if key in ("first", "second", "third"):
             return _need_geo(key)
         if key not in constr_dict or constr_dict[key] is None:
@@ -1269,7 +1256,6 @@ def _build_sketch_constraint(constr_dict: dict):
         return float(constr_dict[key])
 
     def _opt_pos(key, default=0):
-        # first_pos <-> first, second_pos <-> second, third_pos <-> third
         geo_key = key[: -len("_pos")] if key.endswith("_pos") else key
         if geo_key in _forced_pos:
             return _forced_pos[geo_key]
@@ -1480,7 +1466,7 @@ def _invalid_geometry_refs(constraint, geometry_count, external_count):
                 bad.append(f"{attr}={geo}")
         elif geo in (-1, -2):
             continue
-        else:  # external geometry: -3, -4, ...
+        else:
             external_index = -geo - 3
             if external_index >= external_count:
                 bad.append(f"{attr}={geo}")
