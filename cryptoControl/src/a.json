@@ -24,7 +24,7 @@
                         "384": "blahblah",
                         "512": "blahblah"
                     },
-                    "blake2b": {
+                    "blake2X": {
                         "512": "blahblah",
                         "1024": "blahblah",
                         "2048": "blahblah",
