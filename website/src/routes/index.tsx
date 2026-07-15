@@ -1,4 +1,5 @@
 import "./index.css";
+import mockup from "../asset/applem5-mockup.png";
 import { Title, Meta } from "@solidjs/meta";
 import { A } from "@solidjs/router";
 import { Header } from "~/component/header";
@@ -51,6 +52,10 @@ export default function Home() {
               </A>
               <A href={language.route("/contact")}>{i18n.t("nav.contact")}</A>
             </div>
+          </section>
+
+          <section data-component="mockup">
+            <img src={mockup} alt={i18n.t("home.hero.title")} />
           </section>
 
           <section data-component="what">
