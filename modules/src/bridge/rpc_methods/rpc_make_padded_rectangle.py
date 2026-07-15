@@ -40,9 +40,6 @@ def make_padded_rectangle(
                     f"(TypeId={getattr(body, 'TypeId', 'unknown')})"
                 )
 
-            # The Body's Origin (and its origin planes) is created lazily; a
-            # recompute realises Origin.OriginFeatures so the sketch can attach
-            # to the XY plane by role rather than a fragile object name.
             if body_created:
                 doc.recompute()
 
@@ -52,7 +49,6 @@ def make_padded_rectangle(
             if xy_plane is not None:
                 _attach_sketch(sketch, xy_plane)
 
-            # Corner-at-origin rectangle: v0=(0,0) v1=(L,0) v2=(L,W) v3=(0,W).
             v0 = FreeCAD.Vector(0.0, 0.0, 0.0)
             v1 = FreeCAD.Vector(length, 0.0, 0.0)
             v2 = FreeCAD.Vector(length, width, 0.0)
@@ -62,23 +58,18 @@ def make_padded_rectangle(
             top = sketch.addGeometry(Part.LineSegment(v2, v3), False)
             left = sketch.addGeometry(Part.LineSegment(v3, v0), False)
 
-            # Join the four corners (pos 1=start, 2=end).
             sketch.addConstraint(Sketcher.Constraint("Coincident", bottom, 2, right, 1))
             sketch.addConstraint(Sketcher.Constraint("Coincident", right, 2, top, 1))
             sketch.addConstraint(Sketcher.Constraint("Coincident", top, 2, left, 1))
             sketch.addConstraint(Sketcher.Constraint("Coincident", left, 2, bottom, 1))
 
-            # Make it a true rectangle.
             sketch.addConstraint(Sketcher.Constraint("Horizontal", bottom))
             sketch.addConstraint(Sketcher.Constraint("Horizontal", top))
             sketch.addConstraint(Sketcher.Constraint("Vertical", left))
             sketch.addConstraint(Sketcher.Constraint("Vertical", right))
 
-            # Lock the bottom-left corner to the sketch origin (RootPoint is
-            # geometry index -1, pos 1) to remove the remaining translation DoF.
             sketch.addConstraint(Sketcher.Constraint("Coincident", bottom, 1, -1, 1))
 
-            # Dimension the rectangle (removes the final 2 DoF).
             sketch.addConstraint(
                 Sketcher.Constraint("DistanceX", bottom, 1, bottom, 2, length)
             )
