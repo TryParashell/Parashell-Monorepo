@@ -238,6 +238,16 @@ def _strip_build_rpath(path: Path) -> None:
                 )
 
 
+def _strip_symbols(path: Path) -> None:
+    if path.suffix == ".pyd":
+        subprocess.run(["strip", str(path)], check=False)
+        return
+    if sys.platform == "darwin":
+        subprocess.run(["strip", "-x", str(path)], check=False)
+        return
+    subprocess.run(["strip", "--strip-all", str(path)], check=False)
+
+
 def compile_module(
     module: str,
     source_dir: Path,
@@ -310,12 +320,7 @@ def compile_module(
             if compiled.is_file() and compiled.suffix in (".so", ".pyd"):
                 _strip_build_rpath(compiled)
                 if strip_available:
-                    strip_cmd = (
-                        ["strip", "--strip-all", str(compiled)]
-                        if compiled.suffix == ".so"
-                        else ["strip", str(compiled)]
-                    )
-                    subprocess.run(strip_cmd, check=False)
+                    _strip_symbols(compiled)
                 stem = compiled.name.split(".")[0]
                 subdir = out_subdirs.get(stem, "")
                 dest_dir = output_dir / subdir if subdir else output_dir
