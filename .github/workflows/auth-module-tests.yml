@@ -14,6 +14,13 @@ on:
   push:
     branches:
       - main
+    paths:
+      - "modules/src/auth/**"
+      - "tests/test_auth_module_pipeline.py"
+      - "tests/conftest.py"
+      - "tests/parashell_test_support.py"
+      - "pytest.ini"
+      - ".github/workflows/auth-module-tests.yml"
 
 permissions:
   contents: read
