@@ -202,6 +202,42 @@ def collect_extensions(
     return extensions, out_subdirs
 
 
+def _strip_build_rpath(path: Path) -> None:
+    if path.suffix != ".so":
+        return
+    if sys.platform.startswith("linux"):
+        patchelf = shutil.which("patchelf")
+        if patchelf is not None:
+            subprocess.run([patchelf, "--remove-rpath", str(path)], check=False)
+        return
+    if sys.platform == "darwin":
+        otool = shutil.which("otool")
+        install_name_tool = shutil.which("install_name_tool")
+        if otool is None or install_name_tool is None:
+            return
+        listing = subprocess.run(
+            [otool, "-l", str(path)],
+            check=False,
+            capture_output=True,
+            text=True,
+        ).stdout.splitlines()
+        rpaths: list[str] = []
+        for index, line in enumerate(listing):
+            if "LC_RPATH" not in line:
+                continue
+            for follow in listing[index + 1 : index + 4]:
+                candidate = follow.strip()
+                if candidate.startswith("path "):
+                    rpaths.append(candidate.split(" ", 2)[1])
+                    break
+        for rpath in rpaths:
+            if "hostedtoolcache" in rpath or "/Python/" in rpath:
+                subprocess.run(
+                    [install_name_tool, "-delete_rpath", rpath, str(path)],
+                    check=False,
+                )
+
+
 def compile_module(
     module: str,
     source_dir: Path,
@@ -272,6 +308,7 @@ def compile_module(
             if rel_parts and rel_parts[0] == "build":
                 continue
             if compiled.is_file() and compiled.suffix in (".so", ".pyd"):
+                _strip_build_rpath(compiled)
                 if strip_available:
                     strip_cmd = (
                         ["strip", "--strip-all", str(compiled)]

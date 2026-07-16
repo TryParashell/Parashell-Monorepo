@@ -284,7 +284,12 @@ def hostcontrol_user_agent() -> str:
 
 
 def _is_loopback_host(hostname: str) -> bool:
-    name = hostname.split("/", 1)[0].rsplit(":", 1)[0].strip().strip("[]").lower()
+    name = hostname.split("/", 1)[0].strip()
+    if name.startswith("["):
+        name = name[1:].split("]", 1)[0]
+    elif name.count(":") == 1:
+        name = name.rsplit(":", 1)[0]
+    name = name.strip().lower()
     return name in ("localhost", "::1") or name.startswith("127.")
 
 
