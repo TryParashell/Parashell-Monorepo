@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { resolveRedirectUri } from "./lib/redirect-uri";
 
 const securityHeaders = [
   {
@@ -32,9 +33,12 @@ const securityHeaders = [
 ];
 
 export default async function getNextConfig(): Promise<NextConfig> {
-  if (process.env.APP_URL && !process.env["NEXT_PUBLIC_WORKOS_REDIRECT_URI"]) {
-    process.env["NEXT_PUBLIC_WORKOS_REDIRECT_URI"] =
-      `${process.env.APP_URL.replace(/\/+$/, "")}/callback`;
+  const resolvedRedirectUri = resolveRedirectUri(
+    process.env["NEXT_PUBLIC_WORKOS_REDIRECT_URI"],
+    process.env.APP_URL,
+  );
+  if (resolvedRedirectUri) {
+    process.env["NEXT_PUBLIC_WORKOS_REDIRECT_URI"] = resolvedRedirectUri;
   }
 
   return {

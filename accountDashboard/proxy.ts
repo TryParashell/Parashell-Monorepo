@@ -1,12 +1,12 @@
 import { authkitProxy } from "@workos-inc/authkit-nextjs";
 import type { NextFetchEvent, NextRequest } from "next/server";
 import { handleUsageQuery } from "@/lib/usage";
+import { resolveRedirectUri } from "@/lib/redirect-uri";
 
-const redirectUri =
-  process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI ||
-  (process.env.APP_URL
-    ? `${process.env.APP_URL.replace(/\/+$/, "")}/callback`
-    : "");
+const redirectUri = resolveRedirectUri(
+  process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI,
+  process.env.APP_URL,
+);
 
 const authProxy = authkitProxy({
   redirectUri,
