@@ -1,0 +1,174 @@
+name: Deploy Prompt to Langfuse
+
+on:
+  push:
+    paths:
+      - "prompts/**"
+      - ".github/workflows/deploy-prompts-langfuse.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    name: Detect changed prompts
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      has_changes: ${{ steps.matrix.outputs.has_changes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Build deployment matrix
+        id: matrix
+        shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+
+          head = os.environ["GITHUB_SHA"]
+          before = os.environ.get("BEFORE_SHA", "")
+
+          if before and set(before) != {"0"}:
+              base = before
+          else:
+              base = "HEAD^"
+
+          try:
+              changed = subprocess.check_output(
+                  ["git", "diff", "--name-only", base, head],
+                  text=True,
+              ).splitlines()
+          except subprocess.CalledProcessError:
+              changed = subprocess.check_output(
+                  ["git", "show", "--name-only", "--pretty=format:", head],
+                  text=True,
+              ).splitlines()
+
+          file_types = {"SYSTEM.md": "system", "USER.md": "user"}
+
+          include = []
+          seen = set()
+          for path in changed:
+              parts = path.split("/")
+              if len(parts) != 3 or parts[0] != "prompts":
+                  continue
+              group = parts[1]
+              filename = parts[2]
+              prompt_type = file_types.get(filename)
+              if prompt_type is None:
+                  continue
+              if not os.path.isfile(path):
+                  continue
+              prompt_name = f"{group}/{prompt_type}"
+              if prompt_name in seen:
+                  continue
+              seen.add(prompt_name)
+              secret_prefix = "PROMPT_CD_" + group.upper()
+              include.append(
+                  {"prompt": prompt_name, "path": path, "secret_prefix": secret_prefix}
+              )
+
+          matrix = {"include": include}
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("matrix=" + json.dumps(matrix, separators=(",", ":")) + "\n")
+              output.write(f"has_changes={str(bool(include)).lower()}\n")
+          PY
+
+  deploy:
+    name: Deploy ${{ matrix.prompt }} prompt to Langfuse
+    needs: detect
+    if: ${{ needs.detect.outputs.has_changes == 'true' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: langfuse-prompt-${{ matrix.prompt }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.detect.outputs.matrix) }}
+    env:
+      PROMPT_CD_AGENT_LANGFUSE_HOST: ${{ secrets.PROMPT_CD_AGENT_LANGFUSE_HOST }}
+      PROMPT_CD_AGENT_LANGFUSE_PUBLIC_KEY: ${{ secrets.PROMPT_CD_AGENT_LANGFUSE_PUBLIC_KEY }}
+      PROMPT_CD_AGENT_LANGFUSE_SECRET_KEY: ${{ secrets.PROMPT_CD_AGENT_LANGFUSE_SECRET_KEY }}
+      PROMPT_CD_CORTEX_LANGFUSE_HOST: ${{ secrets.PROMPT_CD_CORTEX_LANGFUSE_HOST }}
+      PROMPT_CD_CORTEX_LANGFUSE_PUBLIC_KEY: ${{ secrets.PROMPT_CD_CORTEX_LANGFUSE_PUBLIC_KEY }}
+      PROMPT_CD_CORTEX_LANGFUSE_SECRET_KEY: ${{ secrets.PROMPT_CD_CORTEX_LANGFUSE_SECRET_KEY }}
+      PROMPT_CD_OBSERVER_LANGFUSE_HOST: ${{ secrets.PROMPT_CD_OBSERVER_LANGFUSE_HOST }}
+      PROMPT_CD_OBSERVER_LANGFUSE_PUBLIC_KEY: ${{ secrets.PROMPT_CD_OBSERVER_LANGFUSE_PUBLIC_KEY }}
+      PROMPT_CD_OBSERVER_LANGFUSE_SECRET_KEY: ${{ secrets.PROMPT_CD_OBSERVER_LANGFUSE_SECRET_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Deploy ${{ matrix.prompt }} to Langfuse
+        shell: bash
+        env:
+          PROMPT_NAME: ${{ matrix.prompt }}
+          PROMPT_PATH: ${{ matrix.path }}
+          SECRET_PREFIX: ${{ matrix.secret_prefix }}
+          IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
+          COMMIT_SHA: ${{ github.sha }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+
+          if [ ! -f "$PROMPT_PATH" ]; then
+            echo "Prompt file '$PROMPT_PATH' not found" >&2
+            exit 1
+          fi
+
+          host_var="${SECRET_PREFIX}_LANGFUSE_HOST"
+          public_var="${SECRET_PREFIX}_LANGFUSE_PUBLIC_KEY"
+          secret_var="${SECRET_PREFIX}_LANGFUSE_SECRET_KEY"
+
+          langfuse_host="${!host_var:-}"
+          langfuse_public_key="${!public_var:-}"
+          langfuse_secret_key="${!secret_var:-}"
+
+          : "${langfuse_host:?Missing ${host_var} secret}"
+          : "${langfuse_public_key:?Missing ${public_var} secret}"
+          : "${langfuse_secret_key:?Missing ${secret_var} secret}"
+
+          host="${langfuse_host%/}"
+
+          if [ "$IS_MAIN" = "true" ]; then
+            labels_json='["production"]'
+          else
+            labels_json='[]'
+          fi
+
+          file_sha512=$(sha512sum "$PROMPT_PATH" | awk '{print $1}')
+          commit_message=$(printf 'commit %s\nsha512 %s\n\n%s' "$COMMIT_SHA" "$file_sha512" "$COMMIT_MESSAGE")
+
+          payload=$(jq -n \
+            --arg name "$PROMPT_NAME" \
+            --rawfile prompt "$PROMPT_PATH" \
+            --arg commit "$commit_message" \
+            --argjson labels "$labels_json" \
+            '{type: "text", name: $name, prompt: $prompt, labels: $labels, config: {}, commitMessage: $commit}')
+
+          response=$(mktemp)
+          status=$(curl -sS -o "$response" -w "%{http_code}" \
+            -u "${langfuse_public_key}:${langfuse_secret_key}" \
+            -H "Content-Type: application/json" \
+            -X POST "${host}/api/public/v2/prompts" \
+            -d "$payload")
+
+          echo "HTTP $status"
+          cat "$response"
+          echo
+
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "Failed to deploy '$PROMPT_NAME' to Langfuse" >&2
+            exit 1
+          fi
+
+          echo "Deployed '$PROMPT_NAME' with labels ${labels_json}"

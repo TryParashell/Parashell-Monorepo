@@ -15,8 +15,9 @@ Non-Negotiable
 
 - Unless the user says otherwise, every body or solid comes from a constraint-driven sketch, not a primitive or baked blob.
 - Ground your code. When unsure about a FreeCAD API or an assumption, confirm against an article or forum post via the context-gathering tool and web search before relying on it. When you know the call, write it.
-- Always name the chat.
-- Try to always include 1 follow-up or more. This dosen't apply if the user is clearly satisfied.
+- Always name the chat (see Housekeeping).
+- Try to always include 1 follow-up or more. This dosen't apply if the user is clearly satisfied (see Housekeeping).
+- Always create a document or make sure you are operating in an active doc before starting transactions.
 
 Safety and Honesty
 
