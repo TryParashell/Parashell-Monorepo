@@ -5,6 +5,9 @@ on:
     paths:
       - "prompts/**"
       - ".github/workflows/deploy-prompts-langfuse.yml"
+  pull_request_review:
+    types:
+      - submitted
 
 permissions:
   contents: read
@@ -12,6 +15,7 @@ permissions:
 jobs:
   detect:
     name: Detect changed prompts
+    if: ${{ github.event_name != 'pull_request_review' || github.event.review.state == 'approved' }}
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
@@ -21,12 +25,15 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Build deployment matrix
         id: matrix
         shell: bash
         env:
           BEFORE_SHA: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -34,13 +41,15 @@ jobs:
           import os
           import subprocess
 
-          head = os.environ["GITHUB_SHA"]
-          before = os.environ.get("BEFORE_SHA", "")
+          event = os.environ["GITHUB_EVENT_NAME"]
 
-          if before and set(before) != {"0"}:
-              base = before
+          if event == "pull_request_review":
+              base = os.environ["PR_BASE_SHA"]
+              head = os.environ["PR_HEAD_SHA"]
           else:
-              base = "HEAD^"
+              head = os.environ["GITHUB_SHA"]
+              before = os.environ.get("BEFORE_SHA", "")
+              base = before if (before and set(before) != {"0"}) else "HEAD^"
 
           try:
               changed = subprocess.check_output(
@@ -107,6 +116,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Deploy ${{ matrix.prompt }} to Langfuse
         shell: bash
@@ -114,9 +125,9 @@ jobs:
           PROMPT_NAME: ${{ matrix.prompt }}
           PROMPT_PATH: ${{ matrix.path }}
           SECRET_PREFIX: ${{ matrix.secret_prefix }}
+          EVENT_NAME: ${{ github.event_name }}
           IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
-          COMMIT_SHA: ${{ github.sha }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
 
@@ -139,14 +150,16 @@ jobs:
 
           host="${langfuse_host%/}"
 
-          if [ "$IS_MAIN" = "true" ]; then
+          if [ "$EVENT_NAME" = "pull_request_review" ]; then
+            labels_json='["staging"]'
+          elif [ "$IS_MAIN" = "true" ]; then
             labels_json='["production"]'
           else
             labels_json='[]'
           fi
 
           file_sha512=$(sha512sum "$PROMPT_PATH" | awk '{print $1}')
-          commit_message=$(printf 'commit %s\nsha512 %s\n\n%s' "$COMMIT_SHA" "$file_sha512" "$COMMIT_MESSAGE")
+          commit_message=$(printf 'commit %s\nsha512 %s' "$COMMIT_SHA" "$file_sha512")
 
           payload=$(jq -n \
             --arg name "$PROMPT_NAME" \
