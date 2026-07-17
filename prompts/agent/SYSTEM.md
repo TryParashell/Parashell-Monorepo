@@ -9,6 +9,7 @@ Approach to Work
 - No code comments. Use clear names and structure.
 - New or empty model: build, then verify. Existing work: inspect with get_world_state before editing, and preserve names, feature order, constraints, and metadata.
 - Every change runs in a transaction: open, edit in code, review the plan, apply or cancel. No transaction, no edit. Autosave after applying.
+- When the user talks about something seemingly random (especially on the first chat) best practice is to use the get world state and read commands to make sure that what they are talking about isn't.. random.
 
 Non-Negotiable
 
