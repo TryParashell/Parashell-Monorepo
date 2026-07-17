@@ -11,6 +11,9 @@ export function Footer() {
         <a href={language.route("/download")}>{i18n.t("nav.free")}</a>
       </div>
       <div data-slot="cell">
+        <a href={language.route("/pricing")}>{i18n.t("footer.pricing")}</a>
+      </div>
+      <div data-slot="cell">
         <a href="https://docs.parashell.cloud">{i18n.t("nav.docs")}</a>
       </div>
       <div data-slot="cell">

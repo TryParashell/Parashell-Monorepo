@@ -5,6 +5,7 @@ import { Match, Show, Switch } from "solid-js";
 import { createStore } from "solid-js/store";
 import { useI18n } from "~/context/i18n";
 import { useLanguage } from "~/context/language";
+import { config } from "~/config";
 
 export function Header(props: { hideGetStarted?: boolean }) {
   const i18n = useI18n();
@@ -38,6 +39,9 @@ export function Header(props: { hideGetStarted?: boolean }) {
       <nav data-component="nav-desktop">
         <ul>
           <li>
+            <A href={language.route("/pricing")}>{i18n.t("nav.pricing")}</A>
+          </li>
+          <li>
             <A href={language.route("/contact")}>{i18n.t("nav.contact")}</A>
           </li>
           <Show when={!props.hideGetStarted}>
@@ -62,6 +66,16 @@ export function Header(props: { hideGetStarted?: boolean }) {
               </A>
             </li>
           </Show>
+          <li>
+            <a
+              href={config.dashboardUrl}
+              data-slot="account-link"
+              title={i18n.t("nav.account")}
+              aria-label={i18n.t("nav.account")}
+            >
+              <span data-slot="account-icon" aria-hidden="true" />
+            </a>
+          </li>
         </ul>
       </nav>
       <nav data-component="nav-mobile">
@@ -114,6 +128,11 @@ export function Header(props: { hideGetStarted?: boolean }) {
               <ul>
                 <li>
                   <A href={language.route("/")}>{i18n.t("nav.home")}</A>
+                </li>
+                <li>
+                  <A href={language.route("/pricing")}>
+                    {i18n.t("nav.pricing")}
+                  </A>
                 </li>
                 <li>
                   <A href={language.route("/contact")}>
