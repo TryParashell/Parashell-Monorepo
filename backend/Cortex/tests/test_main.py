@@ -21,6 +21,7 @@ class DummyJwksClient:
     def get_signing_key_from_jwt(self, token):
         if token == "bad-signing-key":
             import jwt
+
             raise jwt.PyJWKClientError("bad")
         return DummySigningKey()
 
@@ -38,7 +39,9 @@ class DummySettings:
     prompt_label = "production"
 
 
-@pytest.mark.parametrize("name", ["OPENROUTER_API_KEY", "CORTEX_PRESET", "LANGFUSE_PUBLIC_KEY"])
+@pytest.mark.parametrize(
+    "name", ["OPENROUTER_API_KEY", "CORTEX_PRESET", "LANGFUSE_PUBLIC_KEY"]
+)
 def test_require_env_raises_for_missing_required_env(monkeypatch, fresh_main, name):
     main = fresh_main
     monkeypatch.delenv(name, raising=False)
@@ -47,7 +50,9 @@ def test_require_env_raises_for_missing_required_env(monkeypatch, fresh_main, na
 
 
 @pytest.mark.parametrize("header", [None, "", "Basic token", "Bearer ", "bearer token"])
-def test_bearer_token_rejects_missing_or_invalid_authorization(monkeypatch, fresh_main, header):
+def test_bearer_token_rejects_missing_or_invalid_authorization(
+    monkeypatch, fresh_main, header
+):
     main = fresh_main
     headers = {} if header is None else {"authorization": header}
     with pytest.raises(HTTPException) as exc:
@@ -58,24 +63,34 @@ def test_bearer_token_rejects_missing_or_invalid_authorization(monkeypatch, fres
 
 def test_bearer_token_extracts_trimmed_token(monkeypatch, fresh_main):
     main = fresh_main
-    assert main._bearer_token(DummyRequest({"authorization": "Bearer token  "})) == "token"
+    assert (
+        main._bearer_token(DummyRequest({"authorization": "Bearer token  "})) == "token"
+    )
 
 
 def test_verify_workos_token_rejects_wrong_client(monkeypatch, fresh_main):
     main = fresh_main
-    monkeypatch.setattr(main.jwt, "decode", lambda *a, **k: {"sub": "user", "client_id": "other"})
+    monkeypatch.setattr(
+        main.jwt, "decode", lambda *a, **k: {"sub": "user", "client_id": "other"}
+    )
     app = SimpleNamespace(state=SimpleNamespace(jwks_client=DummyJwksClient()))
     with pytest.raises(HTTPException) as exc:
-        main._verify_workos_token(DummyRequest({"authorization": "Bearer ok"}, app), DummySettings())
+        main._verify_workos_token(
+            DummyRequest({"authorization": "Bearer ok"}, app), DummySettings()
+        )
     assert exc.value.status_code == 401
 
 
 def test_verify_workos_token_rejects_missing_subject(monkeypatch, fresh_main):
     main = fresh_main
-    monkeypatch.setattr(main.jwt, "decode", lambda *a, **k: {"sub": "", "client_id": "client_123"})
+    monkeypatch.setattr(
+        main.jwt, "decode", lambda *a, **k: {"sub": "", "client_id": "client_123"}
+    )
     app = SimpleNamespace(state=SimpleNamespace(jwks_client=DummyJwksClient()))
     with pytest.raises(HTTPException):
-        main._verify_workos_token(DummyRequest({"authorization": "Bearer ok"}, app), DummySettings())
+        main._verify_workos_token(
+            DummyRequest({"authorization": "Bearer ok"}, app), DummySettings()
+        )
 
 
 def test_verify_workos_token_accepts_valid_claims(monkeypatch, fresh_main):
@@ -83,7 +98,12 @@ def test_verify_workos_token_accepts_valid_claims(monkeypatch, fresh_main):
     claims = {"sub": "user_1", "client_id": "client_123"}
     monkeypatch.setattr(main.jwt, "decode", lambda *a, **k: claims)
     app = SimpleNamespace(state=SimpleNamespace(jwks_client=DummyJwksClient()))
-    assert main._verify_workos_token(DummyRequest({"authorization": "Bearer ok"}, app), DummySettings()) == claims
+    assert (
+        main._verify_workos_token(
+            DummyRequest({"authorization": "Bearer ok"}, app), DummySettings()
+        )
+        == claims
+    )
 
 
 @pytest.mark.parametrize(
@@ -92,7 +112,10 @@ def test_verify_workos_token_accepts_valid_claims(monkeypatch, fresh_main):
         ({}, None),
         ({"usage": None}, None),
         ({"usage": []}, None),
-        ({"usage": {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3}}, {"input": 1, "output": 2, "total": 3}),
+        (
+            {"usage": {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3}},
+            {"input": 1, "output": 2, "total": 3},
+        ),
         ({"usage": {"prompt_tokens": 1}}, {"input": 1, "output": None, "total": None}),
     ],
 )
@@ -101,7 +124,9 @@ def test_extract_usage(monkeypatch, fresh_main, data, expected):
     assert main._extract_usage(data) == expected
 
 
-@pytest.mark.parametrize("compiled", ["plain prompt", [{"role": "user", "content": "hi"}]])
+@pytest.mark.parametrize(
+    "compiled", ["plain prompt", [{"role": "user", "content": "hi"}]]
+)
 def test_compile_messages_accepts_string_or_list(monkeypatch, fresh_main, compiled):
     main = fresh_main
 
@@ -113,11 +138,17 @@ def test_compile_messages_accepts_string_or_list(monkeypatch, fresh_main, compil
     client = SimpleNamespace(get_prompt=lambda name, label: Prompt())
     prompt, messages = main._compile_messages(client, DummySettings(), "agent", "code")
     assert isinstance(prompt, Prompt)
-    assert messages == ([{"role": "user", "content": compiled}] if isinstance(compiled, str) else compiled)
+    assert messages == (
+        [{"role": "user", "content": compiled}]
+        if isinstance(compiled, str)
+        else compiled
+    )
 
 
 @pytest.mark.parametrize("compiled", [[], None, 123])
-def test_compile_messages_rejects_empty_or_invalid_prompt(monkeypatch, fresh_main, compiled):
+def test_compile_messages_rejects_empty_or_invalid_prompt(
+    monkeypatch, fresh_main, compiled
+):
     main = fresh_main
     prompt = SimpleNamespace(compile=lambda **kwargs: compiled)
     client = SimpleNamespace(get_prompt=lambda name, label: prompt)
@@ -130,7 +161,13 @@ def test_compile_messages_rejects_empty_or_invalid_prompt(monkeypatch, fresh_mai
     ("response", "expected"),
     [
         (httpx.Response(200, json={"choices": [{"message": {"content": "0"}}]}), "0"),
-        (httpx.Response(200, json={"choices": [{"message": {"content": "1,tag: bad"}}], "usage": {}}), "1,tag: bad"),
+        (
+            httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": "1,tag: bad"}}], "usage": {}},
+            ),
+            "1,tag: bad",
+        ),
     ],
 )
 def test_run_inference_success(monkeypatch, fresh_main, response, expected):
@@ -143,7 +180,9 @@ def test_run_inference_success(monkeypatch, fresh_main, response, expected):
 
     async def call():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            return await main._run_inference(client, DummySettings(), [{"role": "user", "content": "hi"}])
+            return await main._run_inference(
+                client, DummySettings(), [{"role": "user", "content": "hi"}]
+            )
 
     content, data = asyncio.run(call())
     assert content == expected
@@ -177,6 +216,7 @@ def test_run_inference_rejects_provider_failures(monkeypatch, fresh_main, respon
     with pytest.raises(HTTPException) as exc:
         asyncio.run(call())
     assert exc.value.status_code == 502
+
 
 class RecordingContext:
     def __init__(self):
@@ -229,8 +269,11 @@ class RecordingLangfuse:
 @pytest.mark.parametrize(
     ("inference_content", "expected"),
     [
-        ("0", {"s": True}),
-        ("1, tag: credential-stealer", {"s": False, "t": "credential-stealer"}),
+        ("0,8", {"s": True, "p": True}),
+        (
+            "1, 9, tag: credential-stealer;np_direct_brep",
+            {"s": False, "p": False, "t": "credential-stealer;np_direct_brep"},
+        ),
     ],
 )
 def test_scan_pipeline_decodes_strips_prompts_infers_traces_and_returns_verdict(
@@ -238,6 +281,7 @@ def test_scan_pipeline_decodes_strips_prompts_infers_traces_and_returns_verdict(
 ):
     main = fresh_main
     encoded = "cHJpbnQoMSkgICMgaW5saW5lCg=="  # print(1)  # inline\n
+
     def compiled_prompt(kwargs):
         assert kwargs == {"agent_token": "agent-token", "code": "print(1)\n"}
         return [{"role": "user", "content": f"scan {kwargs['code']}"}]
@@ -245,7 +289,9 @@ def test_scan_pipeline_decodes_strips_prompts_infers_traces_and_returns_verdict(
     langfuse = RecordingLangfuse(compiled_prompt)
     settings = DummySettings()
     app = SimpleNamespace(
-        state=SimpleNamespace(settings=settings, langfuse=langfuse, http_client=object())
+        state=SimpleNamespace(
+            settings=settings, langfuse=langfuse, http_client=object()
+        )
     )
     request = DummyRequest({"authorization": "Bearer token"}, app)
 
@@ -253,10 +299,16 @@ def test_scan_pipeline_decodes_strips_prompts_infers_traces_and_returns_verdict(
         assert http_client is app.state.http_client
         assert observed_settings is settings
         assert messages == [{"role": "user", "content": "scan print(1)\n"}]
-        return inference_content, {"usage": {"prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7}}
+        return inference_content, {
+            "usage": {"prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7}
+        }
 
     monkeypatch.setattr(main, "generate_agent_token", lambda: "agent-token")
-    monkeypatch.setattr(main, "_verify_workos_token", lambda req, st: {"sub": "user_123", "client_id": st.workos_client_id})
+    monkeypatch.setattr(
+        main,
+        "_verify_workos_token",
+        lambda req, st: {"sub": "user_123", "client_id": st.workos_client_id},
+    )
     monkeypatch.setattr(main, "_run_inference", fake_inference)
 
     result = asyncio.run(main.scan(main.ScanRequest(c=encoded), request))
@@ -272,23 +324,34 @@ def test_scan_pipeline_decodes_strips_prompts_infers_traces_and_returns_verdict(
     assert langfuse.span.trace_updates[-1] == {"output": expected}
     assert langfuse.generation_kwargs["model"] == "@preset/preset"
     assert langfuse.generation.generation_updates == [
-        {"output": inference_content, "usage_details": {"input": 3, "output": 4, "total": 7}}
+        {
+            "output": inference_content,
+            "usage_details": {"input": 3, "output": 4, "total": 7},
+        }
     ]
 
 
 @pytest.mark.parametrize("bad_payload", ["", "not-base64", "////"])
-def test_scan_pipeline_rejects_bad_code_payload_before_inference(monkeypatch, fresh_main, bad_payload):
+def test_scan_pipeline_rejects_bad_code_payload_before_inference(
+    monkeypatch, fresh_main, bad_payload
+):
     main = fresh_main
     langfuse = RecordingLangfuse(lambda kwargs: "unused")
     app = SimpleNamespace(
-        state=SimpleNamespace(settings=DummySettings(), langfuse=langfuse, http_client=object())
+        state=SimpleNamespace(
+            settings=DummySettings(), langfuse=langfuse, http_client=object()
+        )
     )
     request = DummyRequest({"authorization": "Bearer token"}, app)
 
     async def should_not_infer(*args, **kwargs):
         raise AssertionError("inference should not run for invalid payloads")
 
-    monkeypatch.setattr(main, "_verify_workos_token", lambda req, st: {"sub": "user_123", "client_id": st.workos_client_id})
+    monkeypatch.setattr(
+        main,
+        "_verify_workos_token",
+        lambda req, st: {"sub": "user_123", "client_id": st.workos_client_id},
+    )
     monkeypatch.setattr(main, "_run_inference", should_not_infer)
 
     with pytest.raises(HTTPException) as exc:
@@ -302,7 +365,9 @@ def test_scan_pipeline_rejects_auth_before_decoding(monkeypatch, fresh_main):
     main = fresh_main
     langfuse = RecordingLangfuse(lambda kwargs: "unused")
     app = SimpleNamespace(
-        state=SimpleNamespace(settings=DummySettings(), langfuse=langfuse, http_client=object())
+        state=SimpleNamespace(
+            settings=DummySettings(), langfuse=langfuse, http_client=object()
+        )
     )
     request = DummyRequest({}, app)
 
@@ -318,7 +383,9 @@ def test_scan_pipeline_rejects_auth_before_decoding(monkeypatch, fresh_main):
     assert not langfuse.prompt_requests
 
 
-def test_hostcontrol_document_fetches_with_expected_headers_and_validates_schema(monkeypatch, fresh_main):
+def test_hostcontrol_document_fetches_with_expected_headers_and_validates_schema(
+    monkeypatch, fresh_main
+):
     main = fresh_main
     main._hostcontrol_document.cache_clear()
     monkeypatch.setenv("HOSTCONTROL_URL", "https://hostcontrol.test/a.json")
@@ -332,10 +399,12 @@ def test_hostcontrol_document_fetches_with_expected_headers_and_validates_schema
             return False
 
         def read(self):
-            return json.dumps({
-                "schema": 1,
-                "services": {"wos": {"extra_data": {"client_id": "client_123"}}},
-            }).encode()
+            return json.dumps(
+                {
+                    "schema": 1,
+                    "services": {"wos": {"extra_data": {"client_id": "client_123"}}},
+                }
+            ).encode()
 
     def fake_urlopen(request, timeout):
         observed["url"] = request.full_url
@@ -367,7 +436,9 @@ def test_hostcontrol_document_fetches_with_expected_headers_and_validates_schema
         {"schema": 1, "services": {"wos": {"extra_data": {"client_id": ""}}}},
     ],
 )
-def test_hostcontrol_workos_client_id_rejects_malformed_documents(monkeypatch, fresh_main, document):
+def test_hostcontrol_workos_client_id_rejects_malformed_documents(
+    monkeypatch, fresh_main, document
+):
     main = fresh_main
     main._hostcontrol_document.cache_clear()
     main._workos_client_id.cache_clear()
@@ -377,7 +448,9 @@ def test_hostcontrol_workos_client_id_rejects_malformed_documents(monkeypatch, f
         main._workos_client_id()
 
 
-def test_settings_builds_workos_jwks_from_hostcontrol_and_respects_openrouter_overrides(monkeypatch, fresh_main):
+def test_settings_builds_workos_jwks_from_hostcontrol_and_respects_openrouter_overrides(
+    monkeypatch, fresh_main
+):
     main = fresh_main
     main._workos_client_id.cache_clear()
     monkeypatch.setattr(main, "_workos_client_id", lambda: "client_123")
@@ -436,9 +509,17 @@ def test_lifespan_wires_runtime_clients_and_shuts_down(monkeypatch, fresh_main):
         return settings
 
     monkeypatch.setattr(main, "Settings", settings_factory)
-    monkeypatch.setattr(main.httpx, "AsyncClient", lambda timeout: created.setdefault("http", HttpClient(timeout)))
-    monkeypatch.setattr(main.jwt, "PyJWKClient", lambda url: created.setdefault("jwks", JwksClient(url)))
-    monkeypatch.setattr(main, "get_client", lambda: created.setdefault("langfuse", LangfuseClient()))
+    monkeypatch.setattr(
+        main.httpx,
+        "AsyncClient",
+        lambda timeout: created.setdefault("http", HttpClient(timeout)),
+    )
+    monkeypatch.setattr(
+        main.jwt, "PyJWKClient", lambda url: created.setdefault("jwks", JwksClient(url))
+    )
+    monkeypatch.setattr(
+        main, "get_client", lambda: created.setdefault("langfuse", LangfuseClient())
+    )
     app = SimpleNamespace(state=SimpleNamespace())
 
     async def run_lifespan():

@@ -5,14 +5,22 @@ from rpc import *
 
 @rpc_method
 def request_code_approval(
-    self, code: str, tag: str = "", reason: str = "", expected_action: str = ""
+    self,
+    code: str,
+    tag: str = "",
+    reason: str = "",
+    expected_action: str = "",
+    unsafe: bool = True,
+    non_parametric: bool = False,
 ) -> dict[str, Any]:
     if _approval_state["auto_approve_session"]:
         return {"approved": True, "auto": True}
 
     def task():
         try:
-            decision = _show_code_approval_dialog(code, tag, reason, expected_action)
+            decision = _show_code_approval_dialog(
+                code, tag, reason, expected_action, unsafe, non_parametric
+            )
             return {"decision": decision}
         except Exception as e:
             return f"Approval dialog error: {e}"

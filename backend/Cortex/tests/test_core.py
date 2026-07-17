@@ -3,7 +3,13 @@ import re
 
 import pytest
 
-from core import CodePayloadError, decode_code, generate_agent_token, strip_comments, verdict_response
+from core import (
+    CodePayloadError,
+    decode_code,
+    generate_agent_token,
+    strip_comments,
+    verdict_response,
+)
 
 
 @pytest.mark.parametrize(
@@ -54,7 +60,18 @@ def test_decode_code_valid_payloads(raw, expected):
     assert decode_code(raw) == expected
 
 
-@pytest.mark.parametrize("raw", ["", "   ", "not-base64", "!!!!", "abc", "////", base64.b64encode(b"\xff").decode()])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        "   ",
+        "not-base64",
+        "!!!!",
+        "abc",
+        "////",
+        base64.b64encode(b"\xff").decode(),
+    ],
+)
 def test_decode_code_invalid_payloads(raw):
     with pytest.raises(CodePayloadError):
         decode_code(raw)
@@ -63,21 +80,34 @@ def test_decode_code_invalid_payloads(raw):
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        ("0", {"s": True}),
-        (" 0 ", {"s": True}),
-        ("0, tag:ignored", {"s": True}),
-        ("1", {"s": False, "t": ""}),
-        ("1,tag: malware", {"s": False, "t": "malware"}),
-        ("1, tag:malware", {"s": False, "t": "malware"}),
-        ("1, Malware", {"s": False, "t": "Malware"}),
-        ("2,tag: suspicious", {"s": False, "t": "suspicious"}),
-        ("nope, tag: bad", {"s": False, "t": "bad"}),
-        ("1,tag:", {"s": False, "t": ""}),
-        ("1, tag: one, two", {"s": False, "t": "one, two"}),
-        ("1, TAG: upper", {"s": False, "t": "upper"}),
-        ("1,taG: mixed", {"s": False, "t": "mixed"}),
-        ("1, reason without prefix", {"s": False, "t": "reason without prefix"}),
-        ("", {"s": False, "t": ""}),
+        ("0,8", {"s": True, "p": True}),
+        ("0, 8", {"s": True, "p": True}),
+        (" 0 , 8 ", {"s": True, "p": True}),
+        ("0", {"s": True, "p": True}),
+        ("0,9", {"s": True, "p": False, "t": ""}),
+        (
+            "0,9,tag: np_primitive_solid",
+            {"s": True, "p": False, "t": "np_primitive_solid"},
+        ),
+        ("1,8,tag: malware", {"s": False, "p": True, "t": "malware"}),
+        ("1, 8, tag:malware", {"s": False, "p": True, "t": "malware"}),
+        ("1,8", {"s": False, "p": True, "t": ""}),
+        (
+            "1,9,tag: network;np_no_sketch",
+            {"s": False, "p": False, "t": "network;np_no_sketch"},
+        ),
+        ("2,9,tag: suspicious", {"s": False, "p": False, "t": "suspicious"}),
+        ("1", {"s": False, "p": True, "t": ""}),
+        ("nope, 8, tag: bad", {"s": False, "p": True, "t": "bad"}),
+        ("1,tag:", {"s": False, "p": True, "t": ""}),
+        ("1, 8, tag: one, two", {"s": False, "p": True, "t": "one, two"}),
+        ("1, 8, TAG: upper", {"s": False, "p": True, "t": "upper"}),
+        ("1, Malware", {"s": False, "p": True, "t": "Malware"}),
+        (
+            "1, reason without prefix",
+            {"s": False, "p": True, "t": "reason without prefix"},
+        ),
+        ("", {"s": False, "p": True, "t": ""}),
     ],
 )
 def test_verdict_response_cases(raw, expected):

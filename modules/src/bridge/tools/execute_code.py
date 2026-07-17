@@ -6,6 +6,7 @@ import urllib.request
 from mcp.server.fastmcp import Context
 from mcp.types import ImageContent, TextContent
 from bridge import (
+    _describe_cortex_flags,
     _get_cortex_url,
     _run_approved_code,
     _validate_word_count,
@@ -69,11 +70,14 @@ def execute_code(
         logger.error(f"Cortex check failed: {e}")
         return text_response("Cortex flagged this code as potentially unsafe")
 
-    if not verdict.get("s"):
+    unsafe = not verdict.get("s")
+    non_parametric = not verdict.get("p", True)
+    if unsafe or non_parametric:
         tag = verdict.get("t") or ""
+        description = _describe_cortex_flags(unsafe, non_parametric)
         try:
             decision = get_parashell_connection().request_code_approval(
-                code, tag, reason, expected_action
+                code, tag, reason, expected_action, unsafe, non_parametric
             )
         except Exception as e:
             logger.error(f"Approval request failed: {e}")
@@ -81,8 +85,8 @@ def execute_code(
         tag_suffix = f", {tag}" if tag else ""
         if not decision.get("approved"):
             return text_response(
-                f"Cortex flagged this and the user acknowledged with DENY{tag_suffix}"
+                f"Cortex flagged this as {description} and the user acknowledged with DENY{tag_suffix}"
             )
-        return _run_approved_code(code, tag, transaction_id)
+        return _run_approved_code(code, tag, transaction_id, description)
 
     return _run_approved_code(code, "", transaction_id)

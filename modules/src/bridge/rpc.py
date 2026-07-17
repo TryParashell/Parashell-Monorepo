@@ -348,7 +348,12 @@ def _viewport_lock(notice_ms: int = 0, linger_ms: int = 250):
 
 
 def _show_code_approval_dialog(
-    code: str, tag: str = "", reason: str = "", expected_action: str = ""
+    code: str,
+    tag: str = "",
+    reason: str = "",
+    expected_action: str = "",
+    unsafe: bool = True,
+    non_parametric: bool = False,
 ) -> str:
     QtCore = _resolve_qtcore()
     QtGui = _resolve_qtgui()
@@ -365,7 +370,15 @@ def _show_code_approval_dialog(
     layout.setContentsMargins(14, 14, 14, 14)
     layout.setSpacing(10)
 
-    heading = QtWidgets.QLabel("Cortex flagged this code as potentially unsafe")
+    if unsafe and non_parametric:
+        heading_text = (
+            "Cortex flagged this code as potentially unsafe and non-parametric"
+        )
+    elif non_parametric:
+        heading_text = "Cortex flagged this code as non-parametric"
+    else:
+        heading_text = "Cortex flagged this code as potentially unsafe"
+    heading = QtWidgets.QLabel(heading_text)
     heading_font = heading.font()
     heading_font.setBold(True)
     heading.setFont(heading_font)
@@ -429,6 +442,23 @@ def _show_code_approval_dialog(
     )
     layout.addWidget(code_box)
 
+    countdown_seconds = 15
+    remaining = {"seconds": countdown_seconds}
+    countdown_label = QtWidgets.QLabel(f"Auto-deny in {countdown_seconds}s")
+    countdown_label.setStyleSheet("QLabel { color: #e0a030; }")
+    layout.addWidget(countdown_label)
+    countdown_bar = QtWidgets.QProgressBar()
+    countdown_bar.setRange(0, countdown_seconds)
+    countdown_bar.setValue(countdown_seconds)
+    countdown_bar.setTextVisible(False)
+    countdown_bar.setFixedHeight(6)
+    countdown_bar.setStyleSheet(
+        "QProgressBar { background-color: #252525; border: 1px solid #3c3c3c;"
+        " border-radius: 3px; }"
+        " QProgressBar::chunk { background-color: #e0a030; border-radius: 3px; }"
+    )
+    layout.addWidget(countdown_bar)
+
     button_row = QtWidgets.QHBoxLayout()
     button_row.setSpacing(8)
     auto_button = QtWidgets.QPushButton("Auto-approve for this session")
@@ -443,7 +473,24 @@ def _show_code_approval_dialog(
 
     outcome = {"decision": "deny"}
 
+    countdown_timer = QtCore.QTimer(dialog)
+    countdown_timer.setInterval(1000)
+
+    def _tick():
+        remaining["seconds"] -= 1
+        seconds_left = remaining["seconds"]
+        countdown_bar.setValue(max(seconds_left, 0))
+        if seconds_left <= 0:
+            countdown_timer.stop()
+            outcome["decision"] = "deny"
+            dialog.reject()
+            return
+        countdown_label.setText(f"Auto-deny in {seconds_left}s")
+
+    countdown_timer.timeout.connect(_tick)
+
     def choose(decision):
+        countdown_timer.stop()
         outcome["decision"] = decision
         dialog.accept()
 
@@ -464,7 +511,9 @@ def _show_code_approval_dialog(
     y = anchor.y() - dialog.height() - margin
     dialog.move(max(x, 0), max(y, 0))
 
+    countdown_timer.start()
     dialog.exec()
+    countdown_timer.stop()
     return outcome["decision"]
 
 

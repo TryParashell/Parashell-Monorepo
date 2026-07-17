@@ -890,9 +890,17 @@ class ParashellConnection:
         return self.server.execute_code(code, transaction_id)
 
     def request_code_approval(
-        self, code: str, tag: str = "", reason: str = "", expected_action: str = ""
+        self,
+        code: str,
+        tag: str = "",
+        reason: str = "",
+        expected_action: str = "",
+        unsafe: bool = True,
+        non_parametric: bool = False,
     ) -> dict[str, Any]:
-        return self.server.request_code_approval(code, tag, reason, expected_action)
+        return self.server.request_code_approval(
+            code, tag, reason, expected_action, unsafe, non_parametric
+        )
 
     def autosave(
         self, doc_name: str | None = None, fallback_dir: str | None = None
@@ -1659,8 +1667,18 @@ def _validate_word_count(
     return None
 
 
+def _describe_cortex_flags(unsafe: bool, non_parametric: bool) -> str:
+    if unsafe and non_parametric:
+        return "a security risk and a non-parametric modeling issue"
+    if unsafe:
+        return "a security risk"
+    if non_parametric:
+        return "a non-parametric modeling issue"
+    return ""
+
+
 def _run_approved_code(
-    code: str, tag: str, transaction_id: str
+    code: str, tag: str, transaction_id: str, flag_description: str = ""
 ) -> list[TextContent | ImageContent]:
     try:
         parashell = get_parashell_connection()
@@ -1669,9 +1687,11 @@ def _run_approved_code(
         res = parashell.execute_code(code, transaction_id)
         screenshot = parashell.get_active_screenshot()
         if res["success"]:
+            tag_suffix = f", {tag}" if tag else ""
             prefix = (
-                f"Cortex flagged this and the user acknowledged with APPROVE, {tag}\n"
-                if tag
+                f"Cortex flagged this as {flag_description} and the user "
+                f"acknowledged with APPROVE{tag_suffix}\n"
+                if flag_description
                 else ""
             )
             response = text_response(

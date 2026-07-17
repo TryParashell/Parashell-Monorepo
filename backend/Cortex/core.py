@@ -63,15 +63,24 @@ def decode_code(raw: str) -> str:
 
 def verdict_response(raw_verdict: str) -> dict:
     stripped = raw_verdict.strip()
-    parts = stripped.split(",", 1)
-    flag = parts[0].strip()
-    if flag == "0":
-        return {"s": True}
     tag = ""
-    if len(parts) > 1:
-        remainder = parts[1].strip()
-        if remainder.lower().startswith("tag:"):
-            tag = remainder[4:].strip()
-        else:
-            tag = remainder
-    return {"s": False, "t": tag}
+    head = stripped
+    marker = stripped.lower().find("tag:")
+    if marker != -1:
+        head = stripped[:marker]
+        tag = stripped[marker + 4 :].strip()
+    tokens = [token.strip() for token in head.split(",") if token.strip()]
+    safe = bool(tokens) and tokens[0] == "0"
+    parametric = True
+    consumed = 1 if tokens else 0
+    if len(tokens) > 1 and tokens[1] in ("8", "9"):
+        parametric = tokens[1] == "8"
+        consumed = 2
+    if not tag:
+        leftover = tokens[consumed:]
+        if leftover:
+            tag = ", ".join(leftover)
+    result = {"s": safe, "p": parametric}
+    if not safe or not parametric:
+        result["t"] = tag
+    return result
