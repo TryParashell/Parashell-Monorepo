@@ -8,13 +8,33 @@ on:
   pull_request_review:
     types:
       - submitted
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Prompt to deploy"
+        type: choice
+        required: false
+        default: all
+        options:
+          - all
+          - agent
+          - cortex
+          - observer
+      environment:
+        description: "Langfuse label to deploy under"
+        type: choice
+        required: false
+        default: staging
+        options:
+          - staging
+          - production
 
 permissions:
   contents: read
 
 jobs:
   detect:
-    name: Detect changed prompts
+    name: Detect prompts to deploy
     if: ${{ github.event_name != 'pull_request_review' || github.event.review.state == 'approved' }}
     runs-on: ubuntu-latest
     outputs:
@@ -34,6 +54,7 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SELECTED_PROMPT: ${{ github.event.inputs.prompt }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -43,42 +64,58 @@ jobs:
 
           event = os.environ["GITHUB_EVENT_NAME"]
 
-          if event == "pull_request_review":
-              base = os.environ["PR_BASE_SHA"]
-              head = os.environ["PR_HEAD_SHA"]
-          else:
-              head = os.environ["GITHUB_SHA"]
-              before = os.environ.get("BEFORE_SHA", "")
-              base = before if (before and set(before) != {"0"}) else "HEAD^"
-
-          try:
-              changed = subprocess.check_output(
-                  ["git", "diff", "--name-only", base, head],
-                  text=True,
-              ).splitlines()
-          except subprocess.CalledProcessError:
-              changed = subprocess.check_output(
-                  ["git", "show", "--name-only", "--pretty=format:", head],
-                  text=True,
-              ).splitlines()
-
           message_files = {"SYSTEM.md", "USER.md"}
+
+          def has_messages(group):
+              return any(
+                  os.path.isfile(f"prompts/{group}/{name}") for name in message_files
+              )
+
+          if event == "workflow_dispatch":
+              selected = os.environ.get("SELECTED_PROMPT") or "all"
+              if selected == "all":
+                  groups = sorted(
+                      name
+                      for name in os.listdir("prompts")
+                      if os.path.isdir(f"prompts/{name}") and has_messages(name)
+                  )
+              else:
+                  groups = [selected]
+          else:
+              if event == "pull_request_review":
+                  base = os.environ["PR_BASE_SHA"]
+                  head = os.environ["PR_HEAD_SHA"]
+              else:
+                  head = os.environ["GITHUB_SHA"]
+                  before = os.environ.get("BEFORE_SHA", "")
+                  base = before if (before and set(before) != {"0"}) else "HEAD^"
+
+              try:
+                  changed = subprocess.check_output(
+                      ["git", "diff", "--name-only", base, head],
+                      text=True,
+                  ).splitlines()
+              except subprocess.CalledProcessError:
+                  changed = subprocess.check_output(
+                      ["git", "show", "--name-only", "--pretty=format:", head],
+                      text=True,
+                  ).splitlines()
+
+              groups = []
+              for path in changed:
+                  parts = path.split("/")
+                  if len(parts) != 3 or parts[0] != "prompts":
+                      continue
+                  if parts[2] not in message_files:
+                      continue
+                  groups.append(parts[1])
 
           include = []
           seen = set()
-          for path in changed:
-              parts = path.split("/")
-              if len(parts) != 3 or parts[0] != "prompts":
-                  continue
-              group = parts[1]
-              filename = parts[2]
-              if filename not in message_files:
-                  continue
+          for group in groups:
               if group in seen:
                   continue
-              system_path = f"prompts/{group}/SYSTEM.md"
-              user_path = f"prompts/{group}/USER.md"
-              if not (os.path.isfile(system_path) or os.path.isfile(user_path)):
+              if not has_messages(group):
                   continue
               seen.add(group)
               secret_prefix = "PROMPT_CD_" + group.upper()
@@ -127,6 +164,7 @@ jobs:
           SECRET_PREFIX: ${{ matrix.secret_prefix }}
           EVENT_NAME: ${{ github.event_name }}
           IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
+          DISPATCH_ENVIRONMENT: ${{ github.event.inputs.environment }}
           COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
@@ -171,7 +209,13 @@ jobs:
             exit 1
           fi
 
-          if [ "$EVENT_NAME" = "pull_request_review" ]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$DISPATCH_ENVIRONMENT" = "production" ]; then
+              labels_json='["production"]'
+            else
+              labels_json='["staging"]'
+            fi
+          elif [ "$EVENT_NAME" = "pull_request_review" ]; then
             labels_json='["staging"]'
           elif [ "$IS_MAIN" = "true" ]; then
             labels_json='["production"]'
