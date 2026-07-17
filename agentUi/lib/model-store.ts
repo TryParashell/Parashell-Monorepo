@@ -69,6 +69,7 @@ type ModelStore = {
   getReasoningEffort: (id: string | null) => ReasoningEffortChoice;
   getEffortOptions: (id: string | null) => ReasoningEffortChoice[];
   loadModels: () => Promise<void>;
+  refreshModels: () => Promise<void>;
 };
 
 const DEFAULT_EFFORT: ReasoningEffort = "medium";
@@ -227,6 +228,87 @@ function pickCheapestMediumReasoningModel(models: ModelInfo[]): string | null {
   return candidates[0].id;
 }
 
+async function fetchModelList(): Promise<ModelInfo[]> {
+  const token = useAuthStore.getState().getAccessToken();
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch("/api/models", { cache: "no-store", headers });
+  const body = (await res.json()) as ModelsApiResponse;
+  if (!res.ok || body.error) {
+    throw new Error(body.error ?? `Request failed with status ${res.status}`);
+  }
+  return (body.models ?? []).reduce<ModelInfo[]>((acc, m) => {
+    if (typeof m.id === "string" && m.id.length > 0) {
+      acc.push(normalizeModel(m));
+    }
+    return acc;
+  }, []);
+}
+
+function resolveSelection(
+  models: ModelInfo[],
+  manualSelection: string | null,
+): string | null {
+  const hasManual =
+    !!manualSelection && models.some((m) => m.id === manualSelection);
+  return hasManual
+    ? manualSelection
+    : (pickCheapestMediumReasoningModel(models) ?? models[0]?.id ?? null);
+}
+
+function modelListsEqual(a: ModelInfo[], b: ModelInfo[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((model, index) => {
+    const other = b[index];
+    return (
+      model.id === other.id &&
+      model.friendlyName === other.friendlyName &&
+      model.supportsReasoning === other.supportsReasoning &&
+      model.reasoningCanDisable === other.reasoningCanDisable &&
+      model.contextLength === other.contextLength &&
+      model.maxOutputTokens === other.maxOutputTokens &&
+      model.inputCostPerMillion === other.inputCostPerMillion &&
+      model.outputCostPerMillion === other.outputCostPerMillion &&
+      (model.reasoningEffortLevels ?? []).join(",") ===
+        (other.reasoningEffortLevels ?? []).join(",")
+    );
+  });
+}
+
+const MODEL_POLL_INTERVAL_MS = 10000;
+let modelPollTimer: ReturnType<typeof setTimeout> | null = null;
+let modelPollSubscribers = 0;
+
+function scheduleModelPoll() {
+  if (modelPollTimer) return;
+  modelPollTimer = setTimeout(() => {
+    modelPollTimer = null;
+    void useModelStore
+      .getState()
+      .refreshModels()
+      .finally(() => {
+        if (modelPollSubscribers > 0) scheduleModelPoll();
+      });
+  }, MODEL_POLL_INTERVAL_MS);
+}
+
+export function startModelPolling(): () => void {
+  modelPollSubscribers += 1;
+  if (modelPollSubscribers === 1) scheduleModelPoll();
+  return () => {
+    modelPollSubscribers -= 1;
+    if (modelPollSubscribers <= 0) {
+      modelPollSubscribers = 0;
+      if (modelPollTimer) {
+        clearTimeout(modelPollTimer);
+        modelPollTimer = null;
+      }
+    }
+  };
+}
+
 export const useModelStore = create<ModelStore>((set, get) => ({
   models: [],
   selectedModel: readStoredSelectedModel(),
@@ -266,39 +348,9 @@ export const useModelStore = create<ModelStore>((set, get) => ({
     set({ status: "loading", error: null });
 
     try {
-      const token = useAuthStore.getState().getAccessToken();
-      const headers: Record<string, string> = {};
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-      const res = await fetch("/api/models", { cache: "no-store", headers });
-      const body = (await res.json()) as ModelsApiResponse;
-
-      if (!res.ok || body.error) {
-        set({
-          status: "error",
-          error: body.error ?? `Request failed with status ${res.status}`,
-        });
-        return;
-      }
-
-      const models = (body.models ?? []).reduce<ModelInfo[]>((acc, m) => {
-        if (typeof m.id === "string" && m.id.length > 0) {
-          acc.push(normalizeModel(m));
-        }
-        return acc;
-      }, []);
-
-      const manualSelection = get().selectedModel;
-      const hasManual =
-        !!manualSelection && models.some((m) => m.id === manualSelection);
-
-      const nextSelected = hasManual
-        ? manualSelection
-        : (pickCheapestMediumReasoningModel(models) ?? models[0]?.id ?? null);
-
+      const models = await fetchModelList();
+      const nextSelected = resolveSelection(models, get().selectedModel);
       writeStoredSelectedModel(nextSelected);
-
       set({
         models,
         selectedModel: nextSelected,
@@ -310,6 +362,21 @@ export const useModelStore = create<ModelStore>((set, get) => ({
         status: "error",
         error: err instanceof Error ? err.message : String(err),
       });
+    }
+  },
+
+  refreshModels: async () => {
+    if (get().status !== "ready") return;
+    try {
+      const models = await fetchModelList();
+      if (modelListsEqual(get().models, models)) return;
+      const nextSelected = resolveSelection(models, get().selectedModel);
+      if (nextSelected !== get().selectedModel) {
+        writeStoredSelectedModel(nextSelected);
+      }
+      set({ models, selectedModel: nextSelected });
+    } catch {
+      return;
     }
   },
 }));

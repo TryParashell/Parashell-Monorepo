@@ -31,6 +31,7 @@ import {
   useModelStore,
   getModelEffortOptions,
   resolveReasoningEffort,
+  startModelPolling,
   type ModelInfo,
   type ReasoningEffortChoice,
 } from "@/lib/model-store";
@@ -216,6 +217,10 @@ export function ModelSelector({ className }: { className?: string }) {
   React.useEffect(() => {
     loadModels();
   }, [loadModels]);
+
+  React.useEffect(() => {
+    return startModelPolling();
+  }, []);
 
   const isLoading = status === "loading" || status === "idle";
   const isError = status === "error";
