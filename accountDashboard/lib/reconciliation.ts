@@ -8,6 +8,21 @@ import {
 } from "@/lib/ledger";
 
 const DEFAULT_TOLERANCE_USD = 0.01;
+const METER_SUMMARY_ALIGNMENT_SECONDS = 60;
+
+function floorToMinute(unixSeconds: number): number {
+  return (
+    Math.floor(unixSeconds / METER_SUMMARY_ALIGNMENT_SECONDS) *
+    METER_SUMMARY_ALIGNMENT_SECONDS
+  );
+}
+
+function ceilToMinute(unixSeconds: number): number {
+  return (
+    Math.ceil(unixSeconds / METER_SUMMARY_ALIGNMENT_SECONDS) *
+    METER_SUMMARY_ALIGNMENT_SECONDS
+  );
+}
 
 export type ReconciliationResult = {
   stripeCustomerId: string;
@@ -56,6 +71,9 @@ export async function reconcileCustomerOverage(params: {
   );
   const ledgerOverageUsd = microsToUsd(ledgerOverageMicros);
 
+  const alignedStartTime = floorToMinute(startTime);
+  const alignedEndTime = ceilToMinute(endTime);
+
   let stripeMeteredUsd = 0;
   const meterId = await resolveOverageMeterId();
   if (meterId) {
@@ -65,8 +83,8 @@ export async function reconcileCustomerOverage(params: {
       meterId,
       {
         customer: stripeCustomerId,
-        start_time: startTime,
-        end_time: endTime,
+        start_time: alignedStartTime,
+        end_time: alignedEndTime,
       },
     )) {
       totalUnits += summary.aggregated_value ?? 0;

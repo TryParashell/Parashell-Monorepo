@@ -8,6 +8,7 @@ const state = {
   pages: [],
   overageUsd: 0,
   unitsPerUsd: 100,
+  lastSummaryArgs: null,
 };
 
 function fakeStripe() {
@@ -19,7 +20,8 @@ function fakeStripe() {
     },
     billing: {
       meters: {
-        listEventSummaries() {
+        listEventSummaries(meterId, args) {
+          state.lastSummaryArgs = args;
           const all = state.pages.flat();
           return {
             data: state.pages[0] ?? [],
@@ -62,6 +64,7 @@ describe("reconcileCustomerOverage", () => {
     state.pages = [];
     state.overageUsd = 0;
     state.unitsPerUsd = 100;
+    state.lastSummaryArgs = null;
   });
 
   it("sums metered usage across ALL summary pages, not just the first", async () => {
@@ -106,6 +109,23 @@ describe("reconcileCustomerOverage", () => {
     assert.equal(res.stripeMeteredUsd, 0);
     assert.equal(res.ledgerOverageUsd, 0);
     assert.equal(res.withinTolerance, true);
+  });
+
+  it("aligns start_time down and end_time up to minute boundaries for Stripe", async () => {
+    state.pages = [[summary(100)]];
+    state.overageUsd = 1;
+
+    await recon.reconcileCustomerOverage({
+      stripeCustomerId: "cus_align",
+      startTime: 1_700_000_037,
+      endTime: 1_700_000_101,
+    });
+
+    assert.notEqual(state.lastSummaryArgs, null);
+    assert.equal(state.lastSummaryArgs.start_time % 60, 0);
+    assert.equal(state.lastSummaryArgs.end_time % 60, 0);
+    assert.equal(state.lastSummaryArgs.start_time, 1_700_000_040 - 60);
+    assert.equal(state.lastSummaryArgs.end_time, 1_700_000_160 - 0);
   });
 
   it("is within tolerance for sub-cent drift", async () => {
