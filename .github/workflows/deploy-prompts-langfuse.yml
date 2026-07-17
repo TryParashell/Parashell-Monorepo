@@ -62,7 +62,7 @@ jobs:
                   text=True,
               ).splitlines()
 
-          file_types = {"SYSTEM.md": "system", "USER.md": "user"}
+          message_files = {"SYSTEM.md", "USER.md"}
 
           include = []
           seen = set()
@@ -72,19 +72,17 @@ jobs:
                   continue
               group = parts[1]
               filename = parts[2]
-              prompt_type = file_types.get(filename)
-              if prompt_type is None:
+              if filename not in message_files:
                   continue
-              if not os.path.isfile(path):
+              if group in seen:
                   continue
-              prompt_name = f"{group}/{prompt_type}"
-              if prompt_name in seen:
+              system_path = f"prompts/{group}/SYSTEM.md"
+              user_path = f"prompts/{group}/USER.md"
+              if not (os.path.isfile(system_path) or os.path.isfile(user_path)):
                   continue
-              seen.add(prompt_name)
+              seen.add(group)
               secret_prefix = "PROMPT_CD_" + group.upper()
-              include.append(
-                  {"prompt": prompt_name, "path": path, "secret_prefix": secret_prefix}
-              )
+              include.append({"group": group, "secret_prefix": secret_prefix})
 
           matrix = {"include": include}
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -93,12 +91,12 @@ jobs:
           PY
 
   deploy:
-    name: Deploy ${{ matrix.prompt }} prompt to Langfuse
+    name: Deploy ${{ matrix.group }} prompt to Langfuse
     needs: detect
     if: ${{ needs.detect.outputs.has_changes == 'true' }}
     runs-on: ubuntu-latest
     concurrency:
-      group: langfuse-prompt-${{ matrix.prompt }}
+      group: langfuse-prompt-${{ matrix.group }}
       cancel-in-progress: false
     strategy:
       fail-fast: false
@@ -107,23 +105,25 @@ jobs:
       PROMPT_CD_AGENT_LANGFUSE_HOST: ${{ secrets.PROMPT_CD_AGENT_LANGFUSE_HOST }}
       PROMPT_CD_AGENT_LANGFUSE_PUBLIC_KEY: ${{ secrets.PROMPT_CD_AGENT_LANGFUSE_PUBLIC_KEY }}
       PROMPT_CD_AGENT_LANGFUSE_SECRET_KEY: ${{ secrets.PROMPT_CD_AGENT_LANGFUSE_SECRET_KEY }}
+      PROMPT_CD_AGENT_LANGFUSE_PROMPT_NAME: ${{ secrets.PROMPT_CD_AGENT_LANGFUSE_PROMPT_NAME }}
       PROMPT_CD_CORTEX_LANGFUSE_HOST: ${{ secrets.PROMPT_CD_CORTEX_LANGFUSE_HOST }}
       PROMPT_CD_CORTEX_LANGFUSE_PUBLIC_KEY: ${{ secrets.PROMPT_CD_CORTEX_LANGFUSE_PUBLIC_KEY }}
       PROMPT_CD_CORTEX_LANGFUSE_SECRET_KEY: ${{ secrets.PROMPT_CD_CORTEX_LANGFUSE_SECRET_KEY }}
+      PROMPT_CD_CORTEX_LANGFUSE_PROMPT_NAME: ${{ secrets.PROMPT_CD_CORTEX_LANGFUSE_PROMPT_NAME }}
       PROMPT_CD_OBSERVER_LANGFUSE_HOST: ${{ secrets.PROMPT_CD_OBSERVER_LANGFUSE_HOST }}
       PROMPT_CD_OBSERVER_LANGFUSE_PUBLIC_KEY: ${{ secrets.PROMPT_CD_OBSERVER_LANGFUSE_PUBLIC_KEY }}
       PROMPT_CD_OBSERVER_LANGFUSE_SECRET_KEY: ${{ secrets.PROMPT_CD_OBSERVER_LANGFUSE_SECRET_KEY }}
+      PROMPT_CD_OBSERVER_LANGFUSE_PROMPT_NAME: ${{ secrets.PROMPT_CD_OBSERVER_LANGFUSE_PROMPT_NAME }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
           ref: ${{ github.event.pull_request.head.sha }}
 
-      - name: Deploy ${{ matrix.prompt }} to Langfuse
+      - name: Deploy ${{ matrix.group }} to Langfuse
         shell: bash
         env:
-          PROMPT_NAME: ${{ matrix.prompt }}
-          PROMPT_PATH: ${{ matrix.path }}
+          GROUP: ${{ matrix.group }}
           SECRET_PREFIX: ${{ matrix.secret_prefix }}
           EVENT_NAME: ${{ github.event_name }}
           IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
@@ -131,24 +131,45 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ ! -f "$PROMPT_PATH" ]; then
-            echo "Prompt file '$PROMPT_PATH' not found" >&2
-            exit 1
-          fi
-
           host_var="${SECRET_PREFIX}_LANGFUSE_HOST"
           public_var="${SECRET_PREFIX}_LANGFUSE_PUBLIC_KEY"
           secret_var="${SECRET_PREFIX}_LANGFUSE_SECRET_KEY"
+          name_var="${SECRET_PREFIX}_LANGFUSE_PROMPT_NAME"
 
           langfuse_host="${!host_var:-}"
           langfuse_public_key="${!public_var:-}"
           langfuse_secret_key="${!secret_var:-}"
+          prompt_name="${!name_var:-}"
 
           : "${langfuse_host:?Missing ${host_var} secret}"
           : "${langfuse_public_key:?Missing ${public_var} secret}"
           : "${langfuse_secret_key:?Missing ${secret_var} secret}"
+          : "${prompt_name:?Missing ${name_var} secret}"
 
           host="${langfuse_host%/}"
+
+          system_file="prompts/${GROUP}/SYSTEM.md"
+          user_file="prompts/${GROUP}/USER.md"
+
+          messages='[]'
+          hash_input="$(mktemp)"
+
+          if [ -f "$system_file" ]; then
+            messages=$(jq -n --argjson msgs "$messages" --rawfile c "$system_file" \
+              '$msgs + [{role: "system", content: $c}]')
+            cat "$system_file" >> "$hash_input"
+          fi
+
+          if [ -f "$user_file" ]; then
+            messages=$(jq -n --argjson msgs "$messages" --rawfile c "$user_file" \
+              '$msgs + [{role: "user", content: $c}]')
+            cat "$user_file" >> "$hash_input"
+          fi
+
+          if [ "$messages" = "[]" ]; then
+            echo "No SYSTEM.md or USER.md found for group '${GROUP}'" >&2
+            exit 1
+          fi
 
           if [ "$EVENT_NAME" = "pull_request_review" ]; then
             labels_json='["staging"]'
@@ -158,15 +179,15 @@ jobs:
             labels_json='[]'
           fi
 
-          file_sha512=$(sha512sum "$PROMPT_PATH" | awk '{print $1}')
+          file_sha512=$(sha512sum "$hash_input" | awk '{print $1}')
           commit_message=$(printf 'commit %s\nsha512 %s' "$COMMIT_SHA" "$file_sha512")
 
           payload=$(jq -n \
-            --arg name "$PROMPT_NAME" \
-            --rawfile prompt "$PROMPT_PATH" \
+            --arg name "$prompt_name" \
+            --argjson prompt "$messages" \
             --arg commit "$commit_message" \
             --argjson labels "$labels_json" \
-            '{type: "text", name: $name, prompt: $prompt, labels: $labels, config: {}, commitMessage: $commit}')
+            '{type: "chat", name: $name, prompt: $prompt, labels: $labels, config: {}, commitMessage: $commit}')
 
           response=$(mktemp)
           status=$(curl -sS -o "$response" -w "%{http_code}" \
@@ -180,8 +201,8 @@ jobs:
           echo
 
           if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
-            echo "Failed to deploy '$PROMPT_NAME' to Langfuse" >&2
+            echo "Failed to deploy '$prompt_name' to Langfuse" >&2
             exit 1
           fi
 
-          echo "Deployed '$PROMPT_NAME' with labels ${labels_json}"
+          echo "Deployed '$prompt_name' with labels ${labels_json}"
