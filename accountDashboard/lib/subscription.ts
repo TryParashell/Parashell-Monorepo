@@ -80,12 +80,14 @@ export async function getSubscriptionState(
 
   let subscriptions: Stripe.Subscription[];
   try {
-    const result = await stripe.subscriptions.list({
+    subscriptions = [];
+    for await (const subscription of stripe.subscriptions.list({
       customer: stripeCustomerId,
       status: "all",
       limit: 100,
-    });
-    subscriptions = result.data;
+    })) {
+      subscriptions.push(subscription);
+    }
   } catch (err) {
     console.error(
       `[subscription] Failed to list subscriptions for ${stripeCustomerId}:`,
