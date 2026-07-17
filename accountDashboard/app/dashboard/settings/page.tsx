@@ -14,8 +14,17 @@ import { ProfileForm } from "./profile-form";
 import { OveragesCard } from "./overages-card";
 import { planAllowsOverages } from "@/lib/plans";
 import { DevicesTable } from "@/components/devices-table";
+import { SignOutCurrentButton } from "@/components/sign-out-current-button";
+import { SignOutAllSessionsButton } from "@/components/sign-out-all-sessions-button";
+import { DeleteAccountDialog } from "@/components/delete-account-dialog";
 import { Highlighter } from "@/components/ui/highlighter";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 
@@ -160,11 +169,38 @@ export default async function SettingsPage() {
         <CardHeader>
           <CardTitle>Devices</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-6">
           <DevicesTable
             sessions={deviceSessions}
             currentSessionId={sessionId}
           />
+          <Separator />
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-medium text-foreground">Sessions</p>
+              <p className="text-sm text-muted-foreground">
+                Sign out of this device or every device signed in to your
+                account.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <SignOutCurrentButton />
+              <SignOutAllSessionsButton />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+      <Card className="border-destructive/40">
+        <CardHeader>
+          <CardTitle className="text-destructive">Delete account</CardTitle>
+          <CardDescription>
+            Permanently delete your account and erase your data, billing
+            records, and login from Parashell, WorkOS, and Stripe. This cannot
+            be undone.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <DeleteAccountDialog />
         </CardContent>
       </Card>
     </div>

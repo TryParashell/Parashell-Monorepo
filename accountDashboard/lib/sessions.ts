@@ -189,3 +189,62 @@ export async function revokeDeviceSession(
     return false;
   }
 }
+
+export async function revokeAllDeviceSessions(
+  accessToken: string,
+): Promise<boolean> {
+  if (!accessToken) {
+    return false;
+  }
+
+  const apiKey = workosApiKey();
+  if (!apiKey) {
+    console.error("[sessions] WORKOS_API_KEY is not set in the environment");
+    return false;
+  }
+
+  const userId = await resolveUserId(accessToken);
+  if (!userId) {
+    return false;
+  }
+
+  let sessions: WorkOsSession[];
+  try {
+    sessions = await fetchAllSessions(userId, apiKey);
+  } catch (err) {
+    console.error(
+      "[sessions] Failed to list sessions for revoke-all:",
+      err instanceof Error ? err.message : err,
+    );
+    return false;
+  }
+
+  const activeIds = Array.from(
+    new Set(
+      sessions
+        .filter((session) => session.status === "active")
+        .map((session) => session.id),
+    ),
+  );
+
+  let allRevoked = true;
+  for (const sessionId of activeIds) {
+    try {
+      const revoked = await revokeWithKey(sessionId, apiKey);
+      if (!revoked) {
+        allRevoked = false;
+        console.error(
+          `[sessions] Failed to revoke session during revoke-all: ${sessionId}`,
+        );
+      }
+    } catch (err) {
+      allRevoked = false;
+      console.error(
+        "[sessions] Failed to revoke session during revoke-all:",
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+
+  return allRevoked;
+}

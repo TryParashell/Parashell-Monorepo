@@ -1,6 +1,12 @@
 import { getDb } from "@/lib/db";
-import { users } from "@/lib/schema";
-import { eq } from "drizzle-orm";
+import {
+  users,
+  chats,
+  chatCompletions,
+  completionUsage,
+  creditLedger,
+} from "@/lib/schema";
+import { eq, inArray } from "drizzle-orm";
 
 export async function getUserByWorkosId(workosId: string) {
   if (!workosId || typeof workosId !== "string") {
@@ -206,4 +212,42 @@ export async function updateUserProfile(data: {
     .returning();
 
   return result[0] ?? null;
+}
+
+export async function deleteUserData(
+  workosId: string,
+  stripeCustomerId: string | null,
+): Promise<void> {
+  if (!workosId || typeof workosId !== "string") {
+    throw new Error("workosId is required to delete user data");
+  }
+
+  const db = await getDb();
+
+  await db.transaction(async (tx) => {
+    const userChats = await tx
+      .select({ id: chats.id })
+      .from(chats)
+      .where(eq(chats.userId, workosId));
+    const chatIds = userChats.map((chat) => chat.id);
+
+    if (chatIds.length > 0) {
+      await tx
+        .delete(chatCompletions)
+        .where(inArray(chatCompletions.chatId, chatIds));
+    }
+
+    await tx
+      .delete(completionUsage)
+      .where(eq(completionUsage.userId, workosId));
+    await tx.delete(chats).where(eq(chats.userId, workosId));
+
+    if (stripeCustomerId) {
+      await tx
+        .delete(creditLedger)
+        .where(eq(creditLedger.stripeCustomerId, stripeCustomerId));
+    }
+
+    await tx.delete(users).where(eq(users.workosId, workosId));
+  });
 }
