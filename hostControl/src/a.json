@@ -145,6 +145,7 @@
         "included_rpc_methods": [
           "rpc_execute_code",
           "rpc_create_document",
+          "rpc_create_document_gui",
           "rpc_request_code_approval",
           "rpc_autosave",
           "rpc_get_active_screenshot",
