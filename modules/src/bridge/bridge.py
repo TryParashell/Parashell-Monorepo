@@ -86,8 +86,10 @@ def _get_observer_tool_whitelist() -> frozenset[str]:
 
 
 def _tool_uses_observer(name: object) -> bool:
+    if not isinstance(name, str):
+        return False
     whitelist = _get_observer_tool_whitelist()
-    return isinstance(name, str) and name in whitelist
+    return name not in whitelist
 
 
 def _observer_workos_access_token() -> str | None:
