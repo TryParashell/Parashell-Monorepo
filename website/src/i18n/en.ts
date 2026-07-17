@@ -6,6 +6,7 @@ export const dict = {
   "nav.pricing": "Pricing",
   "nav.openMenu": "Open menu",
   "nav.getStartedFree": "Get started for free",
+  "nav.account": "Go to account",
   "nav.logoAlt": "Parashell",
 
   "footer.pricing": "Pricing",
@@ -92,7 +93,7 @@ export const dict = {
   "enterprise.meta.description": "Contact Parashell for enterprise solutions",
   "enterprise.hero.title": "Your designs are yours",
   "enterprise.hero.body1":
-    "Parashell operates securely inside your organization with no design or context data stored and no licensing restrictions or ownership claims. Start a trial with your team, then deploy it across your organization by integrating it with your SSO and internal AI gateway.",
+    "Parashell can operate securely inside your organization with no design or context data stored and no licensing restrictions or ownership claims.",
   "enterprise.hero.body2": "Let us know how we can help.",
   "enterprise.form.name.label": "Full name",
   "enterprise.form.name.placeholder": "Jeff Bezos",

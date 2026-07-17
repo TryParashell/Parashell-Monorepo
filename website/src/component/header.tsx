@@ -5,6 +5,7 @@ import { Match, Show, Switch } from "solid-js";
 import { createStore } from "solid-js/store";
 import { useI18n } from "~/context/i18n";
 import { useLanguage } from "~/context/language";
+import { config } from "~/config";
 
 export function Header(props: { hideGetStarted?: boolean }) {
   const i18n = useI18n();
@@ -65,6 +66,16 @@ export function Header(props: { hideGetStarted?: boolean }) {
               </A>
             </li>
           </Show>
+          <li>
+            <a
+              href={config.dashboardUrl}
+              data-slot="account-link"
+              title={i18n.t("nav.account")}
+              aria-label={i18n.t("nav.account")}
+            >
+              <span data-slot="account-icon" aria-hidden="true" />
+            </a>
+          </li>
         </ul>
       </nav>
       <nav data-component="nav-mobile">

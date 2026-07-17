@@ -135,6 +135,24 @@
             background: var(--color-background-strong-hover);
             text-decoration: none;
           }
+          [data-slot="account-link"] {
+            display: flex;
+            align-items: center;
+          }
+          [data-slot="account-link"]:hover {
+            text-decoration: none;
+          }
+          [data-slot="account-icon"] {
+            width: 22px;
+            height: 22px;
+            background-color: var(--color-icon);
+            -webkit-mask: url("/user.svg") center / contain no-repeat;
+            mask: url("/user.svg") center / contain no-repeat;
+            transition: background-color 0.15s ease;
+          }
+          [data-slot="account-link"]:hover [data-slot="account-icon"] {
+            background-color: var(--color-text-strong);
+          }
         }
       }
 
