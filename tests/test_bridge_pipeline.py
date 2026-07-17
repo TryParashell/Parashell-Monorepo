@@ -1682,7 +1682,6 @@ FROZEN_CONTROL_POSITIVE_CASES = [
     ),
     ("part_shape_ctor", "s = Part.Shape()"),
     ("part_edge_ctor", "e = Part.Edge(curve)"),
-    ("part_plane_ctor", "pl = Part.Plane()"),
     ("part_cylinder_ctor", "cyl = Part.Cylinder()"),
     ("part_bsplinesurface_ctor", "srf = Part.BSplineSurface()"),
     ("part_shape_dotted", "s = Part.Shape.cast_to_shape(raw)"),
@@ -1815,6 +1814,7 @@ FROZEN_CONTROL_NEGATIVE_CASES = [
     ("importdae_insert_allowed", 'importDAE.insert("/tmp/model.dae", "Doc")'),
     ("importoca_parse_allowed", "importOCA.parse(fh)"),
     ("importshp_open_allowed", 'importSHP.open("/tmp/data.shp")'),
+    ("part_plane_ctor_allowed", "pl = Part.Plane()"),
 ]
 
 
@@ -1926,4 +1926,4 @@ def test_execute_code_denies_static_geometry_before_cortex(
     )
 
     assert len(response) == 1
-    assert response[0].text == FROZEN_CONTROL_EXPECTED_DENIAL
+    asse

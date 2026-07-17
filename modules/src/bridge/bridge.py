@@ -1778,8 +1778,6 @@ FROZEN_CONTROL_APIS = (
     "Part.Solid.*",
     "Part.CompSolid.*",
     "Part.Compound.*",
-    "Part.Plane",
-    "Part.Plane.*",
     "Part.Cylinder",
     "Part.Cylinder.*",
     "Part.Cone",
