@@ -18,7 +18,17 @@ export function resolveRedirectUri(
   }
 
   const withScheme = ensureScheme(source);
-  const base = new URL(withScheme);
+
+  let base: URL;
+  try {
+    base = new URL(withScheme);
+  } catch {
+    console.error(
+      "[redirect-uri] Ignoring malformed redirect URI / APP_URL value",
+    );
+    return "";
+  }
+
   const path = stripTrailingSlashes(base.pathname);
   base.pathname = path.endsWith("/callback") ? path : `${path}/callback`;
 
