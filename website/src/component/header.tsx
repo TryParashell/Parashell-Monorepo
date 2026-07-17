@@ -38,6 +38,9 @@ export function Header(props: { hideGetStarted?: boolean }) {
       <nav data-component="nav-desktop">
         <ul>
           <li>
+            <A href={language.route("/pricing")}>{i18n.t("nav.pricing")}</A>
+          </li>
+          <li>
             <A href={language.route("/contact")}>{i18n.t("nav.contact")}</A>
           </li>
           <Show when={!props.hideGetStarted}>
@@ -114,6 +117,11 @@ export function Header(props: { hideGetStarted?: boolean }) {
               <ul>
                 <li>
                   <A href={language.route("/")}>{i18n.t("nav.home")}</A>
+                </li>
+                <li>
+                  <A href={language.route("/pricing")}>
+                    {i18n.t("nav.pricing")}
+                  </A>
                 </li>
                 <li>
                   <A href={language.route("/contact")}>
