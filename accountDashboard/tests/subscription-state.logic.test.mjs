@@ -58,9 +58,6 @@ describe("getSubscriptionState", () => {
   });
 
   it("finds the active subscription even when it is not on the first page", async () => {
-    // A long churn history: 100 canceled records fill the first page, and the
-    // one active subscription only appears on a later page. Reading a single
-    // page would miss it and mis-report the customer as free.
     const firstPage = Array.from({ length: 100 }, (_, i) =>
       sub({ id: `sub_canceled_${i}`, status: "canceled", created: i }),
     );
