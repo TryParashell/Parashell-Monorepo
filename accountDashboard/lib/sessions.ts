@@ -219,32 +219,32 @@ export async function revokeAllDeviceSessions(
     return false;
   }
 
-  const activeIds = Array.from(
-    new Set(
-      sessions
-        .filter((session) => session.status === "active")
-        .map((session) => session.id),
-    ),
-  );
-
-  let allRevoked = true;
-  for (const sessionId of activeIds) {
-    try {
-      const revoked = await revokeWithKey(sessionId, apiKey);
-      if (!revoked) {
-        allRevoked = false;
-        console.error(
-          `[sessions] Failed to revoke session during revoke-all: ${sessionId}`,
-        );
-      }
-    } catch (err) {
-      allRevoked = false;
-      console.error(
-        "[sessions] Failed to revoke session during revoke-all:",
-        err instanceof Error ? err.message : err,
-      );
+  const activeIds = new Set<string>();
+  for (const session of sessions) {
+    if (session.status === "active") {
+      activeIds.add(session.id);
     }
   }
 
-  return allRevoked;
+  const results = await Promise.all(
+    Array.from(activeIds).map(async (sessionId) => {
+      try {
+        const revoked = await revokeWithKey(sessionId, apiKey);
+        if (!revoked) {
+          console.error(
+            `[sessions] Failed to revoke session during revoke-all: ${sessionId}`,
+          );
+        }
+        return revoked;
+      } catch (err) {
+        console.error(
+          "[sessions] Failed to revoke session during revoke-all:",
+          err instanceof Error ? err.message : err,
+        );
+        return false;
+      }
+    }),
+  );
+
+  return results.every((revoked) => revoked);
 }
