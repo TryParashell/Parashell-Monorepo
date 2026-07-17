@@ -3,7 +3,10 @@ import type { AssistantRuntime } from "@assistant-ui/react";
 
 import { useErrorToastStore } from "@/lib/error-toast-store";
 import { useSubagentPanelStore } from "@/lib/subagents/panel-store";
-import { latestAssistantText } from "@/lib/subagents/transcript";
+import {
+  latestAssistantText,
+  transcriptsEqual,
+} from "@/lib/subagents/transcript";
 import {
   apiInjectSubagentContext,
   apiKillSubagent,
@@ -158,6 +161,12 @@ export const useSubagentStore = create<SubagentStore>((set, get) => ({
     set((state) => {
       const existing = state.subagents[id];
       if (!existing) return state;
+      if (
+        existing.isStreaming === isStreaming &&
+        transcriptsEqual(existing.transcript, transcript)
+      ) {
+        return state;
+      }
       return {
         subagents: {
           ...state.subagents,

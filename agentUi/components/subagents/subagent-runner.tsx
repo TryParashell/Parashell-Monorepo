@@ -105,6 +105,7 @@ function InnerRunner({ subagent }: { subagent: SubagentView }) {
     adapters: {
       attachments: new FileUploadAttachmentAdapter(),
     },
+    ...({ experimental_throttle: 50 } as { experimental_throttle: number }),
   });
 
   useSharedMcpTools(runtime);
