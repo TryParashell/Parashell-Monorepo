@@ -113,7 +113,7 @@
     }
   }
 
-  [data-slot="cta-button"] {
+  [data-slot="plan"] [data-slot="cta-button"] {
     display: block;
     text-align: center;
     padding: 10px 16px;
@@ -138,7 +138,7 @@
     }
   }
 
-  [data-slot="cta-button"][data-highlighted] {
+  [data-slot="plan"] [data-slot="cta-button"][data-highlighted] {
     background: var(--color-background-strong);
     color: var(--color-text-inverted);
     border-color: var(--color-background-strong);
