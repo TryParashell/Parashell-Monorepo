@@ -6,10 +6,12 @@ import urllib.request
 from mcp.server.fastmcp import Context
 from mcp.types import ImageContent, TextContent
 from bridge import (
+    FROZEN_CONTROL_DENIAL,
     _describe_cortex_flags,
     _get_cortex_url,
     _run_approved_code,
     _validate_word_count,
+    frozen_control_violation,
     get_parashell_connection,
     logger,
     mcp,
@@ -37,6 +39,9 @@ def execute_code(
     expected_error = _validate_word_count(expected_action, "expected_action", 5, 15)
     if expected_error:
         return text_response(expected_error)
+
+    if frozen_control_violation(code):
+        return text_response(FROZEN_CONTROL_DENIAL)
 
     encoded = base64.b64encode(code.encode("utf-8")).decode("ascii")
     payload = json.dumps({"c": encoded}).encode("utf-8")

@@ -1667,6 +1667,138 @@ def _validate_word_count(
     return None
 
 
+FROZEN_CONTROL_APIS = (
+    "Part.make*",
+    "Part.makeWedge",
+    "Part.makeFilledFace",
+    "Part.makeCompound",
+    "Part.makeSweepSurface",
+    "Part.show",
+    "Part.getShape",
+    "Part.Shape().common",
+    "Part.Shape().complement",
+    "Part.Shape().copy",
+    "Part.Shape().cut",
+    "Part.Shape().distToShape",
+    "Part.Shape().extrude",
+    "Part.Shape().fuse",
+    "Part.Shape().oldFuse",
+    "Part.Shape().multiFuse",
+    "Part.Shape().generalFuse",
+    "Part.Shape().removeSplitter",
+    "Part.Shape().mirror",
+    "Part.Shape().reverse",
+    "Part.Shape().revolve",
+    "Part.Shape().rotate",
+    "Part.Shape().scale",
+    "Part.Shape().section",
+    "Part.Shape().sewShape",
+    "Part.Shape().tessellate",
+    "Part.Shape().toNurbs",
+    "Part.Shape().transformGeometry",
+    "Part.Shape().transformShape",
+    "Part.Shape().translate",
+    "Part.Shape().project",
+    "Part.Shape().cast_to_shape",
+    "Part.Shape().makeFillet",
+    "Part.Shape().makeChamfer",
+    "Part.Shape().makeOffset",
+    "Part.Shape().makeOffsetShape",
+    "Part.Shape().makePipe",
+    "Part.Shape().makePipeShell",
+    "Part.Shape().makeThickness",
+    "Part.Shape().makeShapeFromMesh",
+    "Part.Shape().makeParallelProjection",
+    "Part.Shape().makePerspectiveProjection",
+    "Part.Shape().makeHomogenousWires",
+    "Part.Vertex",
+    "Part.LineSegment().toShape",
+    "Part.Circle().toShape",
+    "Part.Ellipse().toShape",
+    "Part.BSplineCurve().toShape",
+    "Part.Wire",
+    "Part.Face",
+    "Part.Shell",
+    "Part.Solid",
+    "Part.CompSolid",
+    "Part.Compound",
+    'doc.addObject("Part::Feature", *)',
+    'doc.addObject("Part::FeatureExt", *)',
+    "Mesh.create*",
+    "Mesh.Mesh",
+    "Mesh.Mesh().addFacet",
+    "Mesh.Mesh().addFacets",
+    "Mesh.Mesh().addPoints",
+    "Mesh.Mesh().unite",
+    "Mesh.Mesh().intersect",
+    "Mesh.Mesh().difference",
+    "Mesh.Mesh().scale",
+    "Mesh.Mesh().translate",
+    "Mesh.Mesh().rotate",
+    "Mesh.Mesh().transform",
+    "Mesh.Mesh().flipNormals",
+    "Mesh.Mesh().harmonizeNormals",
+    "Mesh.Mesh().offset",
+    "Mesh.Mesh().crossSections",
+    "Mesh.Mesh().splitFacet",
+    "Mesh.Mesh().fixIndices",
+    "Mesh.Mesh().removeFacets",
+    "Mesh.Mesh().foraminate",
+    "Mesh.Mesh().nearestFacetOnRay",
+    "Mesh.Mesh().write",
+    "Mesh.show",
+    "Mesh.Mesh().read",
+    "MeshPart.meshFromShape",
+    "MeshPart.projectShapeOnMesh",
+    "MeshPart.wireFromSegment",
+    "MeshPart.findSectionParameters",
+    "MeshPart.loftOnCurve",
+    'doc.addObject("Mesh::Feature", *)',
+)
+
+frozen_control = frozenset(FROZEN_CONTROL_APIS)
+
+FROZEN_CONTROL_DENIAL = (
+    "Code contains APIs that lead to static meshes/dumb geometry, retry when "
+    "you give a fuck about creating parametric files."
+)
+
+
+def _compile_frozen_control_patterns(
+    apis: frozenset[str],
+) -> tuple[re.Pattern[str], ...]:
+    patterns: list[re.Pattern[str]] = []
+    for api in apis:
+        entry = api.strip()
+        add_object = re.match(
+            r'^[A-Za-z_]\w*\.addObject\(\s*["\']([^"\']+)["\']', entry
+        )
+        if add_object is not None:
+            type_id = re.escape(add_object.group(1))
+            patterns.append(
+                re.compile(r'\.addObject\s*\(\s*["\']' + type_id + r'["\']')
+            )
+            continue
+        if "()." in entry:
+            method = entry.split("().")[-1].replace("()", "")
+            patterns.append(re.compile(r"\." + re.escape(method) + r"\s*\("))
+            continue
+        if entry.endswith("*"):
+            patterns.append(re.compile(r"\b" + re.escape(entry[:-1]) + r"\w*\s*\("))
+            continue
+        patterns.append(re.compile(r"\b" + re.escape(entry) + r"\s*\("))
+    return tuple(patterns)
+
+
+_FROZEN_CONTROL_PATTERNS = _compile_frozen_control_patterns(frozen_control)
+
+
+def frozen_control_violation(code: str) -> bool:
+    if not isinstance(code, str):
+        return False
+    return any(pattern.search(code) for pattern in _FROZEN_CONTROL_PATTERNS)
+
+
 def _describe_cortex_flags(unsafe: bool, non_parametric: bool) -> str:
     if unsafe and non_parametric:
         return "a security risk and a non-parametric modeling issue"
