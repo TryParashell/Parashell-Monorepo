@@ -1646,26 +1646,9 @@ FROZEN_CONTROL_POSITIVE_CASES = [
     ("part_solid_ctor", "sol = Part.Solid(shell)"),
     ("part_compsolid_ctor", "cs = Part.CompSolid(solids)"),
     ("part_compound_ctor", "c = Part.Compound(shapes)"),
-    ("shape_common", "result = base.common(tool)"),
-    ("shape_cut", "result = base.cut(tool)"),
-    ("shape_fuse", "result = base.fuse(tool)"),
-    ("shape_extrude", "solid = face.extrude(vec)"),
-    ("shape_revolve", "solid = profile.revolve(center, axis, 360)"),
-    ("shape_make_fillet", "f = shp.makeFillet(2.0, edges)"),
-    ("shape_make_chamfer", "c = shp.makeChamfer(1.0, edges)"),
-    ("shape_make_thickness", "t = shp.makeThickness(faces, 1.0, 0.0)"),
-    ("shape_remove_splitter", "clean = shp.removeSplitter()"),
-    ("shape_transform_geometry", "shp2 = shp.transformGeometry(mat)"),
-    ("linesegment_to_shape", "e = Part.LineSegment(a, b).toShape()"),
-    ("circle_to_shape", "e = Part.Circle(c, n, r).toShape()"),
-    ("bspline_to_shape", "e = Part.BSplineCurve(pts).toShape()"),
     ("mesh_ctor", "m = Mesh.Mesh()"),
     ("mesh_create_wildcard", "m = Mesh.createBox(1, 1, 1)"),
     ("mesh_show", "Mesh.show(m)"),
-    ("mesh_add_facet", "m.addFacet(a, b, c)"),
-    ("mesh_unite", "m.unite(other)"),
-    ("mesh_difference", "m.difference(other)"),
-    ("mesh_flip_normals", "m.flipNormals()"),
     ("meshpart_mesh_from_shape", "m = MeshPart.meshFromShape(Shape=s)"),
     ("meshpart_loft_on_curve", "r = MeshPart.loftOnCurve(a, b, c, d)"),
     ("addobject_part_feature", 'obj = doc.addObject("Part::Feature", "Solid")'),
@@ -1681,6 +1664,37 @@ FROZEN_CONTROL_POSITIVE_CASES = [
         "addobject_part_feature_spaced",
         'obj = doc.addObject(  "Part::Feature"  , "Solid")',
     ),
+]
+
+FROZEN_CONTROL_TAINT_POSITIVE_CASES = [
+    ("shape_ctor_then_common", "base = Part.Shape()\nresult = base.common(tool)"),
+    ("shape_ctor_then_cut", "base = Part.Shape()\nresult = base.cut(tool)"),
+    ("shape_ctor_then_fuse", "base = Part.Shape()\nresult = base.fuse(tool)"),
+    ("shape_attr_then_extrude", "sh = obj.Shape\nsolid = sh.extrude(vec)"),
+    (
+        "shape_attr_then_revolve",
+        "profile = obj.Shape\nsolid = profile.revolve(center, axis, 360)",
+    ),
+    ("shape_attr_make_fillet", "shp = obj.Shape\nf = shp.makeFillet(2.0, edges)"),
+    ("shape_attr_inline_make_chamfer", "c = obj.Shape.makeChamfer(1.0, edges)"),
+    (
+        "shape_attr_make_thickness",
+        "shp = obj.Shape\nt = shp.makeThickness(faces, 1.0, 0.0)",
+    ),
+    ("shape_attr_remove_splitter", "shp = obj.Shape\nclean = shp.removeSplitter()"),
+    (
+        "shape_attr_transform_geometry",
+        "shp = obj.Shape\nshp2 = shp.transformGeometry(mat)",
+    ),
+    ("linesegment_to_shape", "e = Part.LineSegment(a, b).toShape()"),
+    ("circle_to_shape", "e = Part.Circle(c, n, r).toShape()"),
+    ("bspline_to_shape", "e = Part.BSplineCurve(pts).toShape()"),
+    ("shape_chained_ops", "base = Part.Shape()\nresult = base.cut(a).fuse(b)"),
+    ("mesh_attr_add_facet", "m = obj.Mesh\nm.addFacet(a, b, c)"),
+    ("mesh_attr_unite", "m = obj.Mesh\nm.unite(other)"),
+    ("mesh_attr_difference", "m = obj.Mesh\nm.difference(other)"),
+    ("mesh_attr_flip_normals", "m = obj.Mesh\nm.flipNormals()"),
+    ("shape_inline_chain_cut", "result = obj.Shape.cut(tool)"),
 ]
 
 FROZEN_CONTROL_NEGATIVE_CASES = [
@@ -1701,6 +1715,19 @@ FROZEN_CONTROL_NEGATIVE_CASES = [
     ("placement_assignment", "box.Placement = App.Placement()"),
     ("plain_comment", "x = 1  # build the model"),
     ("part_import_only", "import Part"),
+    ("list_copy_not_flagged", "nums = [1, 2, 3]\nresult = nums.copy()"),
+    (
+        "placement_rotate_not_flagged",
+        "placement = App.Placement()\nplacement.rotate(App.Vector(0, 0, 1), 90)",
+    ),
+    (
+        "sketch_rotate_not_flagged",
+        'sketch = body.newObject("Sketcher::SketchObject", "S")\n'
+        "sketch.rotate(base, axis, 45)",
+    ),
+    ("string_translate_not_flagged", 'text = "hello"\nresult = text.translate(table)'),
+    ("dataframe_copy_not_flagged", "frame = load_frame()\nrows = frame.copy()"),
+    ("unknown_receiver_cut_not_flagged", "result = widget.cut(region)"),
 ]
 
 
@@ -1710,6 +1737,19 @@ FROZEN_CONTROL_NEGATIVE_CASES = [
     ids=[name for name, _ in FROZEN_CONTROL_POSITIVE_CASES],
 )
 def test_frozen_control_flags_static_geometry_apis(case: tuple[str, str]) -> None:
+    bridge = _fresh_bridge_module()
+    _, code = case
+    assert bridge.frozen_control_violation(code) is True
+
+
+@pytest.mark.parametrize(
+    "case",
+    FROZEN_CONTROL_TAINT_POSITIVE_CASES,
+    ids=[name for name, _ in FROZEN_CONTROL_TAINT_POSITIVE_CASES],
+)
+def test_frozen_control_flags_shape_and_mesh_instance_methods(
+    case: tuple[str, str],
+) -> None:
     bridge = _fresh_bridge_module()
     _, code = case
     assert bridge.frozen_control_violation(code) is True
@@ -1746,9 +1786,28 @@ def test_frozen_control_violation_ignores_non_string_input() -> None:
     assert bridge.frozen_control_violation(1234) is False
 
 
-def test_frozen_control_patterns_cover_every_frozen_control_entry() -> None:
+def test_frozen_control_classifies_every_entry_as_regex_or_method() -> None:
     bridge = _fresh_bridge_module()
-    assert len(bridge._FROZEN_CONTROL_PATTERNS) == len(bridge.frozen_control)
+    kinds = {
+        entry: bridge._classify_frozen_control_entry(entry)[0]
+        for entry in bridge.frozen_control
+    }
+    assert set(kinds.values()) == {"regex", "method"}
+    assert bridge._FROZEN_CONTROL_REGEX_PATTERNS
+    assert bridge._FROZEN_CONTROL_METHOD_NAMES
+    assert "cut" in bridge._FROZEN_CONTROL_METHOD_NAMES
+    assert "toShape" in bridge._FROZEN_CONTROL_METHOD_NAMES
+    assert "addFacet" in bridge._FROZEN_CONTROL_METHOD_NAMES
+
+
+def test_frozen_control_regex_apis_flag_even_when_code_is_unparseable() -> None:
+    bridge = _fresh_bridge_module()
+    assert bridge.frozen_control_violation("box = Part.makeBox(10, 10,") is True
+
+
+def test_frozen_control_skips_instance_methods_when_code_is_unparseable() -> None:
+    bridge = _fresh_bridge_module()
+    assert bridge.frozen_control_violation("result = obj.Shape.cut(") is False
 
 
 def test_execute_code_denies_static_geometry_before_cortex(

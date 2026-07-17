@@ -1,4 +1,5 @@
 import argparse
+import ast
 import base64
 import importlib
 import io
@@ -1764,39 +1765,115 @@ FROZEN_CONTROL_DENIAL = (
 )
 
 
-def _compile_frozen_control_patterns(
+def _classify_frozen_control_entry(
+    api: str,
+) -> tuple[str, object]:
+    entry = api.strip()
+    add_object = re.match(r'^[A-Za-z_]\w*\.addObject\(\s*["\']([^"\']+)["\']', entry)
+    if add_object is not None:
+        type_id = re.escape(add_object.group(1))
+        return ("regex", re.compile(r'\.addObject\s*\(\s*["\']' + type_id + r'["\']'))
+    if "()." in entry:
+        return ("method", entry.split("().")[-1].replace("()", ""))
+    if entry.endswith("*"):
+        return ("regex", re.compile(r"\b" + re.escape(entry[:-1]) + r"\w*\s*\("))
+    return ("regex", re.compile(r"\b" + re.escape(entry) + r"\s*\("))
+
+
+def _compile_frozen_control(
     apis: frozenset[str],
-) -> tuple[re.Pattern[str], ...]:
-    patterns: list[re.Pattern[str]] = []
+) -> tuple[tuple[re.Pattern[str], ...], frozenset[str]]:
+    regex_patterns: list[re.Pattern[str]] = []
+    method_names: set[str] = set()
     for api in apis:
-        entry = api.strip()
-        add_object = re.match(
-            r'^[A-Za-z_]\w*\.addObject\(\s*["\']([^"\']+)["\']', entry
-        )
-        if add_object is not None:
-            type_id = re.escape(add_object.group(1))
-            patterns.append(
-                re.compile(r'\.addObject\s*\(\s*["\']' + type_id + r'["\']')
-            )
-            continue
-        if "()." in entry:
-            method = entry.split("().")[-1].replace("()", "")
-            patterns.append(re.compile(r"\." + re.escape(method) + r"\s*\("))
-            continue
-        if entry.endswith("*"):
-            patterns.append(re.compile(r"\b" + re.escape(entry[:-1]) + r"\w*\s*\("))
-            continue
-        patterns.append(re.compile(r"\b" + re.escape(entry) + r"\s*\("))
-    return tuple(patterns)
+        kind, value = _classify_frozen_control_entry(api)
+        if kind == "regex":
+            regex_patterns.append(value)
+        else:
+            method_names.add(value)
+    return tuple(regex_patterns), frozenset(method_names)
 
 
-_FROZEN_CONTROL_PATTERNS = _compile_frozen_control_patterns(frozen_control)
+_FROZEN_CONTROL_REGEX_PATTERNS, _FROZEN_CONTROL_METHOD_NAMES = _compile_frozen_control(
+    frozen_control
+)
+
+_FROZEN_CONTROL_SOURCE_ROOTS = frozenset({"Part", "Mesh", "MeshPart"})
+_FROZEN_CONTROL_SHAPE_ATTRS = frozenset({"Shape", "Mesh"})
+
+
+def _frozen_control_attr_root(node: ast.AST) -> str | None:
+    current = node
+    while isinstance(current, ast.Attribute):
+        current = current.value
+    return current.id if isinstance(current, ast.Name) else None
+
+
+def _is_part_or_mesh_source(node: ast.AST, tainted: set[str]) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in tainted
+    if isinstance(node, ast.Attribute):
+        return node.attr in _FROZEN_CONTROL_SHAPE_ATTRS
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        if _frozen_control_attr_root(node.func) in _FROZEN_CONTROL_SOURCE_ROOTS:
+            return True
+        if node.func.attr in _FROZEN_CONTROL_METHOD_NAMES:
+            return _is_part_or_mesh_source(node.func.value, tainted)
+    return False
+
+
+def _collect_frozen_control_assignments(
+    tree: ast.AST,
+) -> list[tuple[list[str], ast.AST]]:
+    assignments: list[tuple[list[str], ast.AST]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+            if names:
+                assignments.append((names, node.value))
+        elif isinstance(node, ast.AnnAssign):
+            if isinstance(node.target, ast.Name) and node.value is not None:
+                assignments.append(([node.target.id], node.value))
+        elif isinstance(node, ast.NamedExpr) and isinstance(node.target, ast.Name):
+            assignments.append(([node.target.id], node.value))
+    return assignments
+
+
+def _frozen_control_instance_method_violation(code: str) -> bool:
+    if not _FROZEN_CONTROL_METHOD_NAMES:
+        return False
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return False
+    assignments = _collect_frozen_control_assignments(tree)
+    tainted: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for names, value in assignments:
+            if _is_part_or_mesh_source(value, tainted):
+                for name in names:
+                    if name not in tainted:
+                        tainted.add(name)
+                        changed = True
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in _FROZEN_CONTROL_METHOD_NAMES
+            and _is_part_or_mesh_source(node.func.value, tainted)
+        ):
+            return True
+    return False
 
 
 def frozen_control_violation(code: str) -> bool:
     if not isinstance(code, str):
         return False
-    return any(pattern.search(code) for pattern in _FROZEN_CONTROL_PATTERNS)
+    if any(pattern.search(code) for pattern in _FROZEN_CONTROL_REGEX_PATTERNS):
+        return True
+    return _frozen_control_instance_method_violation(code)
 
 
 def _describe_cortex_flags(unsafe: bool, non_parametric: bool) -> str:
