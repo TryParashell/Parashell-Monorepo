@@ -30,9 +30,34 @@ from xmlrpc.server import (
 )  # nosec B411 - local authenticated bridge server.
 
 import discovery
+import frozen_control
 import parashell_telemetry
 
 QtCore = None
+
+_frozen_control_regex_patterns: tuple[re.Pattern[str], ...] = ()
+_frozen_control_method_names: frozenset[str] = frozenset()
+_frozen_control_loaded = False
+_frozen_control_lock = threading.Lock()
+
+
+def _load_frozen_control_policy() -> None:
+    global _frozen_control_regex_patterns, _frozen_control_method_names
+    global _frozen_control_loaded
+    apis = frozenset(discovery.discover_frozen_control_apis())
+    _frozen_control_regex_patterns, _frozen_control_method_names = (
+        frozen_control.compile_control(apis)
+    )
+    _frozen_control_loaded = True
+
+
+def frozen_control_violation(code: str) -> bool:
+    with _frozen_control_lock:
+        if not _frozen_control_loaded:
+            _load_frozen_control_policy()
+        patterns = _frozen_control_regex_patterns
+        method_names = _frozen_control_method_names
+    return frozen_control.violation(code, patterns, method_names)
 
 
 def set_qtcore(qtcore_module):

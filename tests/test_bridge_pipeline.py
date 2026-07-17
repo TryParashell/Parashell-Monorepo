@@ -1629,8 +1629,10 @@ def test_run_gui_read_propagates_exception_from_gui_thread(
 
 
 FROZEN_CONTROL_EXPECTED_DENIAL = (
-    "Code contains APIs that lead to static meshes/dumb geometry, retry when "
-    "you give a fuck about creating parametric files."
+    "This code was rejected before execution because it uses APIs that produce "
+    "static, non-parametric geometry. No changes were made to the document. "
+    "Rebuild it with parametric modeling APIs (Sketcher and PartDesign) and try "
+    "again."
 )
 
 FROZEN_CONTROL_POSITIVE_CASES = [

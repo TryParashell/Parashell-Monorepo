@@ -10,6 +10,12 @@ def execute_code(self, code: str, transaction_id: str) -> dict[str, Any]:
             _resolve_open_txn(transaction_id)
     except ValueError as e:
         return {"success": False, "error": str(e)}
+    try:
+        is_frozen_violation = frozen_control_violation(code)
+    except Exception:
+        return {"success": False, "error": frozen_control.UNAVAILABLE}
+    if is_frozen_violation:
+        return {"success": False, "error": frozen_control.DENIAL}
     output_buffer = io.StringIO()
 
     def task():
