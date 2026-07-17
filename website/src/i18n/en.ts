@@ -55,7 +55,7 @@ export const dict = {
   "home.hero.subtitle.a":
     "Parashell builds large assemblies, runs simulations, and more.",
 
-  "home.what.title": "What is Parashell?",
+  "home.what.title": "TL;DR",
   "home.what.body": "It's Cursor for CAD, done right.",
   "home.what.lsp.title": "Large assemblies, parts, BOM, you name it",
   "home.what.lsp.body":
