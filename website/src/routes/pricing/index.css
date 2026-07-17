@@ -75,6 +75,10 @@
     padding: 4px 10px;
     border-radius: 4px;
     line-height: 1;
+
+    @media (prefers-color-scheme: dark) {
+      color: var(--color-text-inverted);
+    }
   }
 
   [data-slot="plan-head"] {
