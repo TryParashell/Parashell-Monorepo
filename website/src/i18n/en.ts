@@ -57,18 +57,21 @@ export const dict = {
 
   "home.what.title": "What is Parashell?",
   "home.what.body": "It's Cursor for CAD, done right.",
-  "home.what.lsp.title": "Large assemblies",
+  "home.what.lsp.title": "Large assemblies, parts, BOM, you name it",
   "home.what.lsp.body":
-    "Create and manage large assemblies with AI that understands your design intent",
+    "Create and manage large assemblies, complex parts, lengthy BOMs, and more",
   "home.what.multiSession.title": "Simulations",
   "home.what.multiSession.body":
     "Run simulations and iterate on the results without leaving your model",
   "home.what.anyModel.title": "Frontier models",
   "home.what.anyModel.body":
-    "Powered by frontier AI models purpose-built for engineering work",
+    "Powered by frontier AI models like Claude and ChatGPT",
   "home.what.anyEditor.title": "Builds with you",
   "home.what.anyEditor.body":
-    "An AI collaborator that builds with you, not for you",
+    "Parashell aims to be your very own design engineer, not a copilot",
+  "home.what.parametric.title": "Fully parametric",
+  "home.what.parametric.body":
+    "Parashell retains all of the existing parametric data so you don't have to deal with dumb geometry",
   "home.what.readContact": "Get in touch",
 
   "notFound.title": "Not Found :: Parashell",

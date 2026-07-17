@@ -89,6 +89,13 @@ export default function Home() {
                   {i18n.t("home.what.anyEditor.body")}
                 </div>
               </li>
+              <li>
+                <span>[*]</span>
+                <div>
+                  <strong>{i18n.t("home.what.parametric.title")}</strong>{" "}
+                  {i18n.t("home.what.parametric.body")}
+                </div>
+              </li>
             </ul>
             <A href={language.route("/contact")}>
               <span>{i18n.t("home.what.readContact")} </span>
