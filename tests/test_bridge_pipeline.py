@@ -1926,4 +1926,4 @@ def test_execute_code_denies_static_geometry_before_cortex(
     )
 
     assert len(response) == 1
-    asse
+    assert response[0].text == FROZEN_CONTROL_EXPECTED_DENIAL
