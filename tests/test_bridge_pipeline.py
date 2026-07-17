@@ -1626,3 +1626,158 @@ def test_run_gui_read_propagates_exception_from_gui_thread(
 
     with pytest.raises(RuntimeError, match="gui boom"):
         rpc._run_gui_read(_boom)
+
+
+FROZEN_CONTROL_EXPECTED_DENIAL = (
+    "Code contains APIs that lead to static meshes/dumb geometry, retry when "
+    "you give a fuck about creating parametric files."
+)
+
+FROZEN_CONTROL_POSITIVE_CASES = [
+    ("part_make_wildcard", "box = Part.makeBox(10, 10, 10)"),
+    ("part_make_longname", "s = Part.makeRuledSurface(a, b)"),
+    ("part_make_wedge", "w = Part.makeWedge(0, 0, 0, 0, 0, 1, 1, 1, 1, 1)"),
+    ("part_show", "Part.show(shp)"),
+    ("part_get_shape", "s = Part.getShape(obj)"),
+    ("part_vertex_ctor", "v = Part.Vertex(0, 0, 0)"),
+    ("part_wire_ctor", "wire = Part.Wire(edges)"),
+    ("part_face_ctor", "f = Part.Face(wire)"),
+    ("part_shell_ctor", "sh = Part.Shell(faces)"),
+    ("part_solid_ctor", "sol = Part.Solid(shell)"),
+    ("part_compsolid_ctor", "cs = Part.CompSolid(solids)"),
+    ("part_compound_ctor", "c = Part.Compound(shapes)"),
+    ("shape_common", "result = base.common(tool)"),
+    ("shape_cut", "result = base.cut(tool)"),
+    ("shape_fuse", "result = base.fuse(tool)"),
+    ("shape_extrude", "solid = face.extrude(vec)"),
+    ("shape_revolve", "solid = profile.revolve(center, axis, 360)"),
+    ("shape_make_fillet", "f = shp.makeFillet(2.0, edges)"),
+    ("shape_make_chamfer", "c = shp.makeChamfer(1.0, edges)"),
+    ("shape_make_thickness", "t = shp.makeThickness(faces, 1.0, 0.0)"),
+    ("shape_remove_splitter", "clean = shp.removeSplitter()"),
+    ("shape_transform_geometry", "shp2 = shp.transformGeometry(mat)"),
+    ("linesegment_to_shape", "e = Part.LineSegment(a, b).toShape()"),
+    ("circle_to_shape", "e = Part.Circle(c, n, r).toShape()"),
+    ("bspline_to_shape", "e = Part.BSplineCurve(pts).toShape()"),
+    ("mesh_ctor", "m = Mesh.Mesh()"),
+    ("mesh_create_wildcard", "m = Mesh.createBox(1, 1, 1)"),
+    ("mesh_show", "Mesh.show(m)"),
+    ("mesh_add_facet", "m.addFacet(a, b, c)"),
+    ("mesh_unite", "m.unite(other)"),
+    ("mesh_difference", "m.difference(other)"),
+    ("mesh_flip_normals", "m.flipNormals()"),
+    ("meshpart_mesh_from_shape", "m = MeshPart.meshFromShape(Shape=s)"),
+    ("meshpart_loft_on_curve", "r = MeshPart.loftOnCurve(a, b, c, d)"),
+    ("addobject_part_feature", 'obj = doc.addObject("Part::Feature", "Solid")'),
+    (
+        "addobject_part_feature_ext",
+        'obj = doc.addObject("Part::FeatureExt", "Ext")',
+    ),
+    (
+        "addobject_mesh_feature",
+        'obj = App.ActiveDocument.addObject("Mesh::Feature", "M")',
+    ),
+    (
+        "addobject_part_feature_spaced",
+        'obj = doc.addObject(  "Part::Feature"  , "Solid")',
+    ),
+]
+
+FROZEN_CONTROL_NEGATIVE_CASES = [
+    ("partdesign_body", 'body = doc.addObject("PartDesign::Body", "Body")'),
+    (
+        "sketch_object",
+        'sketch = body.newObject("Sketcher::SketchObject", "Sketch")',
+    ),
+    ("partdesign_pad", 'pad = body.newObject("PartDesign::Pad", "Pad")'),
+    ("pad_length_property", "pad.Length = 10"),
+    ("pad_profile_property", "pad.Profile = sketch"),
+    ("recompute", "doc.recompute()"),
+    ("add_geometry", "sketch.addGeometry(Part.LineSegment(a, b), False)"),
+    ("add_constraint", "sketch.addConstraint(Sketcher.Constraint('Distance', 0, 5))"),
+    ("spreadsheet_set", 'sheet.set("A1", "42")'),
+    ("part_box_object", 'box = doc.addObject("Part::Box", "Box")'),
+    ("vector_ctor", "v = App.Vector(1, 2, 3)"),
+    ("placement_assignment", "box.Placement = App.Placement()"),
+    ("plain_comment", "x = 1  # build the model"),
+    ("part_import_only", "import Part"),
+]
+
+
+@pytest.mark.parametrize(
+    "case",
+    FROZEN_CONTROL_POSITIVE_CASES,
+    ids=[name for name, _ in FROZEN_CONTROL_POSITIVE_CASES],
+)
+def test_frozen_control_flags_static_geometry_apis(case: tuple[str, str]) -> None:
+    bridge = _fresh_bridge_module()
+    _, code = case
+    assert bridge.frozen_control_violation(code) is True
+
+
+@pytest.mark.parametrize(
+    "case",
+    FROZEN_CONTROL_NEGATIVE_CASES,
+    ids=[name for name, _ in FROZEN_CONTROL_NEGATIVE_CASES],
+)
+def test_frozen_control_allows_parametric_code(case: tuple[str, str]) -> None:
+    bridge = _fresh_bridge_module()
+    _, code = case
+    assert bridge.frozen_control_violation(code) is False
+
+
+def test_frozen_control_is_frozenset_with_expected_membership() -> None:
+    bridge = _fresh_bridge_module()
+    assert isinstance(bridge.frozen_control, frozenset)
+    assert bridge.frozen_control == frozenset(bridge.FROZEN_CONTROL_APIS)
+    assert "Part.make*" in bridge.frozen_control
+    assert "Mesh.create*" in bridge.frozen_control
+    assert 'doc.addObject("Part::Feature", *)' in bridge.frozen_control
+
+
+def test_frozen_control_denial_message_is_verbatim() -> None:
+    bridge = _fresh_bridge_module()
+    assert bridge.FROZEN_CONTROL_DENIAL == FROZEN_CONTROL_EXPECTED_DENIAL
+
+
+def test_frozen_control_violation_ignores_non_string_input() -> None:
+    bridge = _fresh_bridge_module()
+    assert bridge.frozen_control_violation(None) is False
+    assert bridge.frozen_control_violation(1234) is False
+
+
+def test_frozen_control_patterns_cover_every_frozen_control_entry() -> None:
+    bridge = _fresh_bridge_module()
+    assert len(bridge._FROZEN_CONTROL_PATTERNS) == len(bridge.frozen_control)
+
+
+def test_execute_code_denies_static_geometry_before_cortex(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("execute_code")
+
+    def _fail_connection() -> object:
+        raise AssertionError("frozen_control gate must run before any RPC connection")
+
+    def _fail_cortex() -> str:
+        raise AssertionError("frozen_control gate must run before Cortex screening")
+
+    monkeypatch.setattr(module, "get_parashell_connection", _fail_connection)
+    monkeypatch.setattr(module, "_get_cortex_url", _fail_cortex)
+
+    reason = (
+        "This snippet builds a static box shape directly instead of using "
+        "parametric document objects for the frozen control test"
+    )
+    expected_action = "Create a static box shape"
+
+    response = module.execute_code(
+        None,
+        "box = Part.makeBox(10, 10, 10)",
+        reason,
+        expected_action,
+        "txn-frozen-control",
+    )
+
+    assert len(response) == 1
+    assert response[0].text == FROZEN_CONTROL_EXPECTED_DENIAL
