@@ -189,22 +189,25 @@ jobs:
           system_file="prompts/${GROUP}/SYSTEM.md"
           user_file="prompts/${GROUP}/USER.md"
 
-          messages='[]'
           hash_input="$(mktemp)"
 
-          if [ -f "$system_file" ]; then
-            messages=$(jq -n --argjson msgs "$messages" --rawfile c "$system_file" \
-              '$msgs + [{role: "system", content: $c}]')
-            cat "$system_file" >> "$hash_input"
-          fi
-
           if [ -f "$user_file" ]; then
+            prompt_type="chat"
+            messages='[]'
+            if [ -f "$system_file" ]; then
+              messages=$(jq -n --argjson msgs "$messages" --rawfile c "$system_file" \
+                '$msgs + [{role: "system", content: $c}]')
+              cat "$system_file" >> "$hash_input"
+            fi
             messages=$(jq -n --argjson msgs "$messages" --rawfile c "$user_file" \
               '$msgs + [{role: "user", content: $c}]')
             cat "$user_file" >> "$hash_input"
-          fi
-
-          if [ "$messages" = "[]" ]; then
+            prompt_json="$messages"
+          elif [ -f "$system_file" ]; then
+            prompt_type="text"
+            prompt_json=$(jq -Rs . "$system_file")
+            cat "$system_file" >> "$hash_input"
+          else
             echo "No SYSTEM.md or USER.md found for group '${GROUP}'" >&2
             exit 1
           fi
@@ -228,10 +231,11 @@ jobs:
 
           payload=$(jq -n \
             --arg name "$prompt_name" \
-            --argjson prompt "$messages" \
+            --arg type "$prompt_type" \
+            --argjson prompt "$prompt_json" \
             --arg commit "$commit_message" \
             --argjson labels "$labels_json" \
-            '{type: "chat", name: $name, prompt: $prompt, labels: $labels, config: {}, commitMessage: $commit}')
+            '{type: $type, name: $name, prompt: $prompt, labels: $labels, config: {}, commitMessage: $commit}')
 
           response=$(mktemp)
           status=$(curl -sS -o "$response" -w "%{http_code}" \
