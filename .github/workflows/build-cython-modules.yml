@@ -10,6 +10,7 @@ on:
       - ".github/scripts/cython_compile.py"
       - ".github/scripts/cython_assemble.py"
       - ".github/cython-modules.json"
+      - "hostControl/src/a.json"
   workflow_dispatch:
 
 permissions:
@@ -20,8 +21,85 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  gate:
+    name: Decide whether to build
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.decide.outputs.should_build }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether a build is needed
+        id: decide
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "Manual dispatch; building."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          base="$BEFORE_SHA"
+          zero="0000000000000000000000000000000000000000"
+          if [ -z "$base" ] || [ "$base" = "$zero" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            base=$(git rev-parse "${AFTER_SHA}^" 2>/dev/null || true)
+          fi
+
+          if [ -z "$base" ]; then
+            echo "No base commit to diff against; building."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed=$(git diff --name-only "$base" "$AFTER_SHA")
+          echo "Changed files:"
+          echo "$changed"
+
+          code_changed=false
+          while IFS= read -r f; do
+            case "$f" in
+              modules/src/* | \
+              .github/workflows/build-cython-modules.yml | \
+              .github/scripts/cython_compile.py | \
+              .github/scripts/cython_assemble.py | \
+              .github/cython-modules.json)
+                code_changed=true
+                ;;
+            esac
+          done <<< "$changed"
+
+          if [ "$code_changed" = true ]; then
+            echo "Build inputs changed; building."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if echo "$changed" | grep -qx "hostControl/src/a.json"; then
+            before_bdg=$(git show "${base}:hostControl/src/a.json" 2>/dev/null | jq -S -c '.services.bdg // null' || echo null)
+            after_bdg=$(git show "${AFTER_SHA}:hostControl/src/a.json" 2>/dev/null | jq -S -c '.services.bdg // null' || echo null)
+            if [ "$before_bdg" != "$after_bdg" ]; then
+              echo "hostControl bdg service changed; building."
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "hostControl/src/a.json changed but the bdg service is unchanged; skipping build."
+          fi
+
+          echo "should_build=false" >> "$GITHUB_OUTPUT"
+
   discover:
     name: Discover modules
+    needs: gate
+    if: needs.gate.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
