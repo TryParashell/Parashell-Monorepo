@@ -80,11 +80,6 @@ export async function getSubscriptionState(
 
   let subscriptions: Stripe.Subscription[];
   try {
-    // Auto-paginate: a customer with a long churn history can accumulate more
-    // than one page of subscription records (canceled/expired ones count too),
-    // and reading only the first page can miss the active subscription on a
-    // later page — mispricing or hard-blocking a paying customer. Iterate every
-    // page like the reconciliation path does.
     subscriptions = [];
     for await (const subscription of stripe.subscriptions.list({
       customer: stripeCustomerId,
