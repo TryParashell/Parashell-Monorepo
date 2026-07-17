@@ -1720,6 +1720,22 @@ FROZEN_CONTROL_POSITIVE_CASES = [
     ("openscad_scalemesh", "m2 = OpenSCADUtils.scalemesh(m, 2, 2, 2)"),
     ("openscad2d_fusefaces", "f = OpenSCAD2Dgeom.fusefaces(faces)"),
     ("importsvg_transform_copy", "s = importSVG.transformCopyShape(shp, mat)"),
+    (
+        "newobject_partdesign_feature",
+        'pad = body.newObject("PartDesign::Feature", "CubePad")',
+    ),
+    (
+        "addobject_partdesign_feature",
+        'obj = doc.addObject("PartDesign::Feature", "CubePad")',
+    ),
+    ("shape_attribute_assignment", "pad.Shape = face"),
+    ("mesh_attribute_assignment", "obj.Mesh = m"),
+    ("points_attribute_assignment", "obj.Points = cloud"),
+    (
+        "report_antipattern_combo",
+        'pad = body.newObject("PartDesign::Feature", "CubePad")\n'
+        "pad.Shape = profile.extrude(App.Vector(0, 0, 10))",
+    ),
 ]
 
 FROZEN_CONTROL_TAINT_POSITIVE_CASES = [
@@ -1815,7 +1831,28 @@ FROZEN_CONTROL_NEGATIVE_CASES = [
     ("importoca_parse_allowed", "importOCA.parse(fh)"),
     ("importshp_open_allowed", 'importSHP.open("/tmp/data.shp")'),
     ("part_plane_ctor_allowed", "pl = Part.Plane()"),
+    ("shape_read_property_allowed", "vol = obj.Shape.Volume"),
+    (
+        "newobject_partdesign_pad_allowed",
+        'p = body.newObject("PartDesign::Pad", "Pad")',
+    ),
+    ("length_assignment_allowed", "pad.Length = 10"),
+    ("profile_assignment_allowed", "pad.Profile = sketch"),
 ]
+
+
+_HOSTCONTROL_A_JSON = REPO_ROOT / "hostControl" / "src" / "a.json"
+
+
+def _frozen_control_apis_from_hostcontrol() -> tuple[str, ...]:
+    document = json.loads(_HOSTCONTROL_A_JSON.read_text(encoding="utf-8"))
+    return tuple(document["services"]["bdg"]["extra_data"]["frozen_control"])
+
+
+def _bridge_with_frozen_control():
+    bridge = _fresh_bridge_module()
+    bridge._set_frozen_control(frozenset(_frozen_control_apis_from_hostcontrol()))
+    return bridge
 
 
 @pytest.mark.parametrize(
@@ -1824,7 +1861,7 @@ FROZEN_CONTROL_NEGATIVE_CASES = [
     ids=[name for name, _ in FROZEN_CONTROL_POSITIVE_CASES],
 )
 def test_frozen_control_flags_static_geometry_apis(case: tuple[str, str]) -> None:
-    bridge = _fresh_bridge_module()
+    bridge = _bridge_with_frozen_control()
     _, code = case
     assert bridge.frozen_control_violation(code) is True
 
@@ -1837,7 +1874,7 @@ def test_frozen_control_flags_static_geometry_apis(case: tuple[str, str]) -> Non
 def test_frozen_control_flags_shape_and_mesh_instance_methods(
     case: tuple[str, str],
 ) -> None:
-    bridge = _fresh_bridge_module()
+    bridge = _bridge_with_frozen_control()
     _, code = case
     assert bridge.frozen_control_violation(code) is True
 
@@ -1848,18 +1885,25 @@ def test_frozen_control_flags_shape_and_mesh_instance_methods(
     ids=[name for name, _ in FROZEN_CONTROL_NEGATIVE_CASES],
 )
 def test_frozen_control_allows_parametric_code(case: tuple[str, str]) -> None:
-    bridge = _fresh_bridge_module()
+    bridge = _bridge_with_frozen_control()
     _, code = case
     assert bridge.frozen_control_violation(code) is False
 
 
-def test_frozen_control_is_frozenset_with_expected_membership() -> None:
-    bridge = _fresh_bridge_module()
+def test_frozen_control_loads_membership_from_hostcontrol() -> None:
+    bridge = _bridge_with_frozen_control()
+    apis = _frozen_control_apis_from_hostcontrol()
     assert isinstance(bridge.frozen_control, frozenset)
-    assert bridge.frozen_control == frozenset(bridge.FROZEN_CONTROL_APIS)
+    assert bridge.frozen_control == frozenset(apis)
     assert "Part.make*" in bridge.frozen_control
     assert "Mesh.create*" in bridge.frozen_control
     assert 'doc.addObject("Part::Feature", *)' in bridge.frozen_control
+
+
+def test_frozen_control_is_not_loaded_before_injection() -> None:
+    bridge = _fresh_bridge_module()
+    assert bridge._frozen_control_loaded is False
+    assert bridge.frozen_control == frozenset()
 
 
 def test_frozen_control_denial_message_is_verbatim() -> None:
@@ -1868,13 +1912,13 @@ def test_frozen_control_denial_message_is_verbatim() -> None:
 
 
 def test_frozen_control_violation_ignores_non_string_input() -> None:
-    bridge = _fresh_bridge_module()
+    bridge = _bridge_with_frozen_control()
     assert bridge.frozen_control_violation(None) is False
     assert bridge.frozen_control_violation(1234) is False
 
 
 def test_frozen_control_classifies_every_entry_as_regex_or_method() -> None:
-    bridge = _fresh_bridge_module()
+    bridge = _bridge_with_frozen_control()
     kinds = {
         entry: bridge._classify_frozen_control_entry(entry)[0]
         for entry in bridge.frozen_control
@@ -1888,19 +1932,28 @@ def test_frozen_control_classifies_every_entry_as_regex_or_method() -> None:
 
 
 def test_frozen_control_regex_apis_flag_even_when_code_is_unparseable() -> None:
-    bridge = _fresh_bridge_module()
+    bridge = _bridge_with_frozen_control()
     assert bridge.frozen_control_violation("box = Part.makeBox(10, 10,") is True
 
 
 def test_frozen_control_skips_instance_methods_when_code_is_unparseable() -> None:
-    bridge = _fresh_bridge_module()
+    bridge = _bridge_with_frozen_control()
     assert bridge.frozen_control_violation("result = obj.Shape.cut(") is False
+
+
+def _execute_code_module_with_policy(monkeypatch: pytest.MonkeyPatch):
+    module = _load_tool_module("execute_code")
+    import sys
+
+    bridge = sys.modules["bridge"]
+    bridge._set_frozen_control(frozenset(_frozen_control_apis_from_hostcontrol()))
+    return module
 
 
 def test_execute_code_denies_static_geometry_before_cortex(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    module = _load_tool_module("execute_code")
+    module = _execute_code_module_with_policy(monkeypatch)
 
     def _fail_connection() -> object:
         raise AssertionError("frozen_control gate must run before any RPC connection")
@@ -1927,3 +1980,39 @@ def test_execute_code_denies_static_geometry_before_cortex(
 
     assert len(response) == 1
     assert response[0].text == FROZEN_CONTROL_EXPECTED_DENIAL
+
+
+def test_execute_code_halts_when_frozen_control_policy_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_tool_module("execute_code")
+    import sys
+
+    bridge = sys.modules["bridge"]
+
+    def _fail_load() -> None:
+        raise RuntimeError("HostControl unavailable")
+
+    monkeypatch.setattr(bridge, "_load_frozen_control", _fail_load)
+
+    def _fail_cortex() -> str:
+        raise AssertionError("must halt before Cortex when policy is unavailable")
+
+    monkeypatch.setattr(module, "_get_cortex_url", _fail_cortex)
+
+    reason = (
+        "This snippet attempts to run while the frozen control policy has not yet "
+        "loaded from HostControl for this test"
+    )
+    expected_action = "Run some parametric modeling code"
+
+    response = module.execute_code(
+        None,
+        "doc.recompute()",
+        reason,
+        expected_action,
+        "txn-frozen-unavailable",
+    )
+
+    assert len(response) == 1
+    assert response[0].text == module.FROZEN_CONTROL_UNAVAILABLE

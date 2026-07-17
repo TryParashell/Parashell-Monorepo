@@ -7,6 +7,7 @@ from mcp.server.fastmcp import Context
 from mcp.types import ImageContent, TextContent
 from bridge import (
     FROZEN_CONTROL_DENIAL,
+    FROZEN_CONTROL_UNAVAILABLE,
     _describe_cortex_flags,
     _get_cortex_url,
     _run_approved_code,
@@ -40,7 +41,12 @@ def execute_code(
     if expected_error:
         return text_response(expected_error)
 
-    if frozen_control_violation(code):
+    try:
+        is_frozen_violation = frozen_control_violation(code)
+    except Exception as e:
+        logger.error(f"Frozen control policy unavailable: {e}")
+        return text_response(FROZEN_CONTROL_UNAVAILABLE)
+    if is_frozen_violation:
         return text_response(FROZEN_CONTROL_DENIAL)
 
     encoded = base64.b64encode(code.encode("utf-8")).decode("ascii")

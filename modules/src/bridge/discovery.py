@@ -362,6 +362,21 @@ def discover_observer_tool_whitelist() -> frozenset[str]:
     return frozenset(item for item in whitelist if isinstance(item, str) and item)
 
 
+def discover_frozen_control_apis() -> tuple[str, ...]:
+    service = hostcontrol.fetch_service(BRIDGE_SERVICE_ID, BRIDGE_USER_AGENT)
+    extra = service.get("extra_data")
+    if not isinstance(extra, dict):
+        raise ValueError(
+            "HostControl service " + BRIDGE_SERVICE_ID + " has no extra_data"
+        )
+    apis = extra.get("frozen_control")
+    if not isinstance(apis, list):
+        raise ValueError(
+            "HostControl service " + BRIDGE_SERVICE_ID + " has no frozen_control"
+        )
+    return tuple(item for item in apis if isinstance(item, str) and item)
+
+
 def discover_app_url() -> str:
     return _service_url(_fetch_hostcontrol_host(APP_SERVICE_ID))
 

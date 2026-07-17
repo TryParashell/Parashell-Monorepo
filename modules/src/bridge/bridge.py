@@ -152,7 +152,6 @@ def _observer_summarize(text: str, looking_for: str) -> str | None:
             observer_url,
         )
         return None
-    logger.info("Observer: POST %s/ (%d chars)", observer_url, len(text))
     encoded = base64.b64encode(text.encode("utf-8")).decode("ascii")
     payload = json.dumps({"c": encoded, "l": looking_for}).encode("utf-8")
     request = urllib.request.Request(
@@ -320,19 +319,12 @@ def route_through_observer(response: ToolResponse, looking_for: str) -> ToolResp
     if total <= OBSERVER_OUTPUT_THRESHOLD:
         return response
     combined = "\n".join(response[i].text for i in text_indices)
-    logger.info(
-        "Observer: routing %d chars (threshold %d, lookingFor=%r)",
-        total,
-        OBSERVER_OUTPUT_THRESHOLD,
-        looking_for,
-    )
     markdown = _observer_summarize(combined, looking_for)
     if markdown is None:
         logger.warning(
             "Observer: no markdown returned; passing original %d chars through", total
         )
         return response
-    logger.info("Observer: condensed %d chars into %d chars", total, len(markdown))
     rebuilt: ToolResponse = [TextContent(type="text", text=markdown)]
     for part in response:
         if not (isinstance(part, TextContent) and isinstance(part.text, str)):
@@ -1507,22 +1499,27 @@ state = ServerState()
 @asynccontextmanager
 async def server_lifespan(server: FastMCP) -> AsyncIterator[Dict[str, Any]]:
     try:
-        logger.info("ParashellMCP server starting up")
+        logger.debug("Booting MCP server, standby")
         try:
             _ = get_parashell_connection()
-            logger.info("Successfully connected to Parashell on startup")
         except Exception as e:
             logger.warning(f"Could not connect to Parashell on startup: {str(e)}")
             logger.warning(
                 "Make sure the Parashell addon is running before using Parashell resources or tools"
             )
+        try:
+            _load_frozen_control()
+        except Exception as e:
+            logger.warning(
+                "Could not connect to Parashell Cloud, execute_code tools will be unavailable.",
+                e,
+            )
         yield {}
     finally:
         if state.parashell_connection:
-            logger.info("Disconnecting from Parashell on shutdown")
             state.parashell_connection.disconnect()
             state.parashell_connection = None
-        logger.info("ParashellMCP server shut down")
+        logger.debug("ParashellMCP server shut down")
 
 
 mcp = FastMCP(
@@ -1668,347 +1665,15 @@ def _validate_word_count(
     return None
 
 
-FROZEN_CONTROL_APIS = (
-    "Part.make*",
-    "Part.makeWedge",
-    "Part.makeFilledFace",
-    "Part.makeCompound",
-    "Part.makeSweepSurface",
-    "Part.show",
-    "Part.getShape",
-    "Part.Shape().common",
-    "Part.Shape().complement",
-    "Part.Shape().copy",
-    "Part.Shape().cut",
-    "Part.Shape().distToShape",
-    "Part.Shape().extrude",
-    "Part.Shape().fuse",
-    "Part.Shape().oldFuse",
-    "Part.Shape().multiFuse",
-    "Part.Shape().generalFuse",
-    "Part.Shape().removeSplitter",
-    "Part.Shape().mirror",
-    "Part.Shape().reverse",
-    "Part.Shape().revolve",
-    "Part.Shape().rotate",
-    "Part.Shape().scale",
-    "Part.Shape().section",
-    "Part.Shape().sewShape",
-    "Part.Shape().tessellate",
-    "Part.Shape().toNurbs",
-    "Part.Shape().transformGeometry",
-    "Part.Shape().transformShape",
-    "Part.Shape().translate",
-    "Part.Shape().project",
-    "Part.Shape().cast_to_shape",
-    "Part.Shape().makeFillet",
-    "Part.Shape().makeChamfer",
-    "Part.Shape().makeOffset",
-    "Part.Shape().makeOffsetShape",
-    "Part.Shape().makePipe",
-    "Part.Shape().makePipeShell",
-    "Part.Shape().makeThickness",
-    "Part.Shape().makeShapeFromMesh",
-    "Part.Shape().makeParallelProjection",
-    "Part.Shape().makePerspectiveProjection",
-    "Part.Shape().makeHomogenousWires",
-    "Part.Vertex",
-    "Part.LineSegment().toShape",
-    "Part.Circle().toShape",
-    "Part.Ellipse().toShape",
-    "Part.BSplineCurve().toShape",
-    "Part.Wire",
-    "Part.Face",
-    "Part.Shell",
-    "Part.Solid",
-    "Part.CompSolid",
-    "Part.Compound",
-    'doc.addObject("Part::Feature", *)',
-    'doc.addObject("Part::FeatureExt", *)',
-    "Mesh.create*",
-    "Mesh.Mesh",
-    "Mesh.Mesh().addFacet",
-    "Mesh.Mesh().addFacets",
-    "Mesh.Mesh().addPoints",
-    "Mesh.Mesh().unite",
-    "Mesh.Mesh().intersect",
-    "Mesh.Mesh().difference",
-    "Mesh.Mesh().scale",
-    "Mesh.Mesh().translate",
-    "Mesh.Mesh().rotate",
-    "Mesh.Mesh().transform",
-    "Mesh.Mesh().flipNormals",
-    "Mesh.Mesh().harmonizeNormals",
-    "Mesh.Mesh().offset",
-    "Mesh.Mesh().crossSections",
-    "Mesh.Mesh().splitFacet",
-    "Mesh.Mesh().fixIndices",
-    "Mesh.Mesh().removeFacets",
-    "Mesh.Mesh().foraminate",
-    "Mesh.Mesh().nearestFacetOnRay",
-    "Mesh.Mesh().write",
-    "Mesh.show",
-    "Mesh.Mesh().read",
-    "MeshPart.meshFromShape",
-    "MeshPart.projectShapeOnMesh",
-    "MeshPart.wireFromSegment",
-    "MeshPart.findSectionParameters",
-    "MeshPart.loftOnCurve",
-    'doc.addObject("Mesh::Feature", *)',
-    'App.Document.addObject("Part::Feature", ...)',
-    'App.Document.addObject("Part::FeatureExt", ...)',
-    'App.Document.addObject("Part::CustomFeature", ...)',
-    'App.Document.addObject("Mesh::Feature", ...)',
-    'App.Document.addObject("Mesh::FeatureCustom", ...)',
-    'App.Document.addObject("Points::Feature", ...)',
-    'App.Document.addObject("Points::Structured", ...)',
-    'App.Document.addObject("Points::FeatureCustom", ...)',
-    'App.Document.addObject("Points::StructuredCustom", ...)',
-    "Part.cast_to_shape",
-    "Part.__toPythonOCC__",
-    "Part.__fromPythonOCC__",
-    "Part.Shape",
-    "Part.Shape.*",
-    "Part.Vertex.*",
-    "Part.Edge",
-    "Part.Edge.*",
-    "Part.Wire.*",
-    "Part.Face.*",
-    "Part.Shell.*",
-    "Part.Solid.*",
-    "Part.CompSolid.*",
-    "Part.Compound.*",
-    "Part.Cylinder",
-    "Part.Cylinder.*",
-    "Part.Cone",
-    "Part.Cone.*",
-    "Part.Sphere",
-    "Part.Sphere.*",
-    "Part.Toroid",
-    "Part.Toroid.*",
-    "Part.BezierSurface",
-    "Part.BezierSurface.*",
-    "Part.BSplineSurface",
-    "Part.BSplineSurface.*",
-    "Part.OffsetSurface",
-    "Part.OffsetSurface.*",
-    "Part.PlateSurface",
-    "Part.PlateSurface.*",
-    "Part.RectangularTrimmedSurface",
-    "Part.RectangularTrimmedSurface.*",
-    "Part.SurfaceOfExtrusion",
-    "Part.SurfaceOfExtrusion.*",
-    "Part.SurfaceOfRevolution",
-    "Part.SurfaceOfRevolution.*",
-    "Part.BRepFeat.*",
-    "Part.BRepOffsetAPI.*",
-    "Part.ChFi2d.*",
-    "Part.Geom2d.*",
-    "Part.GeomPlate.*",
-    "Part.HLRBRep.*",
-    "Part.ShapeUpgrade.*",
-    "Part.ShapeFix.sameParameter",
-    "Part.ShapeFix.encodeRegularity",
-    "Part.ShapeFix.removeSmallEdges",
-    "Part.ShapeFix.fixVertexPosition",
-    "Part.ShapeFix.Root",
-    "Part.ShapeFix.Root.*",
-    "Part.ShapeFix.Edge",
-    "Part.ShapeFix.Edge.*",
-    "Part.ShapeFix.Face",
-    "Part.ShapeFix.Face.*",
-    "Part.ShapeFix.Shape",
-    "Part.ShapeFix.Shape.*",
-    "Part.ShapeFix.Shell",
-    "Part.ShapeFix.Shell.*",
-    "Part.ShapeFix.Solid",
-    "Part.ShapeFix.Solid.*",
-    "Part.ShapeFix.Wire",
-    "Part.ShapeFix.Wire.*",
-    "Part.ShapeFix.Wireframe",
-    "Part.ShapeFix.Wireframe.*",
-    "Part.ShapeFix.WireVertex",
-    "Part.ShapeFix.WireVertex.*",
-    "Part.ShapeFix.EdgeConnect",
-    "Part.ShapeFix.EdgeConnect.*",
-    "Part.ShapeFix.FaceConnect",
-    "Part.ShapeFix.FaceConnect.*",
-    "Part.ShapeFix.FixSmallFace",
-    "Part.ShapeFix.FixSmallFace.*",
-    "Part.ShapeFix.FixSmallSolid",
-    "Part.ShapeFix.FixSmallSolid.*",
-    "Part.ShapeFix.FreeBounds",
-    "Part.ShapeFix.FreeBounds.*",
-    "Part.ShapeFix.ShapeTolerance",
-    "Part.ShapeFix.ShapeTolerance.*",
-    "Part.ShapeFix.SplitCommonVertex",
-    "Part.ShapeFix.SplitCommonVertex.*",
-    "Part.ShapeFix.SplitTool",
-    "Part.ShapeFix.SplitTool.*",
-    "BOPTools.GeneralFuseResult.GeneralFuseResult",
-    "BOPTools.GeneralFuseResult.GeneralFuseResult.*",
-    "BOPTools.GeneralFuseResult.GeneralFuseReturnBuilder",
-    "BOPTools.GeneralFuseResult.GeneralFuseReturnBuilder.*",
-    "BOPTools.SplitAPI.booleanFragments",
-    "BOPTools.SplitAPI.slice",
-    "BOPTools.SplitAPI.xor",
-    "BOPTools.JoinAPI.connect",
-    "BOPTools.JoinAPI.connect_legacy",
-    "BOPTools.JoinAPI.embed_legacy",
-    "BOPTools.JoinAPI.cutout_legacy",
-    "BOPTools.ShapeMerge.mergeSolids",
-    "BOPTools.ShapeMerge.mergeShells",
-    "BOPTools.ShapeMerge.mergeWires",
-    "BOPTools.ShapeMerge.mergeVertices",
-    "BOPTools.ShapeMerge.mergeShapes",
-    "MakeBottle.makeBottle",
-    "MakeBottle.makeBoreHole",
-    "BasicShapes.Shapes.makeTube",
-    "BasicShapes.Utils.makeCompoundFromPoints",
-    "BasicShapes.Utils.showCompoundFromPoints",
-    "ShapeDraft.shapify",
-    "draftutils.utils.shapify",
-    "draftgeoutils.general.edg",
-    "DraftGeomUtils.edg",
-    "draftgeoutils.edges.orientEdge",
-    "DraftGeomUtils.orientEdge",
-    "draftgeoutils.edges.invert",
-    "DraftGeomUtils.invert",
-    "draftgeoutils.arcs.arcFrom2Pts",
-    "DraftGeomUtils.arcFrom2Pts",
-    "draftgeoutils.arcs.arcFromSpline",
-    "DraftGeomUtils.arcFromSpline",
-    "draftgeoutils.circle_inversion.circleInversion",
-    "DraftGeomUtils.circleInversion",
-    "draftgeoutils.circles.getCircleFromSpline",
-    "DraftGeomUtils.getCircleFromSpline",
-    "draftgeoutils.circles.circlefrom1Line2Points",
-    "DraftGeomUtils.circlefrom1Line2Points",
-    "draftgeoutils.circles.circlefrom2Lines1Point",
-    "DraftGeomUtils.circlefrom2Lines1Point",
-    "draftgeoutils.circles.circleFrom2LinesRadius",
-    "DraftGeomUtils.circleFrom2LinesRadius",
-    "draftgeoutils.circles.circleFrom3LineTangents",
-    "DraftGeomUtils.circleFrom3LineTangents",
-    "draftgeoutils.circles.circleFromPointLineRadius",
-    "DraftGeomUtils.circleFromPointLineRadius",
-    "draftgeoutils.circles.circleFrom2PointsRadius",
-    "DraftGeomUtils.circleFrom2PointsRadius",
-    "draftgeoutils.circles_apollonius.*",
-    "DraftGeomUtils.outerSoddyCircle",
-    "DraftGeomUtils.innerSoddyCircle",
-    "DraftGeomUtils.circleFrom3CircleTangents",
-    "draftgeoutils.faces.concatenate",
-    "DraftGeomUtils.concatenate",
-    "draftgeoutils.faces.bind",
-    "DraftGeomUtils.bind",
-    "draftgeoutils.faces.cleanFaces",
-    "DraftGeomUtils.cleanFaces",
-    "draftgeoutils.faces.removeSplitter",
-    "DraftGeomUtils.removeSplitter",
-    "draftgeoutils.fillets.*",
-    "DraftGeomUtils.fillet*",
-    "draftgeoutils.intersections.connect",
-    "DraftGeomUtils.connect",
-    "draftgeoutils.intersections.angleBisection",
-    "DraftGeomUtils.angleBisection",
-    "draftgeoutils.offsets.pocket2d",
-    "DraftGeomUtils.pocket2d",
-    "draftgeoutils.offsets.offset",
-    "DraftGeomUtils.offset",
-    "draftgeoutils.offsets.offsetWire",
-    "DraftGeomUtils.offsetWire",
-    "draftgeoutils.wires.findWires",
-    "DraftGeomUtils.findWires",
-    "draftgeoutils.wires.findWiresOld2",
-    "DraftGeomUtils.findWiresOld2",
-    "draftgeoutils.wires.flattenWire",
-    "DraftGeomUtils.flattenWire",
-    "draftgeoutils.wires.superWire",
-    "DraftGeomUtils.superWire",
-    "draftgeoutils.wires.curvetowire",
-    "DraftGeomUtils.curvetowire",
-    "draftgeoutils.wires.curvetosegment",
-    "DraftGeomUtils.curvetosegment",
-    "draftgeoutils.wires.rebaseWire",
-    "DraftGeomUtils.rebaseWire",
-    "draftgeoutils.wires.removeInterVertices",
-    "DraftGeomUtils.removeInterVertices",
-    "draftgeoutils.wires.cleanProjection",
-    "DraftGeomUtils.cleanProjection",
-    "draftgeoutils.wires.tessellateProjection",
-    "DraftGeomUtils.tessellateProjection",
-    "draftgeoutils.wires.get_extended_wire",
-    "DraftGeomUtils.get_extended_wire",
-    "draftgeoutils.geo_arrays.get_twisted_array_shape",
-    "draftgeoutils.geo_arrays.get_twisted_bridge_shape",
-    "draftgeoutils.geo_arrays.create_frames",
-    "draftgeoutils.geo_arrays.make_*",
-    "SVGPath.FaceTreeNode",
-    "SVGPath.FaceTreeNode.*",
-    "SVGPath.SvgPathElement",
-    "SVGPath.SvgPathElement.*",
-    "SVGPath.SvgPathParser",
-    "SVGPath.SvgPathParser.*",
-    "Mesh.Mesh.*",
-    "Mesh.MeshPoint",
-    "Mesh.MeshPoint.*",
-    "Mesh.Edge",
-    "Mesh.Edge.*",
-    "Mesh.Facet",
-    "Mesh.Facet.*",
-    "MeshPart.projectPointsOnMesh",
-    "MeshPart.wireFromMesh",
-    "Points.show",
-    "Points.Points",
-    "Points.Points.*",
-    "pointscommands.commands.make_points_from_geometry",
-    "Arch.makeFace",
-    "Arch.closeHole",
-    "Arch.getCutVolume",
-    "Arch.getShapeFromMesh",
-    "Arch.meshToShape",
-    "Arch.removeCurves",
-    "Arch.splitMesh",
-    "Arch.makeCompoundFromSelected",
-    "ArchCommands.makeFace",
-    "ArchCommands.closeHole",
-    "ArchCommands.getCutVolume",
-    "ArchCommands.getShapeFromMesh",
-    "ArchCommands.meshToShape",
-    "ArchCommands.removeCurves",
-    "ArchCommands.splitMesh",
-    "ArchCommands.makeCompoundFromSelected",
-    "OpenSCAD2Dgeom.Overlappingfaces.makeshape",
-    "OpenSCAD2Dgeom.edgestowires",
-    "OpenSCAD2Dgeom.subtractfaces",
-    "OpenSCAD2Dgeom.fusefaces",
-    "OpenSCAD2Dgeom.edgestofaces",
-    "OpenSCAD2Dgeom.superWireReverse",
-    "OpenSCAD2Dgeom.importDXFface",
-    "OpenSCADUtils.mirrormesh",
-    "OpenSCADUtils.scalemesh",
-    "OpenSCADUtils.resizemesh",
-    "OpenSCADUtils.callopenscadmeshstring",
-    "OpenSCADUtils.meshopinline",
-    "OpenSCADUtils.meshoptempfile",
-    "OpenSCADUtils.meshoponobjs",
-    "OpenSCADUtils.process2D_ObjectsViaOpenSCADShape",
-    "OpenSCADUtils.process2D_ObjectsViaOpenSCAD",
-    "OpenSCADUtils.process3D_ObjectsViaOpenSCADShape",
-    "OpenSCADUtils.process3D_ObjectsViaOpenSCAD",
-    "OpenSCADUtils.process_ObjectsViaOpenSCADShape",
-    "OpenSCADUtils.process_ObjectsViaOpenSCAD",
-    "OpenSCADUtils.applyPlacement",
-    "OpenSCADFeatures.makeSurfaceVolume",
-    "importSVG.transformCopyShape",
-)
-
-frozen_control = frozenset(FROZEN_CONTROL_APIS)
+frozen_control: frozenset[str] = frozenset()
 
 FROZEN_CONTROL_DENIAL = (
     "Code contains APIs that lead to static meshes/dumb geometry, retry when "
     "you give a fuck about creating parametric files."
+)
+
+FROZEN_CONTROL_UNAVAILABLE = (
+    "Static execute_code ACL not loaded, is the host connected to a network?"
 )
 
 
@@ -2016,10 +1681,13 @@ def _classify_frozen_control_entry(
     api: str,
 ) -> tuple[str, object]:
     entry = api.strip()
-    add_object = re.search(r'\.addObject\(\s*["\']([^"\']+)["\']', entry)
+    add_object = re.search(r'\.(?:addObject|newObject)\(\s*["\']([^"\']+)["\']', entry)
     if add_object is not None:
         type_id = re.escape(add_object.group(1))
-        return ("regex", re.compile(r'\.addObject\s*\(\s*["\']' + type_id + r'["\']'))
+        return (
+            "regex",
+            re.compile(r'\.(?:addObject|newObject)\s*\(\s*["\']' + type_id + r'["\']'),
+        )
     if "()." in entry:
         return ("method", entry.split("().")[-1].replace("()", ""))
     if entry.endswith(".*"):
@@ -2043,9 +1711,30 @@ def _compile_frozen_control(
     return tuple(regex_patterns), frozenset(method_names)
 
 
-_FROZEN_CONTROL_REGEX_PATTERNS, _FROZEN_CONTROL_METHOD_NAMES = _compile_frozen_control(
-    frozen_control
-)
+_FROZEN_CONTROL_REGEX_PATTERNS: tuple[re.Pattern[str], ...] = ()
+_FROZEN_CONTROL_METHOD_NAMES: frozenset[str] = frozenset()
+_frozen_control_loaded = False
+
+
+def _set_frozen_control(apis: frozenset[str]) -> None:
+    global frozen_control, _FROZEN_CONTROL_REGEX_PATTERNS
+    global _FROZEN_CONTROL_METHOD_NAMES, _frozen_control_loaded
+    frozen_control = frozenset(apis)
+    _FROZEN_CONTROL_REGEX_PATTERNS, _FROZEN_CONTROL_METHOD_NAMES = (
+        _compile_frozen_control(frozen_control)
+    )
+    _frozen_control_loaded = True
+
+
+def _load_frozen_control() -> None:
+    _set_frozen_control(frozenset(discovery.discover_frozen_control_apis()))
+
+
+def get_frozen_control() -> tuple[tuple[re.Pattern[str], ...], frozenset[str]]:
+    if not _frozen_control_loaded:
+        _load_frozen_control()
+    return _FROZEN_CONTROL_REGEX_PATTERNS, _FROZEN_CONTROL_METHOD_NAMES
+
 
 _FROZEN_CONTROL_SOURCE_ROOTS = frozenset({"Part", "Mesh", "MeshPart"})
 _FROZEN_CONTROL_SHAPE_ATTRS = frozenset({"Shape", "Mesh"})
@@ -2088,12 +1777,26 @@ def _collect_frozen_control_assignments(
     return assignments
 
 
-def _frozen_control_instance_method_violation(code: str) -> bool:
+_FROZEN_CONTROL_ASSIGN_ATTRS = frozenset({"Shape", "Mesh", "Points"})
+
+
+def _is_frozen_control_assign_target(node: ast.AST) -> bool:
+    return isinstance(node, ast.Attribute) and node.attr in _FROZEN_CONTROL_ASSIGN_ATTRS
+
+
+def _frozen_control_shape_assignment(tree: ast.AST) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            if any(_is_frozen_control_assign_target(t) for t in node.targets):
+                return True
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+            if _is_frozen_control_assign_target(node.target):
+                return True
+    return False
+
+
+def _frozen_control_instance_method(tree: ast.AST) -> bool:
     if not _FROZEN_CONTROL_METHOD_NAMES:
-        return False
-    try:
-        tree = ast.parse(code)
-    except SyntaxError:
         return False
     assignments = _collect_frozen_control_assignments(tree)
     tainted: set[str] = set()
@@ -2117,12 +1820,23 @@ def _frozen_control_instance_method_violation(code: str) -> bool:
     return False
 
 
+def _frozen_control_ast_violation(code: str) -> bool:
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return False
+    return _frozen_control_shape_assignment(tree) or _frozen_control_instance_method(
+        tree
+    )
+
+
 def frozen_control_violation(code: str) -> bool:
     if not isinstance(code, str):
         return False
-    if any(pattern.search(code) for pattern in _FROZEN_CONTROL_REGEX_PATTERNS):
+    patterns, _method_names = get_frozen_control()
+    if any(pattern.search(code) for pattern in patterns):
         return True
-    return _frozen_control_instance_method_violation(code)
+    return _frozen_control_ast_violation(code)
 
 
 def _describe_cortex_flags(unsafe: bool, non_parametric: bool) -> str:
@@ -2210,7 +1924,7 @@ def _load_tools() -> None:
             importlib.import_module(name)
         except ImportError as exc:
             if _is_foreign_binary_import_error(exc, name):
-                logger.info(
+                logger.debug(
                     "Skipping foreign-platform Bridge tool binary '%s': %s", name, exc
                 )
                 continue
@@ -2220,13 +1934,8 @@ def _load_tools() -> None:
 
 def main():
     _configure_standalone_logging()
-    logger.info(
-        "Observer dispatch installed: %s (routing tool outputs over %d chars)",
-        _observer_dispatch_installed,
-        OBSERVER_OUTPUT_THRESHOLD,
-    )
     try:
-        logger.info("Observer endpoint resolved: %s", _get_observer_url())
+        logger.debug("Observer endpoint resolved: %s", _get_observer_url())
     except Exception as e:
         logger.warning(
             "Observer endpoint NOT resolvable at startup (service 'obs' in "
@@ -2259,13 +1968,12 @@ def main():
     state.rpc_host = args.host
     state.rpc_port = args.port
     state.rpc_token = args.token
-    logger.info(f"Only text feedback: {state.only_text_feedback}")
     if state.rpc_host and state.rpc_port and state.rpc_token:
-        logger.info(
+        logger.debug(
             f"Using explicit Parashell RPC endpoint at: {state.rpc_host}:{state.rpc_port}"
         )
     else:
-        logger.info("Using secure discovery to locate the Parashell RPC server")
+        logger.debug("Using secure discovery to locate the Parashell RPC server")
     _load_tools()
     import acs
 
