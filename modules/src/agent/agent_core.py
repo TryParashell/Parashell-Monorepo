@@ -4,8 +4,8 @@ import os
 import sys
 import threading
 
-from PySide6 import QtCore, QtWidgets
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtCore import QObject, QUrl, Signal, Slot
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
@@ -27,11 +27,45 @@ if "--log-level" not in _existing_chromium_flags:
     ).strip()
 
 
+def _origin_key(url: QUrl) -> str:
+    scheme = (url.scheme() or "").lower()
+    host = (url.host() or "").lower()
+    port = url.port(-1)
+    if port == -1:
+        if scheme == "https":
+            port = 443
+        elif scheme == "http":
+            port = 80
+    return "%s://%s:%d" % (scheme, host, port)
+
+
 class _QuietWebEnginePage(QWebEnginePage):
     _SUPPRESSED = (
         "ResizeObserver loop completed with undelivered notifications",
         "ResizeObserver loop limit exceeded",
     )
+
+    def __init__(self, profile, parent=None, allowed_origin=None):
+        super().__init__(profile, parent)
+        self._allowed_origin = allowed_origin
+
+    def _origin_allowed(self, url: QUrl) -> bool:
+        if self._allowed_origin is None:
+            return True
+        scheme = (url.scheme() or "").lower()
+        if scheme in ("", "about", "blob", "data"):
+            return True
+        return _origin_key(url) == self._allowed_origin
+
+    def acceptNavigationRequest(self, url, nav_type, is_main_frame):
+        if is_main_frame and not self._origin_allowed(url):
+            if nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked:
+                QtGui.QDesktopServices.openUrl(url)
+            return False
+        return super().acceptNavigationRequest(url, nav_type, is_main_frame)
+
+    def createWindow(self, _window_type):
+        return None
 
     def javaScriptConsoleMessage(self, level, message, line_number, source_id):
         for fragment in self._SUPPRESSED:
@@ -388,7 +422,10 @@ class AgentWidget(QtWidgets.QWidget):
 
         self._channel = QWebChannel(self)
 
-        self._page = _QuietWebEnginePage(self._profile, self)
+        self._allowed_origin = _origin_key(QtCore.QUrl(agent_url))
+        self._page = _QuietWebEnginePage(
+            self._profile, self, allowed_origin=self._allowed_origin
+        )
         self._page.setWebChannel(self._channel)
 
         settings = self._page.settings()
