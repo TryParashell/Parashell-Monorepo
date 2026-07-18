@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import re
 import sys
 import threading
 import types
@@ -72,14 +73,26 @@ class _QObject:
 
 
 class _QUrl:
+    _SCHEME_RE = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.\-]*):")
+
     def __init__(self, value: str) -> None:
         self.value = value
-        parsed = urllib.parse.urlsplit(
-            value if "://" in value else "//" + value, scheme=""
-        )
-        self._scheme = parsed.scheme
-        self._host = parsed.hostname or ""
-        self._port = parsed.port
+        match = self._SCHEME_RE.match(value)
+        if match:
+            self._scheme = match.group(1).lower()
+            remainder = value[match.end() :]
+            if remainder.startswith("//"):
+                authority = urllib.parse.urlsplit("//" + remainder[2:])
+                self._host = authority.hostname or ""
+                self._port = authority.port
+            else:
+                self._host = ""
+                self._port = None
+        else:
+            parsed = urllib.parse.urlsplit("//" + value, scheme="")
+            self._scheme = parsed.scheme
+            self._host = parsed.hostname or ""
+            self._port = parsed.port
 
     def scheme(self) -> str:
         return self._scheme
@@ -89,6 +102,9 @@ class _QUrl:
 
     def port(self, default: int = -1) -> int:
         return self._port if self._port is not None else default
+
+    def toString(self) -> str:
+        return self.value
 
 
 @pytest.fixture()
@@ -965,6 +981,58 @@ def test_agent_page_create_window_is_suppressed(
         None, allowed_origin="https://elo.parashell.cloud:443"
     )
     assert page.createWindow(object()) is None
+
+
+PSEUDO_SCHEME_ESCAPE_CASES = [
+    "data:text/html,<script>alert(1)</script>",
+    "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==",
+    "blob:https://elo.parashell.cloud/1234-5678",
+    "blob:null/1234-5678",
+    "javascript:alert(1)",
+    "file:///etc/passwd",
+]
+
+
+@pytest.mark.parametrize("target", PSEUDO_SCHEME_ESCAPE_CASES)
+def test_agent_page_blocks_pseudo_scheme_main_frame_escape(
+    monkeypatch: pytest.MonkeyPatch, pyside_stubs, target: str
+) -> None:
+    agent_core = fresh_agent_core(monkeypatch, pyside_stubs)
+    page = agent_core._QuietWebEnginePage(
+        None, allowed_origin="https://elo.parashell.cloud:443"
+    )
+    link_clicked = agent_core.QWebEnginePage.NavigationType.NavigationTypeLinkClicked
+    assert (
+        page.acceptNavigationRequest(agent_core.QUrl(target), link_clicked, True)
+        is False
+    )
+    assert pyside_stubs == []
+
+
+@pytest.mark.parametrize("target", ["about:blank", "about:srcdoc"])
+def test_agent_page_allows_blank_document_main_frame_navigation(
+    monkeypatch: pytest.MonkeyPatch, pyside_stubs, target: str
+) -> None:
+    agent_core = fresh_agent_core(monkeypatch, pyside_stubs)
+    page = agent_core._QuietWebEnginePage(
+        None, allowed_origin="https://elo.parashell.cloud:443"
+    )
+    typed = agent_core.QWebEnginePage.NavigationType.NavigationTypeTyped
+    assert page.acceptNavigationRequest(agent_core.QUrl(target), typed, True)
+    assert pyside_stubs == []
+
+
+def test_agent_page_blocks_pseudo_scheme_in_sub_frames_are_untouched(
+    monkeypatch: pytest.MonkeyPatch, pyside_stubs
+) -> None:
+    agent_core = fresh_agent_core(monkeypatch, pyside_stubs)
+    page = agent_core._QuietWebEnginePage(
+        None, allowed_origin="https://elo.parashell.cloud:443"
+    )
+    typed = agent_core.QWebEnginePage.NavigationType.NavigationTypeTyped
+    assert page.acceptNavigationRequest(
+        agent_core.QUrl("data:text/html,<b>ad</b>"), typed, False
+    )
 
 
 def test_agent_ci_workflow_runs_for_agent_changes() -> None:

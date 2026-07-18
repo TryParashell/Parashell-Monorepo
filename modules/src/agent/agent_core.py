@@ -53,13 +53,20 @@ class _QuietWebEnginePage(QWebEnginePage):
         if self._allowed_origin is None:
             return True
         scheme = (url.scheme() or "").lower()
-        if scheme in ("", "about", "blob", "data"):
+        if scheme == "":
+            return True
+        if scheme == "about" and (url.toString() or "").lower() in (
+            "about:blank",
+            "about:srcdoc",
+        ):
             return True
         return _origin_key(url) == self._allowed_origin
 
     def acceptNavigationRequest(self, url, nav_type, is_main_frame):
         if is_main_frame and not self._origin_allowed(url):
-            if nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked:
+            if nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked and (
+                url.scheme() or ""
+            ).lower() in ("http", "https"):
                 QtGui.QDesktopServices.openUrl(url)
             return False
         return super().acceptNavigationRequest(url, nav_type, is_main_frame)
