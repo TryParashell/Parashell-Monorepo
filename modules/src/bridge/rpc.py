@@ -373,17 +373,18 @@ def _viewport_lock(notice_ms: int = 0, linger_ms: int = 250):
 
 
 def _center_dialog_on_main_window(dialog, main_window) -> None:
-    QtCore = _resolve_qtcore()
+    _resolve_qtcore()
     frame = dialog.frameGeometry()
     if main_window is not None:
-        center = main_window.frameGeometry().center()
-    else:
-        QtWidgets = _resolve_qtwidgets()
-        screen = QtWidgets.QApplication.primaryScreen()
-        center = screen.availableGeometry().center()
-    frame.moveCenter(center)
+        frame.moveCenter(main_window.frameGeometry().center())
+        dialog.move(frame.topLeft())
+        return
+    QtWidgets = _resolve_qtwidgets()
+    screen = QtWidgets.QApplication.primaryScreen()
+    available = screen.availableGeometry()
+    frame.moveCenter(available.center())
     top_left = frame.topLeft()
-    dialog.move(max(top_left.x(), 0), max(top_left.y(), 0))
+    dialog.move(max(top_left.x(), available.x()), max(top_left.y(), available.y()))
 
 
 def _show_code_approval_dialog(
