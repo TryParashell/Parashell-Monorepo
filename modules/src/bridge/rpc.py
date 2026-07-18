@@ -372,6 +372,20 @@ def _viewport_lock(notice_ms: int = 0, linger_ms: int = 250):
         _release_viewport_lock(linger_ms)
 
 
+def _center_dialog_on_main_window(dialog, main_window) -> None:
+    QtCore = _resolve_qtcore()
+    frame = dialog.frameGeometry()
+    if main_window is not None:
+        center = main_window.frameGeometry().center()
+    else:
+        QtWidgets = _resolve_qtwidgets()
+        screen = QtWidgets.QApplication.primaryScreen()
+        center = screen.availableGeometry().center()
+    frame.moveCenter(center)
+    top_left = frame.topLeft()
+    dialog.move(max(top_left.x(), 0), max(top_left.y(), 0))
+
+
 def _show_code_approval_dialog(
     code: str,
     tag: str = "",
@@ -528,13 +542,7 @@ def _show_code_approval_dialog(
     dialog.setSizeGripEnabled(False)
     dialog.setWindowFlag(QtCore.Qt.WindowType.MSWindowsFixedSizeDialogHint, True)
     dialog.setWindowFlag(QtCore.Qt.WindowType.WindowMaximizeButtonHint, False)
-    anchor = main_window.mapToGlobal(
-        QtCore.QPoint(main_window.width(), main_window.height())
-    )
-    margin = 24
-    x = anchor.x() - dialog.width() - margin
-    y = anchor.y() - dialog.height() - margin
-    dialog.move(max(x, 0), max(y, 0))
+    _center_dialog_on_main_window(dialog, main_window)
 
     countdown_timer.start()
     dialog.exec()
@@ -679,13 +687,7 @@ def _show_file_save_dialog(
     dialog.setMinimumWidth(540)
     dialog.adjustSize()
     dialog.setSizeGripEnabled(False)
-    anchor = main_window.mapToGlobal(
-        QtCore.QPoint(main_window.width(), main_window.height())
-    )
-    margin = 24
-    x = anchor.x() - dialog.width() - margin
-    y = anchor.y() - dialog.height() - margin
-    dialog.move(max(x, 0), max(y, 0))
+    _center_dialog_on_main_window(dialog, main_window)
 
     dialog.setModal(True)
     dialog.show()
