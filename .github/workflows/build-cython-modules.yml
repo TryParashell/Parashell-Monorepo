@@ -1,16 +1,16 @@
 name: Build Cython Modules
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "modules/src/**"
-      - ".github/workflows/build-cython-modules.yml"
-      - ".github/scripts/cython_compile.py"
-      - ".github/scripts/cython_assemble.py"
-      - ".github/cython-modules.json"
-      - "hostControl/src/a.json"
+#  push:
+#    branches:
+#      - main
+#    paths:
+#      - "modules/src/**"
+#      - ".github/workflows/build-cython-modules.yml"
+#      - ".github/scripts/cython_compile.py"
+#      - ".github/scripts/cython_assemble.py"
+#      - ".github/cython-modules.json"
+#      - "hostControl/src/a.json"
   workflow_dispatch:
 
 permissions:

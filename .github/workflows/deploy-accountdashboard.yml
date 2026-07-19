@@ -1,12 +1,12 @@
 name: Deploy Account Dashboard
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "accountDashboard/**"
-      - ".github/workflows/deploy-accountdashboard.yml"
+#  push:
+#    branches:
+#      - main
+#    paths:
+#      - "accountDashboard/**"
+#      - ".github/workflows/deploy-accountdashboard.yml"
   workflow_dispatch:
 
 permissions:

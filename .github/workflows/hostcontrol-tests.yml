@@ -1,18 +1,18 @@
 name: HostControl P0 Tests
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "hostControl/**"
-      - ".github/workflows/hostcontrol-tests.yml"
-      - ".github/workflows/deploy-hostcontrol.yml"
-  pull_request:
-    paths:
-      - "hostControl/**"
-      - ".github/workflows/hostcontrol-tests.yml"
-      - ".github/workflows/deploy-hostcontrol.yml"
+#  push:
+#    branches:
+#      - main
+#    paths:
+#      - "hostControl/**"
+#      - ".github/workflows/hostcontrol-tests.yml"
+#      - ".github/workflows/deploy-hostcontrol.yml"
+#  pull_request:
+#    paths:
+#      - "hostControl/**"
+#      - ".github/workflows/hostcontrol-tests.yml"
+#      - ".github/workflows/deploy-hostcontrol.yml"
   workflow_dispatch:
 
 permissions:

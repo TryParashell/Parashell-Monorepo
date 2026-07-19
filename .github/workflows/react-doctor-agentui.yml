@@ -1,18 +1,18 @@
 name: React Doctor (AgentUI)
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "agentUi/**"
-      - ".github/workflows/react-doctor-agentui.yml"
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "agentUi/**"
-      - ".github/workflows/react-doctor-agentui.yml"
+#  push:
+#    branches:
+#      - main
+#    paths:
+#      - "agentUi/**"
+#      - ".github/workflows/react-doctor-agentui.yml"
+#  pull_request:
+#    branches:
+#      - main
+#    paths:
+#      - "agentUi/**"
+#      - ".github/workflows/react-doctor-agentui.yml"
 
 permissions:
   contents: read

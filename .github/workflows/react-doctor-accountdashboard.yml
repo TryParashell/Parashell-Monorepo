@@ -1,18 +1,18 @@
 name: React Doctor (Account Dashboard)
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "accountDashboard/**"
-      - ".github/workflows/react-doctor-accountdashboard.yml"
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "accountDashboard/**"
-      - ".github/workflows/react-doctor-accountdashboard.yml"
+#  push:
+#    branches:
+#      - main
+#    paths:
+#      - "accountDashboard/**"
+#      - ".github/workflows/react-doctor-accountdashboard.yml"
+#  pull_request:
+#    branches:
+#      - main
+#    paths:
+#      - "accountDashboard/**"
+#      - ".github/workflows/react-doctor-accountdashboard.yml"
 
 permissions:
   contents: read

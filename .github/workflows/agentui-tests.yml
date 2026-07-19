@@ -27,6 +27,7 @@ env:
 
 jobs:
   pipeline:
+    if: false # remove after delinquency
     name: AgentUI typecheck, tests, and build
     runs-on: ubuntu-latest
     steps:

@@ -1,13 +1,13 @@
 name: Deploy HostControl JSON
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "hostControl/src/a.json"
-      - "hostControl/src/schema.json"
-      - ".github/workflows/deploy-hostcontrol.yml"
+#  push:
+#    branches:
+#      - main
+#    paths:
+#      - "hostControl/src/a.json"
+#      - "hostControl/src/schema.json"
+#      - ".github/workflows/deploy-hostcontrol.yml"
   workflow_dispatch:
 
 permissions:

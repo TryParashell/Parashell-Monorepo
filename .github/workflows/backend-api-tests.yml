@@ -19,6 +19,7 @@ permissions:
 
 jobs:
   test:
+    if: false # remove after delinquency
     name: Python ${{ matrix.python-version }} backend/API suite
     runs-on: ubuntu-latest
     strategy:

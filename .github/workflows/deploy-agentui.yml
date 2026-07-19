@@ -1,12 +1,12 @@
 name: Deploy AgentUI
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "agentUi/**"
-      - ".github/workflows/deploy-agentui.yml"
+#  push:
+#    branches:
+#      - main
+#    paths:
+#      - "agentUi/**"
+#      - ".github/workflows/deploy-agentui.yml"
   workflow_dispatch:
 
 permissions:

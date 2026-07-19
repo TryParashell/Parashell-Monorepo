@@ -31,6 +31,7 @@ permissions:
 
 jobs:
   bridge-test-pipeline:
+    if: false # remove after delinquency
     name: Bridge smoke and generated pipeline tests
     runs-on: ubuntu-latest
     strategy:

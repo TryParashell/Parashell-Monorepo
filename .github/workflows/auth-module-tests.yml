@@ -27,6 +27,7 @@ permissions:
 
 jobs:
   auth-test-pipeline:
+    if: false # remove after delinquency
     name: Python ${{ matrix.python-version }} auth suite
     runs-on: ubuntu-latest
     strategy:

@@ -1,18 +1,18 @@
 name: Observer Tests
 
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "backend/Observer/**"
-      - ".github/workflows/observer-tests.yml"
-  push:
-    branches:
-      - main
-    paths:
-      - "backend/Observer/**"
-      - ".github/workflows/observer-tests.yml"
+#  pull_request:
+#    branches:
+#      - main
+#    paths:
+#      - "backend/Observer/**"
+#      - ".github/workflows/observer-tests.yml"
+#  push:
+#    branches:
+#      - main
+#    paths:
+#      - "backend/Observer/**"
+#      - ".github/workflows/observer-tests.yml"
   workflow_dispatch:
 
 permissions:

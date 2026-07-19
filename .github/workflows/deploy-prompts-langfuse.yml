@@ -1,13 +1,13 @@
 name: Deploy Prompt to Langfuse
 
 on:
-  push:
-    paths:
-      - "prompts/**"
-      - ".github/workflows/deploy-prompts-langfuse.yml"
-  pull_request_review:
-    types:
-      - submitted
+#  push:
+#    paths:
+#      - "prompts/**"
+#      - ".github/workflows/deploy-prompts-langfuse.yml"
+#  pull_request_review:
+#    types:
+#      - submitted
   workflow_dispatch:
     inputs:
       prompt:

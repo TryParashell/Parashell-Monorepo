@@ -1,12 +1,12 @@
 name: Deploy Backend Containers
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "backend/**"
-      - ".github/workflows/deploy-backend-containers.yml"
+#  push:
+#    branches:
+#      - main
+#    paths:
+#      - "backend/**"
+#      - ".github/workflows/deploy-backend-containers.yml"
   workflow_dispatch:
     inputs:
       service:
