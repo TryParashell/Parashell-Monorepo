@@ -33,6 +33,11 @@ def _price_map() -> dict[str, billing_math.ModelPrices]:
     return billing_math.load_price_map(_CONFIG_PATH)
 
 
+@lru_cache(maxsize=1)
+def _limits_map() -> dict[str, billing_math.ModelLimits]:
+    return billing_math.load_limits_map(_CONFIG_PATH)
+
+
 def _insufficient_credits() -> HTTPException:
     return HTTPException(
         status_code=402,
@@ -240,11 +245,16 @@ class BillingGate(CustomLogger):
                 if call_type in _RESPONSES_CALL_TYPES
                 else "max_tokens"
             )
+            capped = billing_math.clamp_output_tokens(
+                budget.max_output_tokens,
+                billing_math.model_limits(_limits_map(), data.get("model")),
+                input_tokens,
+            )
             existing_max = data.get(cap_field)
             if isinstance(existing_max, int) and existing_max > 0:
-                data[cap_field] = min(existing_max, budget.max_output_tokens)
+                data[cap_field] = min(existing_max, capped)
             else:
-                data[cap_field] = budget.max_output_tokens
+                data[cap_field] = capped
 
         data["ps_billing"] = {
             "user_id": user_id,

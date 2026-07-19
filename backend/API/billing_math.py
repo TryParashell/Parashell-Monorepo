@@ -24,6 +24,12 @@ class RequestBudget:
     max_output_tokens: int | None
 
 
+@dataclass(frozen=True)
+class ModelLimits:
+    max_output_tokens: int | None
+    context_length: int | None
+
+
 def is_priced(prices: "ModelPrices | None") -> bool:
     return prices is not None and prices.input is not None and prices.output is not None
 
@@ -69,6 +75,62 @@ def model_prices(
     if not model:
         return None
     return prices.get(model)
+
+
+def _positive_int(value) -> int | None:
+    if isinstance(value, (int, float)) and value > 0:
+        return int(value)
+    return None
+
+
+def load_limits_map(config_path: str) -> dict[str, ModelLimits]:
+    limits: dict[str, ModelLimits] = {}
+    try:
+        with open(config_path, "r", encoding="utf-8") as handle:
+            config = yaml.safe_load(handle)
+    except (OSError, yaml.YAMLError):
+        return limits
+
+    if not isinstance(config, dict):
+        return limits
+
+    for entry in config.get("model_list", []) or []:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("model_name")
+        info = entry.get("model_info") or {}
+        if not isinstance(name, str) or not isinstance(info, dict):
+            continue
+        limits[name] = ModelLimits(
+            max_output_tokens=_positive_int(info.get("max_output_tokens")),
+            context_length=_positive_int(
+                info.get("context_length") or info.get("max_input_tokens")
+            ),
+        )
+    return limits
+
+
+def model_limits(
+    limits: dict[str, ModelLimits], model: str | None
+) -> ModelLimits | None:
+    if not model:
+        return None
+    return limits.get(model)
+
+
+def clamp_output_tokens(
+    affordable: int, limits: "ModelLimits | None", input_tokens: int
+) -> int:
+    cap = affordable
+    if limits is None:
+        return cap
+    if limits.max_output_tokens is not None:
+        cap = min(cap, limits.max_output_tokens)
+    if limits.context_length is not None:
+        room = limits.context_length - max(input_tokens, 0)
+        if room > 0:
+            cap = min(cap, room)
+    return cap
 
 
 def _walk_content(content, acc: list[int]) -> None:
