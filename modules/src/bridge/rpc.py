@@ -391,6 +391,15 @@ def _show_code_approval_dialog(
         QtCore.Qt.WindowType.Dialog | QtCore.Qt.WindowType.WindowStaysOnTopHint
     )
 
+    dialog.setStyleSheet(
+        "QDialog { background-color: #1b1b1b; }"
+        " QPushButton { color: #f0f0f0; background-color: #333333;"
+        " border: 1px solid #4a4a4a; border-radius: 4px; padding: 5px 14px; }"
+        " QPushButton:hover { background-color: #3d3d3d; }"
+        " QPushButton:default { background-color: #2f5fa8; border-color: #3a72c8; }"
+        " QPushButton:default:hover { background-color: #366ec2; }"
+    )
+
     layout = QtWidgets.QVBoxLayout(dialog)
     layout.setContentsMargins(14, 14, 14, 14)
     layout.setSpacing(10)
@@ -407,10 +416,13 @@ def _show_code_approval_dialog(
     heading_font = heading.font()
     heading_font.setBold(True)
     heading.setFont(heading_font)
+    heading.setWordWrap(True)
+    heading.setStyleSheet("QLabel { color: #f5f5f5; }")
     layout.addWidget(heading)
 
     subtitle = QtWidgets.QLabel("Review the code below before allowing it to run.")
     subtitle.setWordWrap(True)
+    subtitle.setStyleSheet("QLabel { color: #b8b8b8; }")
     layout.addWidget(subtitle)
 
     if tag:
@@ -419,7 +431,7 @@ def _show_code_approval_dialog(
         tag_label.setTextInteractionFlags(
             QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
         )
-        tag_label.setStyleSheet("QLabel { color: #e0a030; font-weight: bold; }")
+        tag_label.setStyleSheet("QLabel { color: #f0b849; font-weight: bold; }")
         layout.addWidget(tag_label)
 
     if reason or expected_action:
@@ -470,18 +482,23 @@ def _show_code_approval_dialog(
     countdown_seconds = 15
     remaining = {"seconds": countdown_seconds}
     countdown_label = QtWidgets.QLabel(f"Auto-deny in {countdown_seconds}s")
-    countdown_label.setStyleSheet("QLabel { color: #e0a030; }")
+    countdown_label.setStyleSheet("QLabel { color: #f0b849; }")
     layout.addWidget(countdown_label)
     countdown_bar = QtWidgets.QProgressBar()
     countdown_bar.setRange(0, countdown_seconds)
     countdown_bar.setValue(countdown_seconds)
     countdown_bar.setTextVisible(False)
-    countdown_bar.setFixedHeight(6)
-    countdown_bar.setStyleSheet(
-        "QProgressBar { background-color: #252525; border: 1px solid #3c3c3c;"
-        " border-radius: 3px; }"
-        " QProgressBar::chunk { background-color: #e0a030; border-radius: 3px; }"
-    )
+    countdown_bar.setFixedHeight(8)
+
+    def _style_countdown_bar(chunk_color: str) -> None:
+        countdown_bar.setStyleSheet(
+            "QProgressBar { background-color: #2b2b2b; border: none;"
+            " border-radius: 4px; }"
+            " QProgressBar::chunk { background-color: " + chunk_color + ";"
+            " border-radius: 4px; }"
+        )
+
+    _style_countdown_bar("#f0b849")
     layout.addWidget(countdown_bar)
 
     button_row = QtWidgets.QHBoxLayout()
@@ -510,6 +527,9 @@ def _show_code_approval_dialog(
             outcome["decision"] = "deny"
             dialog.reject()
             return
+        if seconds_left <= 5:
+            _style_countdown_bar("#d1493f")
+            countdown_label.setStyleSheet("QLabel { color: #e8756b; }")
         countdown_label.setText(f"Auto-deny in {seconds_left}s")
 
     countdown_timer.timeout.connect(_tick)
