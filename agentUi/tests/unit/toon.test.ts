@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { encodeToon } from "../../lib/toon/encode";
 import { decodeToon } from "../../lib/toon/decode";
-import { tcutsToon } from "../../lib/mcp/tcuts-toon";
+import { tcutsToon, tcutsToonResponse } from "../../lib/mcp/tcuts-toon";
 
 describe("encodeToon spec examples", () => {
   it("encodes flat objects", () => {
@@ -392,6 +392,29 @@ describe("toon fuzz round-trips", () => {
   });
 });
 
+describe("tcutsToon response output", () => {
+  it("strips whitespace-only response strings longer than one space", () => {
+    assert.equal(
+      tcutsToonResponse({
+        keepSingleSpace: " ",
+        blankPadding: "        ",
+        nested: [{ blankTab: "\t\t", text: "A  B" }],
+      }),
+      'keepSingleSpace: " "\nblankPadding: ""\nnested[1]{blankTab,text}:\n  "",A  B',
+    );
+  });
+
+  it("encodes an entire tool response value as toon", () => {
+    assert.equal(
+      tcutsToonResponse({
+        content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+        isError: false,
+      }),
+      'content[1]:\n  - type: text\n    text:\n      ok: true\nisError: false',
+    );
+  });
+});
+
 describe("tcutsToon output direction", () => {
   it("encodes json tool text as toon", () => {
     const text = JSON.stringify({
@@ -401,81 +424,31 @@ describe("tcutsToon output direction", () => {
       ],
     });
     assert.equal(
-      tcutsToon(text, "output"),
+      tcutsToon(text),
       "items[2]{id,name}:\n  1,Ada\n  2,Bob",
     );
   });
 
   it("collapses embedded json before encoding", () => {
     const text = JSON.stringify({ payload: JSON.stringify({ a: 1, b: 2 }) });
-    assert.equal(tcutsToon(text, "output"), "payload:\n  a: 1\n  b: 2");
+    assert.equal(tcutsToon(text), "payload:\n  a: 1\n  b: 2");
   });
 
   it("passes non-json prose through unchanged", () => {
     const prose = "No open documents. Create one first.";
-    assert.equal(tcutsToon(prose, "output"), prose);
-    assert.equal(tcutsToon("", "output"), "");
-    assert.equal(tcutsToon("42", "output"), "42");
+    assert.equal(tcutsToon(prose), prose);
+    assert.equal(tcutsToon(""), "");
+    assert.equal(tcutsToon("42"), "42");
   });
 
   it("encodes empty containers to canonical toon that round-trips", () => {
-    assert.equal(tcutsToon("{}", "output"), "");
-    assert.deepEqual(decodeToon(tcutsToon("{}", "output")), {});
-    assert.equal(tcutsToon("[]", "output"), "[]");
-    assert.deepEqual(decodeToon(tcutsToon("[]", "output")), []);
+    assert.equal(tcutsToon("{}"), "");
+    assert.deepEqual(decodeToon(tcutsToon("{}")), {});
+    assert.equal(tcutsToon("[]"), "[]");
+    assert.deepEqual(decodeToon(tcutsToon("[]")), []);
   });
 });
 
-describe("tcutsToon input direction", () => {
-  it("decodes fenced toon argument values to json", () => {
-    const args = {
-      top_lvl_tooltip: "Checking hole 12",
-      rows: "```toon\nitems[2]{id,name}:\n  1,Ada\n  2,Bob\n```",
-    };
-    assert.deepEqual(tcutsToon(args, "input"), {
-      top_lvl_tooltip: "Checking hole 12",
-      rows: {
-        items: [
-          { id: 1, name: "Ada" },
-          { id: 2, name: "Bob" },
-        ],
-      },
-    });
-  });
-
-  it("decodes bare toon values that carry an array header", () => {
-    const args = { table: "users[2]{id,role}:\n  1,admin\n  2,user" };
-    assert.deepEqual(tcutsToon(args, "input"), {
-      table: {
-        users: [
-          { id: 1, role: "admin" },
-          { id: 2, role: "user" },
-        ],
-      },
-    });
-  });
-
-  it("leaves plain string arguments untouched", () => {
-    const args = {
-      top_lvl_tooltip: "Measuring bracket",
-      note: "note: hello",
-      name: "Twisted_Hex_Vase",
-      count: 3,
-    };
-    assert.deepEqual(tcutsToon(args, "input"), args);
-  });
-
-  it("decodes toon nested inside argument containers", () => {
-    const args = {
-      payload: { table: "rows[1]{a,b}:\n  1,2" },
-      list: ["plain", "vals[2]: x,y"],
-    };
-    assert.deepEqual(tcutsToon(args, "input"), {
-      payload: { table: { rows: [{ a: 1, b: 2 }] } },
-      list: ["plain", { vals: ["x", "y"] }],
-    });
-  });
-});
 
 type Envelope = {
   __aui_modelContent: Array<{ type: "text"; text: unknown }>;
@@ -490,7 +463,7 @@ function envelope(text: string): Envelope {
 }
 
 function outputRoundTrip(raw: string): unknown {
-  return decodeToon(tcutsToon(raw, "output"));
+  return decodeToon(tcutsToon(raw));
 }
 
 describe("tcutsToon output vs bridge ugly-json samples", () => {
@@ -508,7 +481,7 @@ describe("tcutsToon output vs bridge ugly-json samples", () => {
       },
     };
     const raw = JSON.stringify(message);
-    const out = tcutsToon(raw, "output");
+    const out = tcutsToon(raw);
 
     assert.ok(!out.includes("\\\\\\\\"));
     assert.deepEqual(decodeToon(out), {
@@ -538,7 +511,7 @@ describe("tcutsToon output vs bridge ugly-json samples", () => {
     };
     const fenced = "```json\n" + JSON.stringify(transaction, null, 2) + "\n```";
     const raw = JSON.stringify(envelope(fenced));
-    const out = tcutsToon(raw, "output");
+    const out = tcutsToon(raw);
 
     assert.ok(!out.includes("```"));
     assert.deepEqual(decodeToon(out), {
@@ -559,7 +532,7 @@ describe("tcutsToon output vs bridge ugly-json samples", () => {
       "```JSON\r\n" + pretty + "\r\n```",
       "   ```json\n" + pretty + "\n```   ",
     ]) {
-      const out = tcutsToon(wrapped, "output");
+      const out = tcutsToon(wrapped);
       assert.ok(!out.includes("```"));
       assert.deepEqual(decodeToon(out), payload);
     }
@@ -577,14 +550,13 @@ describe("tcutsToon output vs bridge ugly-json samples", () => {
       '```json\n{"a":1}',
       'text with ``` backticks but no real fence {"a":1}',
     ]) {
-      assert.equal(tcutsToon(text, "output"), text);
+      assert.equal(tcutsToon(text), text);
     }
   });
 
   it("preserves scalar-like string values through toon", () => {
     const out = tcutsToon(
       '{"x":"123","y":"true","z":"null","w":"12.5"}',
-      "output",
     );
     const decoded = outputRoundTrip(
       '{"x":"123","y":"true","z":"null","w":"12.5"}',
@@ -688,14 +660,14 @@ describe("tcutsToon output fuzz against bridge horrid-json corpus", () => {
         JSON.stringify(polluted, null, indent || undefined),
       );
 
-      const out = tcutsToon(raw, "output");
+      const out = tcutsToon(raw);
       assert.deepEqual(
         decodeToon(out),
         clean,
         `seed ${seed} failed to collapse: ${out}`,
       );
       assert.equal(
-        tcutsToon(out, "output"),
+        tcutsToon(out),
         out,
         `seed ${seed} not idempotent`,
       );
@@ -703,27 +675,28 @@ describe("tcutsToon output fuzz against bridge horrid-json corpus", () => {
   });
 });
 
-describe("tcutsToon input round-trips its own output for agent echo", () => {
-  it("decodes fenced output back to the collapsed structure", () => {
-    for (let seed = 0; seed < 400; seed += 1) {
-      const rng = mulberry32(seed + 101);
-      const clean =
-        rng() < 0.5
-          ? (() => {
-              const obj: Record<string, unknown> = {};
-              const size = randInt(rng, 1, 4);
-              for (let i = 0; i < size; i += 1) obj[`k${i}`] = genClean(rng, 3);
-              return obj;
-            })()
-          : Array.from({ length: randInt(rng, 1, 4) }, () => genClean(rng, 3));
-      const toon = tcutsToon(JSON.stringify(clean), "output");
-      const fenced = "```toon\n" + toon + "\n```";
-      const decoded = tcutsToon({ payload: fenced }, "input");
-      assert.deepEqual(
-        (decoded as { payload: unknown }).payload,
-        clean,
-        `seed ${seed} echo failed: ${toon}`,
-      );
-    }
+
+describe("tool model output envelopes", () => {
+  it("toon-encodes the whole unwrapped tool result instead of only inner text", async () => {
+    const { genericEnvelopeToModelOutput } = await import(
+      "../../lib/model-content-envelope.js"
+    );
+    const output = {
+      value: {
+        content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+        isError: false,
+      },
+      __aui_modelContent: [{ type: "text", text: "payload:\n  ok: true" }],
+    };
+
+    assert.deepEqual(genericEnvelopeToModelOutput({ output }), {
+      type: "content",
+      value: [
+        {
+          type: "text",
+          text: 'content[1]:\n  - type: text\n    text:\n      ok: true\nisError: false',
+        },
+      ],
+    });
   });
 });

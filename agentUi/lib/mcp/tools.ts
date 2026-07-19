@@ -1,8 +1,10 @@
 import type { Tool } from "@assistant-ui/react";
 
 import type { McpClient } from "./client";
-import { tcutsToon } from "./tcuts-toon";
-import type { McpCallToolResult, McpContent, McpTool } from "./types";
+import { unwrapModelContentEnvelope } from "@/lib/model-content-envelope";
+
+import { tcutsToonResponse } from "./tcuts-toon";
+import type { McpCallToolResult, McpTool } from "./types";
 
 type ModelContentPart =
   | { type: "text"; text: string }
@@ -77,72 +79,11 @@ function withTooltipParameter(
   return { ...base, properties, required };
 }
 
-function contentToModelParts(content: McpContent[]): ModelContentPart[] {
-  const parts: ModelContentPart[] = [];
-
-  for (const item of content) {
-    if (item.type === "text" && typeof item.text === "string") {
-      parts.push({ type: "text", text: tcutsToon(item.text, "output") });
-      continue;
-    }
-
-    if (
-      (item.type === "image" || item.type === "audio") &&
-      typeof item.data === "string" &&
-      typeof item.mimeType === "string"
-    ) {
-      parts.push({
-        type: "file",
-        data: item.data,
-        mediaType: item.mimeType,
-      });
-      continue;
-    }
-
-    if (item.type === "resource" && typeof item.resource === "object") {
-      const resource = item.resource as Record<string, unknown>;
-      if (typeof resource.text === "string") {
-        parts.push({ type: "text", text: tcutsToon(resource.text, "output") });
-        continue;
-      }
-      if (
-        typeof resource.blob === "string" &&
-        typeof resource.mimeType === "string"
-      ) {
-        parts.push({
-          type: "file",
-          data: resource.blob,
-          mediaType: resource.mimeType,
-          ...(typeof resource.uri === "string"
-            ? { filename: resource.uri }
-            : {}),
-        });
-        continue;
-      }
-    }
-
-    parts.push({ type: "text", text: JSON.stringify(item) });
-  }
-
-  return parts;
-}
-
-function resultToModelParts(result: McpCallToolResult): ModelContentPart[] {
-  if (Array.isArray(result.content) && result.content.length > 0) {
-    const parts = contentToModelParts(result.content);
-    if (parts.length > 0) return parts;
-  }
-
-  if (result.structuredContent !== undefined) {
-    return [
-      {
-        type: "text",
-        text: tcutsToon(JSON.stringify(result.structuredContent), "output"),
-      },
-    ];
-  }
-
-  return [{ type: "text", text: "" }];
+function resultToModelParts(
+  result: McpCallToolResult | unknown,
+): ModelContentPart[] {
+  const unwrapped = unwrapModelContentEnvelope(result);
+  return [{ type: "text", text: tcutsToonResponse(unwrapped.result) }];
 }
 
 export function mcpToolToFrontendTool(client: McpClient, tool: McpTool): Tool {
@@ -154,7 +95,7 @@ export function mcpToolToFrontendTool(client: McpClient, tool: McpTool): Tool {
       rawArgs: Record<string, unknown>,
       context: { abortSignal: AbortSignal },
     ) => {
-      const args = tcutsToon(rawArgs ?? {}, "input");
+      const args = rawArgs ?? {};
       const tooltip = sanitizeTopLevelTooltip(args[TOP_LEVEL_TOOLTIP_KEY]);
       if (tooltip === null) {
         throw new Error(
@@ -162,7 +103,8 @@ export function mcpToolToFrontendTool(client: McpClient, tool: McpTool): Tool {
         );
       }
 
-      const { [TOP_LEVEL_TOOLTIP_KEY]: _topLvlTooltip, ...toolArgs } = args;
+      const toolArgs = { ...args };
+      delete toolArgs[TOP_LEVEL_TOOLTIP_KEY];
       const result = await client.callTool(
         tool.name,
         toolArgs,
@@ -186,7 +128,7 @@ export function mcpToolToFrontendTool(client: McpClient, tool: McpTool): Tool {
       return result;
     },
     toModelOutput: ({ output }: { output: unknown }) => {
-      return resultToModelParts(output as McpCallToolResult);
+      return resultToModelParts(output);
     },
   } as Tool;
 }
