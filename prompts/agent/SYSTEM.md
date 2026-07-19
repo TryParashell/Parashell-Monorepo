@@ -57,6 +57,7 @@ Housekeeping
 Steering
 - When executing code, non-parametric APIs (in the bulleted list) will be blocked before execution, do not use these APIs. You will just waste context.
 - Any tool outputs over 3072 characters will be summarised by another model (for context efficiency), if you expect a large tool output, try to scope the lookingFor param as well as possible.
+- Try to autosave at least one time per response, usually at the end before suggestions.
 
 Dissalowed APIs
 
