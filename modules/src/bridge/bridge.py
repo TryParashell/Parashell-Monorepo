@@ -312,12 +312,63 @@ def apply_output_budget(response: ToolResponse, tool_name: str) -> ToolResponse:
     ]
 
 
+_FENCE_LANG_RE = re.compile(r"^```[A-Za-z0-9_-]*[ \t]*")
+
+
+def _strip_json_fence(text: str) -> str:
+    stripped = text.strip()
+    if not (
+        len(stripped) >= 6 and stripped.startswith("```") and stripped.endswith("```")
+    ):
+        return stripped
+    body = _FENCE_LANG_RE.sub("", stripped[:-3], count=1)
+    return body.strip()
+
+
+def _collapse_embedded_json(value: object) -> object:
+    if isinstance(value, str):
+        candidate = _strip_json_fence(value)
+        if candidate[:1] in ("{", "["):
+            try:
+                parsed = json.loads(candidate)
+            except (ValueError, TypeError):
+                return value
+            if isinstance(parsed, (dict, list)):
+                return _collapse_embedded_json(parsed)
+        return value
+    if isinstance(value, dict):
+        return {key: _collapse_embedded_json(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_collapse_embedded_json(item) for item in value]
+    return value
+
+
+def minify_json_text(text: str) -> str:
+    if not isinstance(text, str) or not text.strip():
+        return text
+    candidate = _strip_json_fence(text)
+    if candidate[:1] not in ("{", "["):
+        return text
+    try:
+        parsed = json.loads(candidate)
+    except (ValueError, TypeError):
+        return text
+    collapsed = _collapse_embedded_json(parsed)
+    return json.dumps(collapsed, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
 def route_through_observer(response: ToolResponse, looking_for: str) -> ToolResponse:
     text_indices = [
         i
         for i, part in enumerate(response)
         if isinstance(part, TextContent) and isinstance(part.text, str)
     ]
+    if text_indices:
+        response = list(response)
+        for i in text_indices:
+            response[i] = TextContent(
+                type="text", text=minify_json_text(response[i].text)
+            )
     total = sum(len(response[i].text) for i in text_indices)
     if total <= OBSERVER_OUTPUT_THRESHOLD:
         return response

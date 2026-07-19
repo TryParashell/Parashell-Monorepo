@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import inspect
 import json
+import random
 from pathlib import Path
 
 import pytest
@@ -2018,3 +2019,353 @@ def test_execute_code_halts_when_frozen_control_policy_unavailable(
 
     assert len(response) == 1
     assert response[0].text == module.FROZEN_CONTROL_UNAVAILABLE
+
+
+_HORRID_ALPHABET = "abcABC012 \t\n\r\\\"'{}[]:,/.-áé漢字\x01\x1f"
+
+
+def _horrid_string(rng: random.Random) -> str:
+    body = "".join(rng.choice(_HORRID_ALPHABET) for _ in range(rng.randint(0, 14)))
+    return "s" + body
+
+
+def _gen_clean(rng: random.Random, depth: int) -> object:
+    if depth <= 0:
+        kind = rng.choice(["str", "int", "bool", "none"])
+    else:
+        kind = rng.choice(["str", "int", "bool", "none", "list", "dict"])
+    if kind == "str":
+        return _horrid_string(rng)
+    if kind == "int":
+        return rng.randint(-100000, 100000)
+    if kind == "bool":
+        return rng.choice([True, False])
+    if kind == "none":
+        return None
+    if kind == "list":
+        return [_gen_clean(rng, depth - 1) for _ in range(rng.randint(0, 4))]
+    return {f"k{i}": _gen_clean(rng, depth - 1) for i in range(rng.randint(0, 4))}
+
+
+def _pollute(rng: random.Random, clean: object, top: bool = False) -> object:
+    if isinstance(clean, dict):
+        node: object = {key: _pollute(rng, value) for key, value in clean.items()}
+    elif isinstance(clean, list):
+        node = [_pollute(rng, value) for value in clean]
+    else:
+        return clean
+    if not top and rng.random() < 0.5:
+        return json.dumps(node, ensure_ascii=False)
+    return node
+
+
+def _maybe_fence(rng: random.Random, text: str) -> str:
+    roll = rng.random()
+    if roll < 0.25:
+        return "```json\n" + text + "\n```"
+    if roll < 0.4:
+        return "```\n" + text + "\n```"
+    if roll < 0.5:
+        return "```JSON\r\n" + text + "\r\n```"
+    return text
+
+
+def test_minify_collapses_double_encoded_backslash_hell_sample() -> None:
+    bridge = _fresh_bridge_module()
+    inner = {
+        "document": "Twisted_Hex_Vase",
+        "saved": True,
+        "path": "C:\\Users\\odin\\Twisted_Hex_Vase.FCStd",
+    }
+    message = {
+        "__aui_modelContent": [{"type": "text", "text": json.dumps(inner)}],
+        "value": {
+            "content": [{"type": "text", "text": json.dumps(inner)}],
+            "isError": False,
+        },
+    }
+    raw = json.dumps(message)
+
+    out = bridge.minify_json_text(raw)
+    decoded = json.loads(out)
+
+    assert decoded["__aui_modelContent"][0]["text"] == inner
+    assert decoded["value"]["content"][0]["text"] == inner
+    assert decoded["value"]["isError"] is False
+    assert "\\\\\\\\" not in out
+    assert len(out) < len(raw)
+
+
+def test_minify_collapses_nested_fenced_pretty_json_sample() -> None:
+    bridge = _fresh_bridge_module()
+    transaction = {
+        "transaction": {
+            "id": "dawn-sleepy-witty-rocket",
+            "document": "Twisted_Hex_Vase",
+            "status": "applied",
+            "plan": {
+                "add": [
+                    {"name": f"OuterProfile0{i}", "type": "Sketcher::SketchObject"}
+                    for i in range(7)
+                ],
+                "change": [],
+                "destroy": [],
+            },
+        }
+    }
+    fenced = "```json\n" + json.dumps(transaction, indent=2) + "\n```"
+    message = {
+        "__aui_modelContent": [{"type": "text", "text": fenced}],
+        "value": {
+            "content": [{"type": "text", "text": fenced}],
+            "isError": False,
+        },
+    }
+    raw = json.dumps(message)
+
+    out = bridge.minify_json_text(raw)
+    decoded = json.loads(out)
+
+    assert decoded["__aui_modelContent"][0]["text"] == transaction
+    assert decoded["value"]["content"][0]["text"] == transaction
+    assert "```" not in out
+    assert "\n" not in out
+
+
+def test_minify_strips_top_level_fences_and_minifies() -> None:
+    bridge = _fresh_bridge_module()
+    payload = {"a": 1, "b": ["x", "y"], "c": {"d": True}}
+    pretty = json.dumps(payload, indent=2)
+
+    for wrapped in (
+        "```json\n" + pretty + "\n```",
+        "```\n" + pretty + "\n```",
+        "```JSON\r\n" + pretty + "\r\n```",
+        "   ```json\n" + pretty + "\n```   ",
+    ):
+        out = bridge.minify_json_text(wrapped)
+        assert json.loads(out) == payload
+        assert "```" not in out
+        assert "\n" not in out
+
+
+def test_minify_passes_through_non_json_and_malformed() -> None:
+    bridge = _fresh_bridge_module()
+    passthrough = [
+        "just some prose, not json at all",
+        "",
+        "   ",
+        '"a bare json string"',
+        "42",
+        "{not valid json",
+        "```json\n{broken\n```",
+        '```json\n{"a":1}',
+        'text with ``` backticks but no real fence {"a":1}',
+    ]
+    for text in passthrough:
+        assert bridge.minify_json_text(text) == text
+
+
+def test_minify_preserves_scalar_like_string_values() -> None:
+    bridge = _fresh_bridge_module()
+    out = bridge.minify_json_text('{"x": "123", "y": "true", "z": "null", "w": "12.5"}')
+    decoded = json.loads(out)
+    assert decoded == {"x": "123", "y": "true", "z": "null", "w": "12.5"}
+    assert all(isinstance(value, str) for value in decoded.values())
+
+
+def test_minify_is_idempotent_on_pathological_input() -> None:
+    bridge = _fresh_bridge_module()
+    inner = {"path": "C:\\a\\b", "n": 3}
+    raw = json.dumps({"text": json.dumps(inner), "flag": False})
+
+    once = bridge.minify_json_text(raw)
+    twice = bridge.minify_json_text(once)
+
+    assert once == twice
+    assert json.loads(once)["text"] == inner
+
+
+def test_minify_collapses_deeply_nested_multi_encoding() -> None:
+    bridge = _fresh_bridge_module()
+    core = {"leaf": "value", "list": [1, 2, 3]}
+    layer1 = {"inner": json.dumps(core)}
+    layer2 = {"middle": json.dumps(layer1)}
+    raw = json.dumps({"outer": json.dumps(layer2)})
+
+    decoded = json.loads(bridge.minify_json_text(raw))
+
+    assert decoded == {"outer": {"middle": {"inner": core}}}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('```json\n{"a":1}\n```', '{"a":1}'),
+        ("```JSON\n[1,2]\n```", "[1,2]"),
+        ('```\n{"a":1}\n```', '{"a":1}'),
+        ('```json5\n{"a":1}\n```', '{"a":1}'),
+        ("```ts\nconst x = 1\n```", "const x = 1"),
+        ('```json\r\n{"a":1}\r\n```', '{"a":1}'),
+        ('```json{"a":1}```', '{"a":1}'),
+        ('  ```json\n{"a":1}\n```  ', '{"a":1}'),
+        ('not fenced {"a":1}', 'not fenced {"a":1}'),
+        ('```json\n{"a":1}', '```json\n{"a":1}'),
+        ('{"a":1}', '{"a":1}'),
+    ],
+)
+def test_json_fence_regex_strip_behavior(text: str, expected: str) -> None:
+    bridge = _fresh_bridge_module()
+    assert bridge._strip_json_fence(text) == expected
+
+
+def test_json_fence_regex_has_no_catastrophic_backtracking() -> None:
+    import time
+
+    bridge = _fresh_bridge_module()
+    pathological = "```json\n" + (" " * 40000) + ("a" * 40000)
+    start = time.perf_counter()
+    result = bridge._strip_json_fence(pathological)
+    elapsed = time.perf_counter() - start
+
+    assert elapsed < 1.0
+    assert result == pathological.strip()
+
+
+def test_minify_fuzz_round_trips_generated_horrid_json() -> None:
+    bridge = _fresh_bridge_module()
+    for seed in range(400):
+        rng = random.Random(seed)
+        clean = (
+            {f"k{i}": _gen_clean(rng, 3) for i in range(rng.randint(0, 4))}
+            if rng.random() < 0.5
+            else [_gen_clean(rng, 3) for _ in range(rng.randint(0, 4))]
+        )
+        polluted = _pollute(rng, clean, top=True)
+        indent = rng.choice([None, 2, 4])
+        raw = _maybe_fence(rng, json.dumps(polluted, ensure_ascii=False, indent=indent))
+
+        out = bridge.minify_json_text(raw)
+
+        assert json.loads(out) == clean, f"seed {seed} failed to collapse"
+        assert bridge.minify_json_text(out) == out, f"seed {seed} not idempotent"
+
+
+def test_route_through_observer_minifies_text_before_summarizing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bridge = _fresh_bridge_module()
+    payload = {"rows": [{"id": i, "name": f"object-{i}"} for i in range(400)]}
+    fenced = "```json\n" + json.dumps(payload, indent=2) + "\n```"
+    response = [bridge.TextContent(type="text", text=fenced)]
+    captured: dict[str, str] = {}
+
+    def _fake_summarize(text: str, looking_for: str) -> str:
+        captured["text"] = text
+        return "SUMMARIZED"
+
+    monkeypatch.setattr(bridge, "_observer_summarize", _fake_summarize)
+
+    out = bridge.route_through_observer(response, "the full table of created objects")
+
+    assert "text" in captured
+    assert "```" not in captured["text"]
+    assert "\n  " not in captured["text"]
+    assert json.loads(captured["text"]) == payload
+    assert out[0].text == "SUMMARIZED"
+
+
+def test_route_through_observer_minify_can_skip_observer_below_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bridge = _fresh_bridge_module()
+    payload = {"document": "Vase", "saved": True, "path": "C:\\Users\\odin\\Vase.FCStd"}
+    bloated = (
+        "```json\n" + json.dumps({"text": json.dumps(payload)}, indent=4) + "\n```"
+    )
+    response = [bridge.TextContent(type="text", text=bloated)]
+
+    def _must_not_call(text: str, looking_for: str) -> str:
+        raise AssertionError("observer must not run once payload minifies small")
+
+    monkeypatch.setattr(bridge, "_observer_summarize", _must_not_call)
+
+    out = bridge.route_through_observer(response, "confirm the save result")
+
+    assert len(out) == 1
+    assert "```" not in out[0].text
+    assert json.loads(out[0].text) == {"text": payload}
+
+
+def test_route_through_observer_preserves_non_text_parts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bridge = _fresh_bridge_module()
+    payload = {"rows": [{"id": i} for i in range(500)]}
+    fenced = "```json\n" + json.dumps(payload, indent=2) + "\n```"
+    response = [
+        bridge.TextContent(type="text", text=fenced),
+        bridge.ImageContent(type="image", data="deadbeef", mimeType="image/png"),
+    ]
+    monkeypatch.setattr(bridge, "_observer_summarize", lambda text, lf: "SUMMARIZED")
+
+    out = bridge.route_through_observer(response, "the created object identifiers")
+
+    assert out[0].text == "SUMMARIZED"
+    assert any(getattr(part, "type", None) == "image" for part in out)
+    assert any(getattr(part, "data", None) == "deadbeef" for part in out)
+
+
+def _aui_envelope(text: str) -> dict:
+    return {
+        "__aui_modelContent": [{"type": "text", "text": text}],
+        "value": {"content": [{"type": "text", "text": text}], "isError": False},
+    }
+
+
+@pytest.mark.parametrize(
+    "prose",
+    [
+        "No open documents. Create or open a document before inspecting world state.",
+        "The 'lookingFor' field must be lowercase words with no punctuation, or '*'. "
+        "Rewrite it and try again.",
+        "Document 'Twisted_Hex_Vase' created successfully",
+        "The provided output does not contain specific native FreeCAD loft property "
+        'names or direct Python usage examples for lofting. It mentions "PartDesign '
+        'AdditiveLoft SubtractiveLoft" as keywords and refers to "Python API" and '
+        '"modeling stubs" in the Parashell documentation, suggesting that lofting '
+        "functionality is available through the Python API, but details on property "
+        "names and usage are not present in this excerpt.",
+    ],
+)
+def test_minify_preserves_plain_prose_envelopes(prose: str) -> None:
+    bridge = _fresh_bridge_module()
+    stringified = json.dumps(_aui_envelope(prose))
+
+    out = bridge.minify_json_text(stringified)
+    decoded = json.loads(out)
+
+    assert decoded["__aui_modelContent"][0]["text"] == prose
+    assert decoded["value"]["content"][0]["text"] == prose
+    assert decoded["value"]["isError"] is False
+    assert "\n" not in out
+    assert bridge.minify_json_text(out) == out
+    assert len(out) <= len(stringified)
+
+
+@pytest.mark.parametrize(
+    "prose",
+    [
+        "No open documents. Create or open a document before inspecting world state.",
+        "Document 'Twisted_Hex_Vase' created successfully",
+        'It mentions "PartDesign AdditiveLoft SubtractiveLoft" as keywords.',
+    ],
+)
+def test_minify_prose_envelope_matches_between_pretty_and_stringified(
+    prose: str,
+) -> None:
+    bridge = _fresh_bridge_module()
+    stringified = json.dumps(_aui_envelope(prose))
+    pretty = json.dumps(_aui_envelope(prose), indent=2)
+
+    assert bridge.minify_json_text(pretty) == bridge.minify_json_text(stringified)
