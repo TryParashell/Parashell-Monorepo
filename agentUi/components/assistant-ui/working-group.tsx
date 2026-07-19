@@ -3,12 +3,10 @@
 import {
   memo,
   useCallback,
-  useMemo,
   useRef,
   useState,
   type PropsWithChildren,
 } from "react";
-import Image from "next/image";
 import { ChevronDownIcon } from "lucide-react";
 import { useAuiState, useScrollLock } from "@assistant-ui/react";
 import {
@@ -18,7 +16,6 @@ import {
 } from "@/components/ui/collapsible";
 import { WorkingLabel } from "@/components/assistant-ui/working-label";
 import { useActiveDuration } from "@/hooks/use-active-duration";
-import { randomToolIconSrc } from "@/lib/tool-display";
 import {
   TOP_LEVEL_TOOLTIP_KEY,
   sanitizeTopLevelTooltip,
@@ -27,27 +24,31 @@ import { cn } from "@/lib/utils";
 
 const ANIMATION_DURATION = 200;
 
-type ToolCallsGroupProps = PropsWithChildren<{
+type WorkingGroupProps = PropsWithChildren<{
   indices: readonly number[];
 }>;
 
-function ToolCallsGroupImpl({ indices, children }: ToolCallsGroupProps) {
-  const iconSrc = useMemo(() => randomToolIconSrc(), []);
-  const count = indices.length;
-  const lastIndex = indices[count - 1];
+function WorkingGroupImpl({ indices, children }: WorkingGroupProps) {
+  const lastIndex = indices[indices.length - 1];
 
   const active = useAuiState((s) => {
     if (s.message.status?.type !== "running") return false;
     return s.message.parts.length - 1 === lastIndex;
   });
 
-  const activeTooltip = useAuiState((s) => {
-    if (s.message.status?.type !== "running") return null;
-    if (s.message.parts.length - 1 !== lastIndex) return null;
-    const part = s.message.parts[lastIndex];
-    if (part?.type !== "tool-call") return null;
-    const args = part.args as Record<string, unknown> | undefined;
-    return sanitizeTopLevelTooltip(args?.[TOP_LEVEL_TOOLTIP_KEY]);
+  const activeLabel = useAuiState((s) => {
+    if (s.message.status?.type !== "running") return "Working";
+    const parts = s.message.parts;
+    if (parts.length - 1 !== lastIndex) return "Working";
+    const part = parts[lastIndex];
+    if (part?.type === "reasoning") return "Thinking";
+    if (part?.type === "tool-call") {
+      const args = part.args as Record<string, unknown> | undefined;
+      return (
+        sanitizeTopLevelTooltip(args?.[TOP_LEVEL_TOOLTIP_KEY]) ?? "Working"
+      );
+    }
+    return "Working";
   });
 
   const duration = useActiveDuration(active);
@@ -67,10 +68,10 @@ function ToolCallsGroupImpl({ indices, children }: ToolCallsGroupProps) {
   return (
     <Collapsible
       ref={collapsibleRef}
-      data-slot="tool-calls-group-root"
+      data-slot="working-group-root"
       open={open}
       onOpenChange={handleOpenChange}
-      className="aui-tool-calls-group-root my-2 w-full"
+      className="aui-working-group-root my-2 w-full"
       style={
         {
           "--animation-duration": `${ANIMATION_DURATION}ms`,
@@ -78,27 +79,16 @@ function ToolCallsGroupImpl({ indices, children }: ToolCallsGroupProps) {
       }
     >
       <CollapsibleTrigger
-        data-slot="tool-calls-group-trigger"
-        className={cn(
-          "group/trigger flex w-fit cursor-pointer items-center gap-1.5 py-0.5 opacity-60 transition-opacity hover:opacity-80",
-        )}
+        data-slot="working-group-trigger"
+        className="group/trigger flex w-fit cursor-pointer items-center gap-1.5 py-0.5"
       >
-        <Image
-          src={iconSrc}
-          alt=""
-          aria-hidden
-          width={14}
-          height={14}
-          data-slot="tool-calls-group-trigger-icon"
-          className="aui-tool-calls-group-trigger-icon size-3.5 shrink-0"
-        />
         <WorkingLabel
           active={active}
-          activeLabel={activeTooltip ?? "Working"}
+          activeLabel={activeLabel}
           duration={duration}
         />
         <ChevronDownIcon
-          data-slot="tool-calls-group-trigger-chevron"
+          data-slot="working-group-trigger-chevron"
           className={cn(
             "size-3 shrink-0 text-foreground/40",
             "transition-transform duration-(--animation-duration) ease-out",
@@ -108,7 +98,7 @@ function ToolCallsGroupImpl({ indices, children }: ToolCallsGroupProps) {
         />
       </CollapsibleTrigger>
       <CollapsibleContent
-        data-slot="tool-calls-group-content"
+        data-slot="working-group-content"
         className={cn(
           "overflow-hidden",
           "data-[state=closed]:animate-collapsible-up",
@@ -126,7 +116,7 @@ function ToolCallsGroupImpl({ indices, children }: ToolCallsGroupProps) {
   );
 }
 
-const ToolCallsGroup = memo(ToolCallsGroupImpl);
-ToolCallsGroup.displayName = "ToolCallsGroup";
+const WorkingGroup = memo(WorkingGroupImpl);
+WorkingGroup.displayName = "WorkingGroup";
 
-export { ToolCallsGroup };
+export { WorkingGroup };

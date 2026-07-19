@@ -16,6 +16,7 @@ const calls = {
   renewCycle: [],
   expireBalance: [],
   grantPlanCredits: [],
+  ensureOverageItem: [],
 };
 
 const eventState = { event: null };
@@ -66,6 +67,12 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
     claimWebhookEvent: async () => "claimed",
     markWebhookEventProcessed: async () => {},
   },
+  "@/lib/overage-item": {
+    ensureOverageItem: async (...args) => {
+      calls.ensureOverageItem.push(args);
+      return true;
+    },
+  },
 });
 
 function invoicePaidRequest() {
@@ -80,6 +87,7 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
     calls.renewCycle = [];
     calls.expireBalance = [];
     calls.grantPlanCredits = [];
+    calls.ensureOverageItem = [];
     process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
   });
 
@@ -135,5 +143,32 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
       calls.grantPlanCredits[0].idempotencyKey,
       "plan_credits_inv_create",
     );
+  });
+
+  it("configures the paid plan threshold on subscription changes", async () => {
+    eventState.event = {
+      id: "evt_subscription",
+      type: "customer.subscription.created",
+      data: {
+        object: {
+          id: "sub_1",
+          customer: "cus_1",
+          status: "active",
+          metadata: { workos_id: "user_1" },
+          items: {
+            data: [
+              {
+                price: { id: PRO_PRICE },
+                current_period_end: 1893456000,
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const res = await route.POST(invoicePaidRequest());
+    assert.equal(res.status, 200);
+    assert.deepEqual(calls.ensureOverageItem, [["sub_1", "pro"]]);
   });
 });

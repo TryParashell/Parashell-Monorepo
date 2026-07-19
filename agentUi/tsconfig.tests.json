@@ -17,6 +17,8 @@
     "lib/openrouter-reasoning.ts",
     "lib/tool-display.ts",
     "lib/billing-error.ts",
+    "lib/chat-timing.ts",
+    "lib/resumable-client-storage.ts",
     "lib/subagents/transcript.ts",
     "lib/mcp/minify-json.ts",
     "lib/mcp/tcuts-toon.ts",

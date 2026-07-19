@@ -4,7 +4,8 @@ import { withAuth } from "@workos-inc/authkit-nextjs";
 import { getStripe } from "@/lib/stripe";
 import { getUserByWorkosId } from "@/lib/user";
 import { getSubscriptionState } from "@/lib/subscription";
-import { PLANS, STRIPE_OVERAGE_PRICE_ID } from "@/lib/plans";
+import { PLANS } from "@/lib/plans";
+import { ensureOverageItem } from "@/lib/overage-item";
 
 const PLAN_ORDER = ["free", "pro", "power", "ultra"];
 
@@ -122,22 +123,23 @@ export async function GET(request: NextRequest) {
     },
   ];
 
-  const overageItem = stripeSubscription.items.data.find(
-    (item) => item.price.id === STRIPE_OVERAGE_PRICE_ID,
-  );
-
-  if (!overageItem && STRIPE_OVERAGE_PRICE_ID && targetPlan.slug !== "free") {
-    try {
-      await stripe.subscriptionItems.create({
-        subscription: subscription.subscriptionId,
-        price: STRIPE_OVERAGE_PRICE_ID,
-      });
-    } catch (err) {
-      console.error(
-        `[plan-change] Failed to add overage item for user ${user.id}:`,
-        err instanceof Error ? err.message : err,
-      );
+  try {
+    const overageReady = await ensureOverageItem(
+      subscription.subscriptionId,
+      targetPlan.slug,
+    );
+    if (!overageReady) {
+      throw new Error("Overage billing is not configured");
     }
+  } catch (err) {
+    console.error(
+      `[plan-change] Failed to configure overage controls for user ${user.id}:`,
+      err instanceof Error ? err.message : err,
+    );
+    return NextResponse.json(
+      { error: "Failed to configure overage billing" },
+      { status: 500 },
+    );
   }
 
   try {

@@ -104,13 +104,16 @@ Set `STRIPE_OVERAGE_MARKUP` explicitly only to charge on-demand at a different
 rate.
 
 On-demand usage is governed by a per-user monthly spend limit
-(`users.monthly_overage_limit_micros`, null = uncapped). `POST
+(`users.monthly_overage_limit_micros`, null = no user-selected limit). `POST
 /api/settings/overages` accepts `{ enabled, monthlyLimitUsd }` where
 `monthlyLimitUsd` is a non-negative dollar cap or `null` to remove the cap. The
-limit is enforced on the money path inside `debitUsage`: the overage portion of
-a debit is capped to the remaining headroom for the current cycle (limit minus
-overage already recorded this cycle, computed from the locked ledger rows), and
-anything beyond the cap is reported as `overageBlockedMicros` rather than billed.
+effective limit is the lower of that preference and the server-side plan risk
+ceiling. These plan ceilings are intentionally not sent to the dashboard UI.
+The effective limit is enforced on the money path inside `debitUsage`: the
+overage portion of a debit is capped to the remaining headroom for the current
+cycle (limit minus overage already recorded this cycle, computed from the locked
+ledger rows), and anything beyond the cap is reported as
+`overageBlockedMicros` rather than billed.
 Blocking is intentional: the spend limit is the customer's authorized ceiling,
 so usage beyond the remaining headroom is deliberately **not** metered — we never
 bill past what the user opted into. `/authorize` turns overages off at the cap so
@@ -122,6 +125,21 @@ silently dropped.
 `overageRemainingUsd`, and once the cap is reached the decision reason is
 `spend_limit` and overages are treated as off so the pre-call gate hard-blocks
 further usage — no surprise on-demand charges past the cap.
+
+Each paid plan's Stripe metered subscription item also has a usage billing
+threshold at 75% of its server-side ceiling. Stripe finalizes and automatically
+charges a threshold invoice when that usage is reached, without resetting the
+monthly service period. The threshold is installed on subscription create and
+update webhooks, when a customer enables overages, during plan changes, and by
+the reconciliation endpoint for pre-existing subscriptions.
+
+Payment state gates marginal-cost service: `past_due` immediately disables new
+overage while Stripe retries the failed threshold invoice, but already-paid
+credits remain usable. Configure Stripe Billing Revenue Recovery to use Smart
+Retries and transition exhausted retries to `unpaid`; `unpaid` revokes all AI
+token access until the invoice is paid and Stripe returns the subscription to
+`active`. A successful payment automatically re-enables overage if the customer
+preference is still on and the monthly hard ceiling has not been reached.
 
 Each Stripe plan credit grant (used for invoicing only) is tagged with a
 `priority` so multiple grants burn down in a deterministic order per Stripe's

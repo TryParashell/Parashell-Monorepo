@@ -117,3 +117,31 @@ export async function apiGetMessages(
     messages: Array.isArray(body.messages) ? body.messages : [],
   });
 }
+
+export async function apiUpdateMessageTiming({
+  chatId,
+  messageId,
+  timingId,
+  clientTotalMs,
+}: {
+  chatId: string;
+  messageId: string;
+  timingId: string;
+  clientTotalMs: number;
+}): Promise<void> {
+  const response = await fetch(
+    `/api/chats/${encodeURIComponent(chatId)}/messages`,
+    {
+      method: "PATCH",
+      headers: authHeaders(),
+      body: JSON.stringify({ messageId, timingId, clientTotalMs }),
+      cache: "no-store",
+      keepalive: true,
+    },
+  );
+  if (!response.ok && response.status !== 404) {
+    throw new Error(
+      await readError(response, "Failed to save response timing."),
+    );
+  }
+}

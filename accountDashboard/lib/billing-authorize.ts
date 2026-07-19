@@ -4,12 +4,19 @@ import { getCreditBalance } from "@/lib/credits";
 import { getPlanBySlug, planAllowsOverages } from "@/lib/plans";
 import { getCreditMarkup } from "@/lib/pricing-markup";
 import { getOverageTotalMicros, microsToUsd } from "@/lib/ledger";
+import { getEffectiveOverageLimitUsd } from "@/lib/overage-policy";
 
 const BALANCE_EPSILON_USD = 0.000001;
 
 export type BillingDecision = {
   allowed: boolean;
-  reason: "credits" | "overage" | "spend_limit" | "exhausted" | "no_account";
+  reason:
+    | "credits"
+    | "overage"
+    | "spend_limit"
+    | "delinquent"
+    | "exhausted"
+    | "no_account";
   balanceUsd: number;
   overagesEnabled: boolean;
   overageLimitUsd: number | null;
@@ -46,9 +53,13 @@ export async function authorizeUsage(
     planAllowsOverages(subscription.planSlug),
   );
 
-  const overageLimitMicros = dbUser?.monthlyOverageLimitMicros ?? null;
-  const overageLimitUsd =
-    overageLimitMicros !== null ? microsToUsd(overageLimitMicros) : null;
+  const configuredLimitMicros = dbUser?.monthlyOverageLimitMicros ?? null;
+  const configuredLimitUsd =
+    configuredLimitMicros !== null ? microsToUsd(configuredLimitMicros) : null;
+  const overageLimitUsd = getEffectiveOverageLimitUsd(
+    subscription.planSlug,
+    configuredLimitUsd,
+  );
 
   let overageUsedUsd = 0;
   if (stripeCustomerId) {
@@ -67,7 +78,11 @@ export async function authorizeUsage(
 
   const overagesEnabled = overagesAllowed && !spendLimitReached;
 
-  const hasCredits = balanceUsd > BALANCE_EPSILON_USD;
+  const isDelinquent =
+    subscription.status === "past_due" || subscription.status === "unpaid";
+  const creditsSuspended = subscription.status === "unpaid";
+  const hasCredits =
+    !creditsSuspended && balanceUsd > BALANCE_EPSILON_USD;
   const allowed = hasCredits || overagesEnabled;
 
   let reason: BillingDecision["reason"];
@@ -79,6 +94,8 @@ export async function authorizeUsage(
     reason = "overage";
   } else if (overagesAllowed && spendLimitReached) {
     reason = "spend_limit";
+  } else if (isDelinquent) {
+    reason = "delinquent";
   } else {
     reason = "exhausted";
   }

@@ -223,6 +223,7 @@ export async function POST(req: Request) {
   );
 
   const startTime = Date.now();
+  const timingId = generateId();
   let ttftMs: number | undefined;
   let responseModelId: string | undefined;
   let usageCostUsd: number | undefined;
@@ -343,6 +344,8 @@ export async function POST(req: Request) {
         return {
           custom: {
             usage: part.totalUsage,
+            timingId,
+            ...(typeof chatId === "string" && chatId.length > 0 ? { chatId } : {}),
             totalMs: Date.now() - startTime,
             ...(ttftMs !== undefined ? { ttftMs } : {}),
             ...(responseModelId ? { modelId: responseModelId } : {}),

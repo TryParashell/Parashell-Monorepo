@@ -81,7 +81,10 @@ export async function POST(request: NextRequest) {
 
     let ensured = false;
     try {
-      ensured = await ensureOverageItem(subscription.subscriptionId);
+      ensured = await ensureOverageItem(
+        subscription.subscriptionId,
+        subscription.planSlug,
+      );
     } catch (err) {
       console.error(
         `[settings-overages] Failed to ensure overage item for ${user.id}:`,

@@ -31,10 +31,8 @@ import { MarkdownText } from "@/components/assistant-ui/markdown-text";
 import { ToolFallback } from "@/components/assistant-ui/tool-fallback";
 import { SetChatNameToolCall } from "@/components/assistant-ui/set-chat-name-tool";
 import { SET_CHAT_NAME_TOOL } from "@/lib/chat-title-tool";
-import { ToolCallGroup } from "@/components/assistant-ui/tool-group";
-import { ToolCallsGroup } from "@/components/assistant-ui/tool-calls-group";
-import { Reasoning } from "@/components/assistant-ui/reasoning";
-import { ReasoningGroupByIndices } from "@/components/assistant-ui/reasoning-group";
+import { WorkingGroup } from "@/components/assistant-ui/working-group";
+import { ReasoningText } from "@/components/assistant-ui/reasoning";
 import {
   ComposerAddAttachment,
   ComposerAttachments,
@@ -65,19 +63,17 @@ import { ArrowUpIcon, KeyReturnIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
 
-const TOOL_CALLS_GROUP_KEY = "group-tool-calls";
-const TOOL_GROUP_PREFIX = "group-tool:";
-const REASONING_GROUP_KEY = "group-reasoning";
+const WORKING_GROUP_KEY = "group-working";
 
 const HIDDEN_TOOLS = new Set<string>([SUGGEST_FOLLOW_UPS_TOOL]);
 
 function groupAssistantParts(
   part: PartState,
 ): readonly `group-${string}`[] | null {
-  if (part.type === "reasoning") return [REASONING_GROUP_KEY];
+  if (part.type === "reasoning") return [WORKING_GROUP_KEY];
   if (part.type === "tool-call") {
     if (HIDDEN_TOOLS.has(part.toolName)) return null;
-    return [TOOL_CALLS_GROUP_KEY, `${TOOL_GROUP_PREFIX}${part.toolName}`];
+    return [WORKING_GROUP_KEY];
   }
   return null;
 }
@@ -380,25 +376,9 @@ function AssistantMessage() {
         <MessagePrimitive.GroupedParts groupBy={groupAssistantParts}>
           {({ part, children }) => {
             if ("indices" in part) {
-              if (part.type === TOOL_CALLS_GROUP_KEY) {
+              if (part.type === WORKING_GROUP_KEY) {
                 return (
-                  <ToolCallsGroup indices={part.indices}>
-                    {children}
-                  </ToolCallsGroup>
-                );
-              }
-              if (part.type.startsWith(TOOL_GROUP_PREFIX)) {
-                return (
-                  <ToolCallGroup indices={part.indices}>
-                    {children}
-                  </ToolCallGroup>
-                );
-              }
-              if (part.type === REASONING_GROUP_KEY) {
-                return (
-                  <ReasoningGroupByIndices indices={part.indices}>
-                    {children}
-                  </ReasoningGroupByIndices>
+                  <WorkingGroup indices={part.indices}>{children}</WorkingGroup>
                 );
               }
               return <>{children}</>;
@@ -408,7 +388,11 @@ function AssistantMessage() {
               case "text":
                 return <MarkdownText />;
               case "reasoning":
-                return <Reasoning {...part} />;
+                return (
+                  <ReasoningText>
+                    <MarkdownText />
+                  </ReasoningText>
+                );
               case "tool-call":
                 if (HIDDEN_TOOLS.has(part.toolName)) return null;
                 if (part.toolName === SET_CHAT_NAME_TOOL)

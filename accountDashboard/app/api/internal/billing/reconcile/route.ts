@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { verifyInternalSecret } from "@/lib/internal-auth";
 import { reconcileCustomerOverage } from "@/lib/reconciliation";
+import { getSubscriptionState } from "@/lib/subscription";
+import { planAllowsOverages } from "@/lib/plans";
+import { ensureOverageItem } from "@/lib/overage-item";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,6 +53,21 @@ export async function POST(request: NextRequest) {
       : null;
 
   try {
+    const subscription = await getSubscriptionState(stripeCustomerId);
+    if (
+      subscription.isActive &&
+      subscription.subscriptionId &&
+      planAllowsOverages(subscription.planSlug)
+    ) {
+      const overageReady = await ensureOverageItem(
+        subscription.subscriptionId,
+        subscription.planSlug,
+      );
+      if (!overageReady) {
+        throw new Error("Overage billing is not configured");
+      }
+    }
+
     const result = await reconcileCustomerOverage({
       stripeCustomerId,
       startTime,

@@ -10,12 +10,19 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  calculateTokensPerSecond,
+  getDisplayedTotalMs,
+  toFiniteDuration,
+} from "@/lib/chat-timing";
 import { useModelStore } from "@/lib/model-store";
 
 type StatsCustomMetadata = {
   modelId?: string;
   ttftMs?: number;
   totalMs?: number;
+  clientTotalMs?: number;
+  timingId?: string;
   costUsd?: number;
 };
 
@@ -140,20 +147,16 @@ function MessageCost() {
 function MessageTimingInfo() {
   const { usage, custom } = useMessageStats();
 
-  const ttftMs = custom.ttftMs;
-  const totalMs = custom.totalMs;
+  const ttftMs = toFiniteDuration(custom.ttftMs);
+  const serverTotalMs = toFiniteDuration(custom.totalMs);
+  const displayedTotalMs = getDisplayedTotalMs(custom);
   const outputTokens = usage?.outputTokens;
 
-  if (ttftMs === undefined && totalMs === undefined) {
+  if (ttftMs === undefined && displayedTotalMs === undefined) {
     return null;
   }
 
-  let tps: number | undefined;
-  if (typeof outputTokens === "number" && typeof totalMs === "number") {
-    const generationMs =
-      typeof ttftMs === "number" ? Math.max(totalMs - ttftMs, 1) : totalMs;
-    tps = outputTokens / (generationMs / 1000);
-  }
+  const tps = calculateTokensPerSecond(outputTokens, serverTotalMs, ttftMs);
 
   return (
     <Tooltip>
@@ -168,13 +171,16 @@ function MessageTimingInfo() {
         </span>
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={8}>
-        <div className="flex flex-col gap-0.5 text-left">
+        <div className="flex flex-col gap-0.5 text-left tabular-nums">
           <span>
             TTFT: {ttftMs === undefined ? "—" : `${Math.round(ttftMs)}ms`}
           </span>
           <span>TPS: {tps === undefined ? "—" : tps.toFixed(1)}</span>
           <span>
-            Total Time: {totalMs === undefined ? "—" : formatDuration(totalMs)}
+            Total Time:{" "}
+            {displayedTotalMs === undefined
+              ? "—"
+              : formatDuration(displayedTotalMs)}
           </span>
         </div>
       </TooltipContent>

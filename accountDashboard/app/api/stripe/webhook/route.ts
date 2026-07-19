@@ -10,6 +10,7 @@ import {
   claimWebhookEvent,
   markWebhookEventProcessed,
 } from "@/lib/stripe-webhook-events";
+import { ensureOverageItem } from "@/lib/overage-item";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -164,6 +165,20 @@ async function handleSubscriptionChange(
 
   if (workosId) {
     await linkStripeCustomer(workosId, customerId);
+  }
+
+  const plan = resolvePlanFromSubscription(subscription);
+  if (
+    plan &&
+    plan.slug !== "free" &&
+    (subscription.status === "active" || subscription.status === "trialing")
+  ) {
+    const overageReady = await ensureOverageItem(subscription.id, plan.slug);
+    if (!overageReady) {
+      throw new Error(
+        `Overage billing is not configured for ${subscription.id}`,
+      );
+    }
   }
 }
 

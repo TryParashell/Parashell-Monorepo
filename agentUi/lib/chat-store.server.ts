@@ -284,6 +284,36 @@ export async function saveUiMessages(
   });
 }
 
+export async function updateUiMessageClientTiming(
+  userId: string,
+  chatId: string,
+  messageId: string,
+  timingId: string,
+  clientTotalMs: number,
+): Promise<boolean> {
+  const sql = await getSql();
+  const rows = await sql<{ id: string }[]>`
+    UPDATE "chat_completions" AS completion
+    SET "payload" = jsonb_set(
+      completion."payload",
+      '{metadata,custom,clientTotalMs}',
+      to_jsonb(${clientTotalMs}::double precision),
+      true
+    )
+    WHERE completion."chat_id" = ${chatId}
+      AND completion."id" = ${messageId}
+      AND completion."role" = 'assistant'
+      AND completion."is_deleted" = false
+      AND completion."payload" #>> '{metadata,custom,timingId}' = ${timingId}
+      AND EXISTS (
+        SELECT 1 FROM "chats"
+        WHERE "id" = ${chatId} AND "user_id" = ${userId}
+      )
+    RETURNING completion."id"
+  `;
+  return rows.length > 0;
+}
+
 export type CompletionUsageRecord = {
   messageId: string;
   parentId: string | null;

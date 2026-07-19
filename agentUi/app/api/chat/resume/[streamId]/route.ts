@@ -33,7 +33,10 @@ export async function GET(
   const resumableContext = await getResumableStreamContext();
   const stream = await resumableContext.resume(streamId);
   if (!stream) {
-    return jsonError("The stream is no longer available.", 404);
+    return new Response(null, {
+      status: 204,
+      headers: { "cache-control": "no-store" },
+    });
   }
 
   const headers = new Headers({

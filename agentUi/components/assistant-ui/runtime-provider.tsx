@@ -2,11 +2,7 @@
 
 import * as React from "react";
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
-import {
-  AssistantChatTransport,
-  createResumableSessionStorage,
-  useChatRuntime,
-} from "@assistant-ui/react-ai-sdk";
+import { useChatRuntime } from "@assistant-ui/react-ai-sdk";
 import { lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 
 import { FileUploadAttachmentAdapter } from "@/lib/attachment-adapter";
@@ -21,9 +17,10 @@ import { useWaitTool } from "@/lib/wait-tool";
 import { useSubagentTools } from "@/lib/subagents/tools";
 import { useChatSessionHydration } from "@/lib/chat-session-sync";
 import { useErrorToastStore } from "@/lib/error-toast-store";
+import { apiUpdateMessageTiming } from "@/lib/chat-api";
+import { resumableStorage } from "@/lib/resumable-client";
+import { TimedAssistantChatTransport } from "@/lib/timed-assistant-chat-transport";
 import { SubagentManager } from "@/components/subagents/subagent-manager";
-
-const resumableStorage = createResumableSessionStorage();
 
 const PARENT_SUBAGENT_SCOPE = { depth: 0, parentSubagentId: null } as const;
 
@@ -56,8 +53,18 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
 
   const transport = React.useMemo(
     () =>
-      new AssistantChatTransport({
+      new TimedAssistantChatTransport({
         api: "/api/chat",
+        onClientTiming: ({ chatId, messageId, timingId, clientTotalMs }) => {
+          void apiUpdateMessageTiming({
+            chatId,
+            messageId,
+            timingId,
+            clientTotalMs,
+          }).catch((error: unknown) => {
+            console.warn("[chat] failed to persist client timing", error);
+          });
+        },
         resumable: {
           storage: resumableStorage,
           resumeApi: (streamId) =>

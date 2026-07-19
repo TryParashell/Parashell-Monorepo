@@ -40,8 +40,8 @@ The single specialized webhook receiver. Configure this URL in the Stripe Dashbo
 | Event                           | Action                                                                                 |
 | ------------------------------- | -------------------------------------------------------------------------------------- |
 | `checkout.session.completed`    | Links the Stripe customer to the local user (via the customer's `workos_id` metadata). |
-| `customer.subscription.created` | Links the Stripe customer to the local user.                                           |
-| `customer.subscription.updated` | Links the Stripe customer to the local user.                                           |
+| `customer.subscription.created` | Links the customer and configures the paid plan's metered invoice threshold.           |
+| `customer.subscription.updated` | Links the customer and keeps the paid plan's metered invoice threshold in sync.        |
 | `customer.subscription.deleted` | Voids the customer's active Stripe credit grants.                                      |
 | `invoice.paid`                  | Grants the plan's monthly included credits as a Stripe billing credit grant.           |
 

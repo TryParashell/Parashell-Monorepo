@@ -189,6 +189,12 @@ describe('AgentUI core behavior contracts are pinned by source-level tests', () 
     assert.match(text, /if \(uiMessages\.length === 0\)[\s\S]*No messages to process\./);
   });
 
+  it('missing resumable streams are a benign no-content response', () => {
+    const text = contents.get(path.join(appRoot, 'app/api/chat/resume/[streamId]/route.ts'));
+    assert.match(text, /if \(!stream\)[\s\S]*new Response\(null,\s*\{\s*status:\s*204/);
+    assert.doesNotMatch(text, /The stream is no longer available\./);
+  });
+
   it('chat route validates reasoning effort against the supported tiers', () => {
     const text = contents.get(path.join(appRoot, 'app/api/chat/route.ts'));
     for (const effort of ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']) {

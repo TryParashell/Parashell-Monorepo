@@ -10,6 +10,7 @@ import { useChatSessionStore } from "./chat-session-store";
 import { apiGetMessages } from "./chat-api";
 import { useErrorToastStore } from "./error-toast-store";
 import { useAuthStore } from "./auth/auth-store";
+import { clearPendingResumableStream } from "./resumable-client";
 
 let restoring = false;
 
@@ -77,6 +78,7 @@ export async function openChatSession(
 
 export function startNewChat(runtime: AssistantRuntime): void {
   const store = useChatSessionStore.getState();
+  clearPendingResumableStream();
   withRestore(() => {
     store.setActiveId(null);
     runtime.thread.reset();
