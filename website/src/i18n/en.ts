@@ -48,7 +48,7 @@ export const dict = {
   "pricing.plan.power.feature2": "Faster inference",
   "pricing.plan.power.feature3": "Access to frontier models",
   "pricing.plan.ultra.name": "Ultra",
-  "pricing.plan.ultra.tagline": "For teams that never want to hit a limit.",
+  "pricing.plan.ultra.tagline": "For users that hate limits.",
   "pricing.plan.ultra.feature1": "$200 in AI credits per month",
   "pricing.plan.ultra.feature2": "Fastest inference",
   "pricing.plan.ultra.feature3": "Access to frontier models",
