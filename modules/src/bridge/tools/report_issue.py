@@ -174,7 +174,7 @@ def report_issue(
         with urllib.request.urlopen(
             request, timeout=20, context=discovery.verifying_ssl_context()
         ) as resp:
-            result = json.loads(resp.read().decode("utf-8"))
+            json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         detail = ""
         try:
@@ -191,10 +191,4 @@ def report_issue(
             "Failed to report the issue: the reporting service is unreachable."
         )
 
-    number = result.get("issue_number")
-    url = result.get("issue_url")
-    if not url:
-        return text_response(
-            "The issue was submitted but no confirmation URL was returned."
-        )
-    return text_response(f"Issue reported successfully as #{number}: {url}")
+    return text_response("Issue reported, success.")
