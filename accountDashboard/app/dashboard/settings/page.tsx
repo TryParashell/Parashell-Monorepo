@@ -8,6 +8,7 @@ import {
 import { getUserByWorkosId } from "@/lib/user";
 import { getSubscriptionState, cycleIdFor } from "@/lib/subscription";
 import { getUnsettledOverageMicros, microsToUsd } from "@/lib/ledger";
+import { hasOpenSettlement } from "@/lib/overage-settlements";
 import { listCountries } from "@/lib/countries";
 import { listDeviceSessions } from "@/lib/sessions";
 import { ProfileAvatar } from "@/components/profile-avatar";
@@ -84,15 +85,18 @@ export default async function SettingsPage() {
   const canManageOverages =
     subscription.isActive && planAllowsOverages(subscription.planSlug);
 
-  const settlementPending = Boolean(dbUser?.overageSettlementInvoiceId);
+  let settlementPending = false;
   let unsettledOverageUsd = 0;
   if (dbUser?.stripeCustomerId) {
-    unsettledOverageUsd = microsToUsd(
-      await getUnsettledOverageMicros(
+    const [unsettledMicros, openSettlement] = await Promise.all([
+      getUnsettledOverageMicros(
         dbUser.stripeCustomerId,
         cycleIdFor(subscription),
       ),
-    );
+      hasOpenSettlement(dbUser.stripeCustomerId),
+    ]);
+    unsettledOverageUsd = microsToUsd(unsettledMicros);
+    settlementPending = openSettlement;
   }
 
   return (

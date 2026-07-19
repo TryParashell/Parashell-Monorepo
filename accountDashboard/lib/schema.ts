@@ -26,9 +26,6 @@ export const users = pgTable("users", {
   monthlyOverageLimitMicros: bigint("monthly_overage_limit_micros", {
     mode: "bigint",
   }),
-  overageSettlementInvoiceId: varchar("overage_settlement_invoice_id", {
-    length: 255,
-  }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -81,6 +78,32 @@ export const creditLedger = pgTable(
 
 export type CreditLedgerEntry = typeof creditLedger.$inferSelect;
 export type NewCreditLedgerEntry = typeof creditLedger.$inferInsert;
+
+export const overageSettlements = pgTable(
+  "overage_settlements",
+  {
+    invoiceId: varchar("invoice_id", { length: 255 }).primaryKey(),
+    stripeCustomerId: varchar("stripe_customer_id", { length: 255 }).notNull(),
+    cycleId: varchar("cycle_id", { length: 255 }),
+    amountMicros: bigint("amount_micros", { mode: "bigint" }).notNull(),
+    status: varchar("status", { length: 32 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("overage_settlements_customer_status_idx").on(
+      table.stripeCustomerId,
+      table.status,
+    ),
+  ],
+);
+
+export type OverageSettlement = typeof overageSettlements.$inferSelect;
+export type NewOverageSettlement = typeof overageSettlements.$inferInsert;
 
 export const chats = pgTable(
   "chats",

@@ -5,6 +5,7 @@ import { getPlanBySlug, planAllowsOverages } from "@/lib/plans";
 import { getCreditMarkup } from "@/lib/pricing-markup";
 import { getUnsettledOverageMicros, microsToUsd } from "@/lib/ledger";
 import { getEffectiveOverageLimitUsd } from "@/lib/overage-policy";
+import { hasOpenSettlement } from "@/lib/overage-settlements";
 
 const BALANCE_EPSILON_USD = 0.000001;
 
@@ -69,7 +70,9 @@ export async function authorizeUsage(
     );
   }
 
-  const settlementDue = Boolean(dbUser?.overageSettlementInvoiceId);
+  const settlementDue = stripeCustomerId
+    ? await hasOpenSettlement(stripeCustomerId)
+    : false;
 
   const overageRemainingUsd =
     overageLimitUsd !== null

@@ -1,9 +1,13 @@
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
-import { getUserByWorkosId, setOverageSettlementInvoiceId } from "@/lib/user";
+import { getUserByWorkosId } from "@/lib/user";
 import { getSubscriptionState, cycleIdFor } from "@/lib/subscription";
 import { planAllowsOverages } from "@/lib/plans";
-import { getUnsettledOverageMicros, microsToUsd } from "@/lib/ledger";
+import { getUnsettledOverageMicros } from "@/lib/ledger";
+import {
+  createOpenSettlement,
+  getOpenSettlement,
+} from "@/lib/overage-settlements";
 
 export const OVERAGE_SETTLEMENT_FLAG = "parashell_overage_settlement";
 
@@ -63,8 +67,9 @@ export async function createOverageSettlement(params: {
     return { status: "unavailable", reason: "no_account" };
   }
 
-  if (dbUser.overageSettlementInvoiceId) {
-    return { status: "pending", invoiceId: dbUser.overageSettlementInvoiceId };
+  const openSettlement = await getOpenSettlement(stripeCustomerId);
+  if (openSettlement) {
+    return { status: "pending", invoiceId: openSettlement.invoiceId };
   }
 
   const subscription = await getSubscriptionState(stripeCustomerId);
@@ -127,7 +132,12 @@ export async function createOverageSettlement(params: {
   }
 
   const invoiceId = finalized.id as string;
-  await setOverageSettlementInvoiceId(params.workosId, invoiceId);
+  await createOpenSettlement({
+    invoiceId,
+    stripeCustomerId,
+    cycleId,
+    amountMicros: unsettledMicros,
+  });
 
   let paid = finalized.status === "paid";
   if (!paid) {

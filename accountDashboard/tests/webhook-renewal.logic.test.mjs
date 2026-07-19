@@ -18,7 +18,7 @@ const calls = {
   grantPlanCredits: [],
   ensureOverageItem: [],
   recordOverageSettlement: [],
-  clearSettlement: [],
+  markSettlement: [],
 };
 
 const eventState = { event: null };
@@ -75,13 +75,14 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
       stripeCustomerId: "cus_1",
       monthlyOverageLimitMicros: null,
     }),
-    clearOverageSettlementByInvoiceId: async (id) => {
-      calls.clearSettlement.push(id);
-      return {};
-    },
   },
   "@/lib/overage-settlement": {
     OVERAGE_SETTLEMENT_FLAG: "parashell_overage_settlement",
+  },
+  "@/lib/overage-settlements": {
+    markSettlementStatus: async (id, status) => {
+      calls.markSettlement.push([id, status]);
+    },
   },
   "@/lib/stripe-webhook-events": {
     claimWebhookEvent: async () => "claimed",
@@ -109,7 +110,7 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
     calls.grantPlanCredits = [];
     calls.ensureOverageItem = [];
     calls.recordOverageSettlement = [];
-    calls.clearSettlement = [];
+    calls.markSettlement = [];
     process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
   });
 
@@ -220,7 +221,7 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
       calls.recordOverageSettlement[0].idempotencyKey,
       "overage_settle_in_settle_1",
     );
-    assert.deepEqual(calls.clearSettlement, ["in_settle_1"]);
+    assert.deepEqual(calls.markSettlement, [["in_settle_1", "paid"]]);
     assert.equal(calls.renewCycle.length, 0);
     assert.equal(calls.grantPlanCredits.length, 0);
   });
@@ -241,10 +242,10 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
     const res = await route.POST(invoicePaidRequest());
     assert.equal(res.status, 200);
     assert.equal(calls.recordOverageSettlement.length, 0);
-    assert.equal(calls.clearSettlement.length, 0);
+    assert.equal(calls.markSettlement.length, 0);
   });
 
-  it("clears the pending settlement when its invoice is voided", async () => {
+  it("marks the settlement voided when its invoice is voided", async () => {
     eventState.event = {
       id: "evt_settle_void",
       type: "invoice.voided",
@@ -258,7 +259,7 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
     };
     const res = await route.POST(invoicePaidRequest());
     assert.equal(res.status, 200);
-    assert.deepEqual(calls.clearSettlement, ["in_settle_1"]);
+    assert.deepEqual(calls.markSettlement, [["in_settle_1", "voided"]]);
     assert.equal(calls.recordOverageSettlement.length, 0);
   });
 });

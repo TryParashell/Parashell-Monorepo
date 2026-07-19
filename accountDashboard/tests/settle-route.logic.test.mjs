@@ -18,6 +18,9 @@ const route = loadTsModule(
     "@workos-inc/authkit-nextjs": {
       withAuth: async () => ({ user: { id: "u1" } }),
     },
+    "@/lib/rate-limit": {
+      enforceUserRateLimit: async () => null,
+    },
     "@/lib/overage-settlement": {
       createOverageSettlement: async () => {
         if (state.shouldThrow) {

@@ -8,7 +8,6 @@ CREATE TABLE IF NOT EXISTS "users" (
   "stripe_customer_id" varchar(255) UNIQUE,
   "overages_enabled" boolean NOT NULL DEFAULT false,
   "monthly_overage_limit_micros" bigint,
-  "overage_settlement_invoice_id" varchar(255),
   "created_at" timestamp with time zone NOT NULL DEFAULT now(),
   "updated_at" timestamp with time zone NOT NULL DEFAULT now()
 );
@@ -20,7 +19,7 @@ ALTER TABLE "users"
   ADD COLUMN IF NOT EXISTS "monthly_overage_limit_micros" bigint;
 
 ALTER TABLE "users"
-  ADD COLUMN IF NOT EXISTS "overage_settlement_invoice_id" varchar(255);
+  DROP COLUMN IF EXISTS "overage_settlement_invoice_id";
 
 CREATE TABLE IF NOT EXISTS "stripe_webhook_events" (
   "id" varchar(255) PRIMARY KEY,
@@ -120,3 +119,19 @@ CREATE INDEX IF NOT EXISTS "credit_ledger_customer_idx"
 
 CREATE INDEX IF NOT EXISTS "credit_ledger_cycle_idx"
   ON "credit_ledger" ("stripe_customer_id", "cycle_id");
+
+CREATE TABLE IF NOT EXISTS "overage_settlements" (
+  "invoice_id" varchar(255) PRIMARY KEY,
+  "stripe_customer_id" varchar(255) NOT NULL,
+  "cycle_id" varchar(255),
+  "amount_micros" bigint NOT NULL,
+  "status" varchar(32) NOT NULL,
+  "created_at" timestamp with time zone NOT NULL DEFAULT now(),
+  "updated_at" timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT "overage_settlements_status_check" CHECK (
+    "status" IN ('open', 'paid', 'voided', 'uncollectible')
+  )
+);
+
+CREATE INDEX IF NOT EXISTS "overage_settlements_customer_status_idx"
+  ON "overage_settlements" ("stripe_customer_id", "status");

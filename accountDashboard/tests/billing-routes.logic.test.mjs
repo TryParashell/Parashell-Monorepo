@@ -30,6 +30,9 @@ const overagesRoute = loadTsModule(
     "@workos-inc/authkit-nextjs": {
       withAuth: async () => ({ user: { id: "u1", email: "u@x.test" } }),
     },
+    "@/lib/rate-limit": {
+      enforceUserRateLimit: async () => null,
+    },
     "next/server": nextResponseMock(),
     "@/lib/user": {
       getUserByWorkosId: async () => ({

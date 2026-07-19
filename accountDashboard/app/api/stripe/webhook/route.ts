@@ -10,11 +10,7 @@ import {
   usdToMicros,
   microsToUsd,
 } from "@/lib/ledger";
-import {
-  linkStripeCustomer,
-  getUserByStripeCustomerId,
-  clearOverageSettlementByInvoiceId,
-} from "@/lib/user";
+import { linkStripeCustomer, getUserByStripeCustomerId } from "@/lib/user";
 import {
   claimWebhookEvent,
   markWebhookEventProcessed,
@@ -22,6 +18,10 @@ import {
 import { ensureOverageItem } from "@/lib/overage-item";
 import { recordOverageSettlement } from "@/lib/ledger";
 import { OVERAGE_SETTLEMENT_FLAG } from "@/lib/overage-settlement";
+import {
+  markSettlementStatus,
+  type SettlementStatus,
+} from "@/lib/overage-settlements";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -237,17 +237,18 @@ async function handleOverageSettlementPaid(
     });
   }
 
-  await clearOverageSettlementByInvoiceId(invoice.id);
+  await markSettlementStatus(invoice.id, "paid");
 }
 
 async function handleOverageSettlementClosed(
   invoice: Stripe.Invoice,
+  status: SettlementStatus,
 ): Promise<void> {
   const metadata = invoice.metadata ?? {};
   if (metadata[OVERAGE_SETTLEMENT_FLAG] !== "true" || !invoice.id) {
     return;
   }
-  await clearOverageSettlementByInvoiceId(invoice.id);
+  await markSettlementStatus(invoice.id, status);
 }
 
 async function handleSubscriptionDeleted(
@@ -306,8 +307,16 @@ async function processEvent(
       await handleInvoicePaid(stripe, event.data.object as Stripe.Invoice);
       break;
     case "invoice.voided":
+      await handleOverageSettlementClosed(
+        event.data.object as Stripe.Invoice,
+        "voided",
+      );
+      break;
     case "invoice.marked_uncollectible":
-      await handleOverageSettlementClosed(event.data.object as Stripe.Invoice);
+      await handleOverageSettlementClosed(
+        event.data.object as Stripe.Invoice,
+        "uncollectible",
+      );
       break;
     default:
       break;

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { withAuth } from "@workos-inc/authkit-nextjs";
+import { enforceUserRateLimit } from "@/lib/rate-limit";
 import { createOverageSettlement } from "@/lib/overage-settlement";
 
 export const runtime = "nodejs";
@@ -12,6 +13,8 @@ const UNAVAILABLE_STATUS: Record<string, number> = {
 
 export async function POST() {
   const { user } = await withAuth({ ensureSignedIn: true });
+  const rateLimitResponse = await enforceUserRateLimit(user.id);
+  if (rateLimitResponse) return rateLimitResponse;
 
   let result: Awaited<ReturnType<typeof createOverageSettlement>>;
   try {

@@ -7,6 +7,7 @@ const state = {
   subscription: null,
   balanceUsd: 0,
   overageMicros: 0n,
+  hasOpenSettlement: false,
 };
 
 const authorize = loadTsModule("accountDashboard/lib/billing-authorize.ts", {
@@ -34,6 +35,9 @@ const authorize = loadTsModule("accountDashboard/lib/billing-authorize.ts", {
     getUnsettledOverageMicros: async () => state.overageMicros,
     microsToUsd: (micros) => Number(micros) / 1_000_000,
   },
+  "@/lib/overage-settlements": {
+    hasOpenSettlement: async () => state.hasOpenSettlement,
+  },
 });
 
 function subscription(overrides = {}) {
@@ -54,11 +58,11 @@ describe("billing authorization overage and delinquency controls", () => {
       stripeCustomerId: "cus_1",
       overagesEnabled: true,
       monthlyOverageLimitMicros: null,
-      overageSettlementInvoiceId: null,
     };
     state.subscription = subscription();
     state.balanceUsd = 0;
     state.overageMicros = 0n;
+    state.hasOpenSettlement = false;
   });
 
   it("applies the hidden plan cap when no personal limit is configured", async () => {
@@ -115,7 +119,7 @@ describe("billing authorization overage and delinquency controls", () => {
   });
 
   it("blocks all usage while an overage settlement invoice is outstanding", async () => {
-    state.user.overageSettlementInvoiceId = "in_settle_1";
+    state.hasOpenSettlement = true;
     state.balanceUsd = 100;
     const decision = await authorize.authorizeUsage("user_1");
     assert.equal(decision.allowed, false);
@@ -123,7 +127,7 @@ describe("billing authorization overage and delinquency controls", () => {
   });
 
   it("resumes usage once the settlement invoice clears", async () => {
-    state.user.overageSettlementInvoiceId = null;
+    state.hasOpenSettlement = false;
     state.balanceUsd = 100;
     const decision = await authorize.authorizeUsage("user_1");
     assert.equal(decision.allowed, true);
