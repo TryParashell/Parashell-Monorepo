@@ -586,7 +586,9 @@ describe("tcutsToon output vs bridge ugly-json samples", () => {
       '{"x":"123","y":"true","z":"null","w":"12.5"}',
       "output",
     );
-    const decoded = outputRoundTrip('{"x":"123","y":"true","z":"null","w":"12.5"}');
+    const decoded = outputRoundTrip(
+      '{"x":"123","y":"true","z":"null","w":"12.5"}',
+    );
     assert.deepEqual(decoded, { x: "123", y: "true", z: "null", w: "12.5" });
     assert.ok(
       Object.values(decoded as Record<string, unknown>).every(
