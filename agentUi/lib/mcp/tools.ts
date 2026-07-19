@@ -1,6 +1,7 @@
 import type { Tool } from "@assistant-ui/react";
 
 import type { McpClient } from "./client";
+import type { ModelContentPart } from "@/lib/model-content-envelope";
 import { unwrapModelContentEnvelope } from "@/lib/model-content-envelope";
 
 import {
@@ -9,10 +10,6 @@ import {
   minifyJsonText,
 } from "./minify-json";
 import type { McpCallToolResult, McpContent, McpTool } from "./types";
-
-type ModelContentPart =
-  | { type: "text"; text: string }
-  | { type: "file"; data: string; mediaType: string; filename?: string };
 
 export const TOP_LEVEL_TOOLTIP_KEY = "top_lvl_tooltip";
 
