@@ -9,10 +9,10 @@ import {
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
-function jsonError(message: string, status: number): Response {
-  return new Response(JSON.stringify({ error: message }), {
-    status,
-    headers: { "content-type": "application/json" },
+function noContent(): Response {
+  return new Response(null, {
+    status: 204,
+    headers: { "cache-control": "no-store" },
   });
 }
 
@@ -27,16 +27,13 @@ export async function GET(
 
   const { streamId } = await context.params;
   if (!streamId || !streamIdBelongsToUser(streamId, auth.userId)) {
-    return jsonError("You do not have access to this stream.", 403);
+    return noContent();
   }
 
   const resumableContext = await getResumableStreamContext();
   const stream = await resumableContext.resume(streamId);
   if (!stream) {
-    return new Response(null, {
-      status: 204,
-      headers: { "cache-control": "no-store" },
-    });
+    return noContent();
   }
 
   const headers = new Headers({
