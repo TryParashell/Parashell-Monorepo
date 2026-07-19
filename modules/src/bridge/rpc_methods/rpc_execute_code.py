@@ -30,6 +30,16 @@ def execute_code(self, code: str, transaction_id: str) -> dict[str, Any]:
             detail = "Error executing Python code:\n" + traceback.format_exc()
             if captured:
                 detail += "\nCaptured output before error:\n" + captured
+            if _rollback_open_transaction(transaction_id):
+                detail += (
+                    "\nThe open transaction was rolled back: every edit from this "
+                    "execute_code call was discarded."
+                )
+            else:
+                detail += (
+                    "\DANGER: the transaction could not be rolled back "
+                    "automatically, so partial edits may remain in the document."
+                )
             return detail
         finally:
             _release_viewport_lock()

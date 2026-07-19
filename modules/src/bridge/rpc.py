@@ -5205,6 +5205,30 @@ def _record_txn_operation(
         )
 
 
+def _rollback_open_transaction(transaction_id: str) -> bool:
+    record = _transactions.get(transaction_id)
+    if record is None or record.get("status") != "open":
+        return False
+    doc_name = record["document"]
+    doc = FreeCAD.getDocument(doc_name)
+    if doc is None:
+        return False
+    try:
+        doc.abortTransaction()
+    except Exception:
+        return False
+    try:
+        doc.recompute()
+    except Exception:
+        pass
+    with _txn_lock:
+        record["status"] = "cancelled"
+        record["cancelled_at"] = _now_iso()
+        if _active_txn_by_doc.get(doc_name) == transaction_id:
+            _active_txn_by_doc.pop(doc_name, None)
+    return True
+
+
 def _txn_result(res: Any) -> dict[str, Any]:
     if isinstance(res, dict) and "__ok__" in res:
         return {"success": True, **res["__ok__"]}

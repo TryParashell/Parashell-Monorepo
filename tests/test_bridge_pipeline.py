@@ -1235,6 +1235,65 @@ def test_recompute_registry_evicts_finished_before_rejecting(
     assert rpc._recompute_job_snapshot(finished[0]["job_id"]) is None
 
 
+def test_rollback_open_transaction_aborts_and_cancels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+
+    calls: list[str] = []
+
+    class _Doc:
+        Name = "M12_Bolt_and_Nut"
+
+        def abortTransaction(self) -> None:
+            calls.append("abort")
+
+        def recompute(self) -> None:
+            calls.append("recompute")
+
+    monkeypatch.setattr(rpc.FreeCAD, "getDocument", lambda name: _Doc(), raising=False)
+
+    rpc._transactions.clear()
+    rpc._active_txn_by_doc.clear()
+    rpc._transactions["txn-1"] = {
+        "id": "txn-1",
+        "document": "M12_Bolt_and_Nut",
+        "status": "open",
+        "cancelled_at": None,
+        "operations": [],
+    }
+    rpc._active_txn_by_doc["M12_Bolt_and_Nut"] = "txn-1"
+
+    assert rpc._rollback_open_transaction("txn-1") is True
+    assert calls == ["abort", "recompute"]
+    assert rpc._transactions["txn-1"]["status"] == "cancelled"
+    assert rpc._transactions["txn-1"]["cancelled_at"] is not None
+    assert "M12_Bolt_and_Nut" not in rpc._active_txn_by_doc
+
+
+def test_rollback_open_transaction_reports_failure_when_document_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpc = _load_rpc_engine_module(monkeypatch)
+
+    monkeypatch.setattr(rpc.FreeCAD, "getDocument", lambda name: None, raising=False)
+
+    rpc._transactions.clear()
+    rpc._active_txn_by_doc.clear()
+    rpc._transactions["txn-2"] = {
+        "id": "txn-2",
+        "document": "Ghost",
+        "status": "open",
+        "cancelled_at": None,
+        "operations": [],
+    }
+    rpc._active_txn_by_doc["Ghost"] = "txn-2"
+
+    assert rpc._rollback_open_transaction("txn-2") is False
+    assert rpc._transactions["txn-2"]["status"] == "open"
+    assert rpc._active_txn_by_doc["Ghost"] == "txn-2"
+
+
 def test_recompute_async_threshold_bound_keeps_default_below_transport_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
