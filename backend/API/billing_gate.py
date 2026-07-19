@@ -112,16 +112,29 @@ def _extract_user_id(kwargs: dict) -> str | None:
     return None
 
 
-def _usage_tokens(usage) -> tuple[int, int]:
+def _cached_tokens(usage) -> int:
+    details = getattr(usage, "prompt_tokens_details", None)
+    if details is None and isinstance(usage, dict):
+        details = usage.get("prompt_tokens_details")
+    cached = getattr(details, "cached_tokens", None)
+    if cached is None and isinstance(details, dict):
+        cached = details.get("cached_tokens")
+    try:
+        return int(cached or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _usage_tokens(usage) -> tuple[int, int, int]:
     prompt = getattr(usage, "prompt_tokens", None)
     completion = getattr(usage, "completion_tokens", None)
     if prompt is None and isinstance(usage, dict):
         prompt = usage.get("prompt_tokens")
         completion = usage.get("completion_tokens")
     try:
-        return int(prompt or 0), int(completion or 0)
+        return int(prompt or 0), int(completion or 0), _cached_tokens(usage)
     except (TypeError, ValueError):
-        return 0, 0
+        return 0, 0, 0
 
 
 def _cost_from_usage(model, usage) -> float | None:
@@ -130,10 +143,12 @@ def _cost_from_usage(model, usage) -> float | None:
     prices = billing_math.model_prices(_price_map(), model)
     if not billing_math.is_priced(prices):
         return None
-    prompt_tokens, completion_tokens = _usage_tokens(usage)
+    prompt_tokens, completion_tokens, cached_tokens = _usage_tokens(usage)
     if prompt_tokens <= 0 and completion_tokens <= 0:
         return None
-    return prompt_tokens * prices.input + completion_tokens * prices.output
+    return billing_math.usage_cost(
+        prices, prompt_tokens, completion_tokens, cached_tokens
+    )
 
 
 def _resolve_cost(model, response) -> float | None:
@@ -249,12 +264,12 @@ class BillingGate(CustomLogger):
         budget = raw_budget * billing_math.OUTPUT_SAFETY_FACTOR
 
         output_chars = 0
-        final_usage = None
+        final_item = None
         async for item in response:
             yield item
             item_usage = getattr(item, "usage", None)
             if item_usage is not None:
-                final_usage = item_usage
+                final_item = item
             if cap_enabled and output_cost > 0:
                 output_chars += _chunk_output_length(item)
                 if (
@@ -268,7 +283,7 @@ class BillingGate(CustomLogger):
             model = (
                 request_data.get("model") if isinstance(request_data, dict) else None
             )
-            cost = _cost_from_usage(model, final_usage)
+            cost = _resolve_cost(model, final_item)
             call_id = (
                 request_data.get("litellm_call_id")
                 if isinstance(request_data, dict)

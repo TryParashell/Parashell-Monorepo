@@ -67,6 +67,45 @@ def test_running_cost():
     assert billing_math.running_cost(0.1, 40, 0.001) == pytest.approx(0.11)
 
 
+def test_usage_cost_bills_cached_tokens_at_cache_read():
+    prices = ModelPrices(input=0.00001, output=0.00003, cache_read=0.000001)
+    cost = billing_math.usage_cost(prices, 1000, 100, 900)
+    expected = 100 * 0.00001 + 900 * 0.000001 + 100 * 0.00003
+    assert cost == pytest.approx(expected)
+
+
+def test_usage_cost_falls_back_to_input_without_cache_price():
+    prices = ModelPrices(input=0.00001, output=0.00003)
+    cost = billing_math.usage_cost(prices, 1000, 100, 900)
+    expected = 1000 * 0.00001 + 100 * 0.00003
+    assert cost == pytest.approx(expected)
+
+
+def test_usage_cost_clamps_cached_to_prompt():
+    prices = ModelPrices(input=0.00001, output=0.0, cache_read=0.0)
+    cost = billing_math.usage_cost(prices, 500, 0, 9000)
+    assert cost == pytest.approx(0.0)
+
+
+def test_usage_cost_returns_none_when_unpriced():
+    assert billing_math.usage_cost(ModelPrices(input=0.001, output=None), 10, 5) is None
+
+
+def test_load_price_map_reads_cache_read_cost(tmp_path):
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "model_list:\n"
+        "  - model_name: openrouter/x\n"
+        "    litellm_params:\n"
+        "      input_cost_per_token: 0.00001\n"
+        "      output_cost_per_token: 0.00003\n"
+        "      cache_read_input_token_cost: 0.000001\n",
+        encoding="utf-8",
+    )
+    prices = billing_math.load_price_map(str(config))
+    assert prices["openrouter/x"].cache_read == 0.000001
+
+
 def test_raw_budget_applies_markup():
     assert billing_math.raw_budget_usd(1.0, 1.25) == pytest.approx(0.8)
     assert billing_math.raw_budget_usd(1.0, 0) == 1.0
@@ -465,6 +504,66 @@ def test_streaming_hook_cuts_off_when_budget_exceeded():
         gate.async_post_call_streaming_iterator_hook(None, _aiter(chunks), request_data)
     )
     assert len(result) == 1
+
+
+def _chunk_with_cost(text, response_cost, prompt_tokens, completion_tokens, cached):
+    return SimpleNamespace(
+        choices=[SimpleNamespace(delta=SimpleNamespace(content=text))],
+        usage=SimpleNamespace(
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            prompt_tokens_details=SimpleNamespace(cached_tokens=cached),
+        ),
+        _hidden_params={"response_cost": response_cost},
+    )
+
+
+def test_streaming_hook_reports_authoritative_response_cost(monkeypatch):
+    reported = {}
+
+    async def fake_report(user_id, amount, key):
+        reported["args"] = (user_id, amount, key)
+        return True
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "report_usage", fake_report)
+
+    gate = billing_gate.BillingGate()
+    final = _chunk_with_cost("done", 0.12, 40000, 500, 39000)
+    chunks = [_chunk("a"), final]
+    request_data = {"model": "openrouter/x", "litellm_call_id": "stream-1"}
+    key = SimpleNamespace(user_id="user_1")
+
+    _drain(
+        gate.async_post_call_streaming_iterator_hook(key, _aiter(chunks), request_data)
+    )
+
+    assert reported["args"] == ("user_1", 0.12, "usage_stream-1")
+
+
+def test_streaming_hook_fallback_cost_is_cache_aware(monkeypatch):
+    reported = {}
+
+    async def fake_report(user_id, amount, key):
+        reported["args"] = (user_id, amount, key)
+        return True
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "report_usage", fake_report)
+    prices = ModelPrices(input=0.00001, output=0.00003, cache_read=0.000001)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {"openrouter/x": prices})
+
+    gate = billing_gate.BillingGate()
+    final = _chunk_with_cost("done", 0, 1000, 100, 900)
+    request_data = {"model": "openrouter/x", "litellm_call_id": "stream-2"}
+    key = SimpleNamespace(user_id="user_1")
+
+    _drain(
+        gate.async_post_call_streaming_iterator_hook(key, _aiter([final]), request_data)
+    )
+
+    expected = billing_math.usage_cost(prices, 1000, 100, 900)
+    assert reported["args"] == ("user_1", pytest.approx(expected), "usage_stream-2")
 
 
 def test_streaming_hook_no_cutoff_without_output_price():
