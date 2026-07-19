@@ -1,0 +1,2 @@
+ALTER TABLE "chat_completions" ADD CONSTRAINT "chat_completions_chat_id_chats_id_fk" FOREIGN KEY ("chat_id") REFERENCES "public"."chats"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "chats" ADD CONSTRAINT "chats_user_id_users_workos_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("workos_id") ON DELETE cascade ON UPDATE no action;

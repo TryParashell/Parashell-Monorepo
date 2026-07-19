@@ -82,7 +82,9 @@ export const chats = pgTable(
   "chats",
   {
     id: varchar("id", { length: 255 }).primaryKey(),
-    userId: varchar("user_id", { length: 255 }).notNull(),
+    userId: varchar("user_id", { length: 255 })
+      .notNull()
+      .references(() => users.workosId, { onDelete: "cascade" }),
     name: varchar("name", { length: 255 }).notNull(),
     icon: varchar("icon", { length: 255 }).notNull(),
     starred: boolean("starred").default(false).notNull(),
@@ -106,7 +108,9 @@ export type NewChat = typeof chats.$inferInsert;
 export const chatCompletions = pgTable(
   "chat_completions",
   {
-    chatId: varchar("chat_id", { length: 255 }).notNull(),
+    chatId: varchar("chat_id", { length: 255 })
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
     id: varchar("id", { length: 255 }).notNull(),
     parentId: varchar("parent_id", { length: 255 }),
     position: integer("position").notNull(),
