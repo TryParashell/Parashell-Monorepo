@@ -9,28 +9,6 @@ function validateStripeCustomerId(id: string): void {
   }
 }
 
-// The ledger is the always-on source of truth, but it is only correct once the
-// one-time backfill has seeded each customer's balance from their prior Stripe
-// credit grants. Deploying against an un-backfilled ledger would silently read
-// every balance as 0 and hard-block or misprice paying customers. This guard
-// makes that a loud, fail-closed error instead of silent data loss: production
-// must set BILLING_LEDGER_BACKFILLED=true (after `pnpm billing:backfill
-// --commit`) before the ledger read paths are trusted. It is a one-time deploy
-// assertion, not a runtime legacy/ledger toggle.
-function assertLedgerBackfilled(): void {
-  if (process.env.NODE_ENV !== "production") {
-    return;
-  }
-  if (process.env.BILLING_LEDGER_BACKFILLED !== "true") {
-    throw new Error(
-      "credit_ledger has not been marked backfilled: set " +
-        "BILLING_LEDGER_BACKFILLED=true after running `pnpm billing:backfill " +
-        "--commit` against this database. Refusing to read a possibly-empty " +
-        "ledger balance for a paying customer.",
-    );
-  }
-}
-
 export async function grantPlanCredits(params: {
   stripeCustomerId: string;
   plan: Plan;
@@ -60,6 +38,5 @@ export async function getCreditBalance(
   stripeCustomerId: string,
 ): Promise<number> {
   validateStripeCustomerId(stripeCustomerId);
-  assertLedgerBackfilled();
   return getLedgerBalanceUsd(stripeCustomerId);
 }

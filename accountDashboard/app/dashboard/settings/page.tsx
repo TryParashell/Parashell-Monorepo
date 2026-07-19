@@ -6,16 +6,11 @@ import {
   differenceInYears,
 } from "date-fns";
 import { getUserByWorkosId } from "@/lib/user";
-import { getSubscriptionState, cycleIdFor } from "@/lib/subscription";
-import { getUnsettledOverageMicros, microsToUsd } from "@/lib/ledger";
-import { hasOpenSettlement } from "@/lib/overage-settlements";
+import { getSubscriptionState } from "@/lib/subscription";
 import { listCountries } from "@/lib/countries";
 import { listDeviceSessions } from "@/lib/sessions";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import { ProfileForm } from "./profile-form";
-import { OveragesCard } from "./overages-card";
-import { OverageSettlementPanel } from "./overage-settlement-panel";
-import { planAllowsOverages } from "@/lib/plans";
 import { DevicesTable } from "@/components/devices-table";
 import { SignOutCurrentButton } from "@/components/sign-out-current-button";
 import { SignOutAllSessionsButton } from "@/components/sign-out-all-sessions-button";
@@ -81,23 +76,6 @@ export default async function SettingsPage() {
   }
 
   const deviceSessions = await listDeviceSessions(accessToken);
-
-  const canManageOverages =
-    subscription.isActive && planAllowsOverages(subscription.planSlug);
-
-  let settlementPending = false;
-  let unsettledOverageUsd = 0;
-  if (dbUser?.stripeCustomerId) {
-    const [unsettledMicros, openSettlement] = await Promise.all([
-      getUnsettledOverageMicros(
-        dbUser.stripeCustomerId,
-        cycleIdFor(subscription),
-      ),
-      hasOpenSettlement(dbUser.stripeCustomerId),
-    ]);
-    unsettledOverageUsd = microsToUsd(unsettledMicros);
-    settlementPending = openSettlement;
-  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -172,22 +150,6 @@ export default async function SettingsPage() {
           </div>
         </CardContent>
       </Card>
-      <OveragesCard
-        initialEnabled={dbUser?.overagesEnabled ?? false}
-        initialLimitUsd={
-          dbUser?.monthlyOverageLimitMicros != null
-            ? Number(dbUser.monthlyOverageLimitMicros) / 1_000_000
-            : null
-        }
-        canManage={canManageOverages}
-        planName={planName}
-      />
-      {(canManageOverages || settlementPending) && (
-        <OverageSettlementPanel
-          overageUsedUsd={unsettledOverageUsd}
-          initialPending={settlementPending}
-        />
-      )}
       <Card>
         <CardHeader>
           <CardTitle>Devices</CardTitle>

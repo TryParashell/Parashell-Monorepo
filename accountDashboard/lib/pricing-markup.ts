@@ -16,19 +16,12 @@ export function getCreditMarkup(): number {
   return readMarkup("STRIPE_CREDIT_MARKUP", DEFAULT_CREDIT_MARKUP);
 }
 
-export function getOverageMarkup(): number {
-  return readMarkup("STRIPE_OVERAGE_MARKUP", getCreditMarkup());
-}
-
 export function computeBilledUsd(params: {
   rawUsd: number;
   balanceUsd: number;
   creditMarkup: number;
-  overageMarkup: number;
-  overagesEnabled: boolean;
 }): number {
-  const { rawUsd, balanceUsd, creditMarkup, overageMarkup, overagesEnabled } =
-    params;
+  const { rawUsd, balanceUsd, creditMarkup } = params;
 
   if (!Number.isFinite(rawUsd) || rawUsd <= 0) {
     return 0;
@@ -37,17 +30,7 @@ export function computeBilledUsd(params: {
   const remainingCredit = Math.max(balanceUsd, 0);
   const normalBilled = rawUsd * creditMarkup;
 
-  if (normalBilled <= remainingCredit) {
-    return normalBilled;
-  }
-
-  if (!overagesEnabled) {
-    return remainingCredit;
-  }
-
-  const rawCoveredByCredit = remainingCredit / creditMarkup;
-  const rawOverage = rawUsd - rawCoveredByCredit;
-  return remainingCredit + rawOverage * overageMarkup;
+  return normalBilled <= remainingCredit ? normalBilled : remainingCredit;
 }
 
 const MARKUP_SCALE = 1000;
@@ -56,24 +39,19 @@ export function computeBilledMicros(params: {
   rawMicros: bigint;
   balanceMicros: bigint;
   creditMarkup: number;
-  overageMarkup: number;
-  overagesEnabled: boolean;
 }): {
   billedMicros: bigint;
   creditPortionMicros: bigint;
-  overagePortionMicros: bigint;
 } {
-  const { rawMicros, overagesEnabled } = params;
+  const { rawMicros } = params;
   if (rawMicros <= 0n) {
     return {
       billedMicros: 0n,
       creditPortionMicros: 0n,
-      overagePortionMicros: 0n,
     };
   }
 
   const creditMarkup = BigInt(Math.round(params.creditMarkup * MARKUP_SCALE));
-  const overageMarkup = BigInt(Math.round(params.overageMarkup * MARKUP_SCALE));
   const balance = params.balanceMicros > 0n ? params.balanceMicros : 0n;
 
   const normalBilled = (rawMicros * creditMarkup) / BigInt(MARKUP_SCALE);
@@ -82,26 +60,11 @@ export function computeBilledMicros(params: {
     return {
       billedMicros: normalBilled,
       creditPortionMicros: normalBilled,
-      overagePortionMicros: 0n,
     };
   }
-
-  if (!overagesEnabled) {
-    return {
-      billedMicros: balance,
-      creditPortionMicros: balance,
-      overagePortionMicros: 0n,
-    };
-  }
-
-  const rawCoveredByCredit = (balance * BigInt(MARKUP_SCALE)) / creditMarkup;
-  const rawOverage =
-    rawMicros > rawCoveredByCredit ? rawMicros - rawCoveredByCredit : 0n;
-  const overagePortion = (rawOverage * overageMarkup) / BigInt(MARKUP_SCALE);
 
   return {
-    billedMicros: balance + overagePortion,
+    billedMicros: balance,
     creditPortionMicros: balance,
-    overagePortionMicros: overagePortion,
   };
 }

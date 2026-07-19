@@ -199,7 +199,6 @@ def test_pre_call_hook_caps_max_tokens_when_overages_off(monkeypatch):
     result = asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
 
     assert result["max_tokens"] == 949
-    assert result["ps_billing"]["overages_enabled"] is False
 
 
 def test_pre_call_hook_applies_credit_markup(monkeypatch):
@@ -241,20 +240,6 @@ def test_pre_call_hook_respects_smaller_existing_max_tokens(monkeypatch):
 
     result = asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
     assert result["max_tokens"] == 100
-
-
-def test_pre_call_hook_passthrough_when_overages_enabled(monkeypatch):
-    _patch_authorize(
-        monkeypatch,
-        {"allowed": True, "overagesEnabled": True, "balanceUsd": 0.0},
-    )
-    gate = billing_gate.BillingGate()
-    key = SimpleNamespace(user_id="user_1")
-    data = {"model": "openrouter/x", "messages": []}
-
-    result = asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
-    assert "max_tokens" not in result
-    assert "ps_billing" not in result
 
 
 def test_pre_call_hook_fail_open_when_billing_disabled(monkeypatch):
@@ -466,22 +451,11 @@ def test_streaming_hook_passthrough_without_billing_context():
     assert result == chunks
 
 
-def test_streaming_hook_passthrough_when_overages_enabled():
-    gate = billing_gate.BillingGate()
-    chunks = [_chunk("a" * 100), _chunk("b" * 100)]
-    request_data = {"ps_billing": {"overages_enabled": True}}
-    result = _drain(
-        gate.async_post_call_streaming_iterator_hook(None, _aiter(chunks), request_data)
-    )
-    assert result == chunks
-
-
 def test_streaming_hook_cuts_off_when_budget_exceeded():
     gate = billing_gate.BillingGate()
     chunks = [_chunk("aaaa"), _chunk("bbbb"), _chunk("cccc")]
     request_data = {
         "ps_billing": {
-            "overages_enabled": False,
             "raw_budget_usd": 0.001,
             "input_cost": 0.0,
             "output_cost_per_token": 0.001,
@@ -498,7 +472,6 @@ def test_streaming_hook_no_cutoff_without_output_price():
     chunks = [_chunk("aaaa"), _chunk("bbbb")]
     request_data = {
         "ps_billing": {
-            "overages_enabled": False,
             "raw_budget_usd": 0.0,
             "input_cost": 0.0,
             "output_cost_per_token": 0.0,
@@ -747,21 +720,6 @@ def test_pre_call_hook_rejects_unpriced_model(monkeypatch):
         asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
     assert excinfo.value.status_code == 502
     assert excinfo.value.detail["error"]["code"] == "model_not_priced"
-
-
-def test_pre_call_hook_unpriced_model_allowed_with_overages(monkeypatch):
-    _patch_authorize(
-        monkeypatch,
-        {"allowed": True, "overagesEnabled": True, "balanceUsd": 0.0},
-    )
-    monkeypatch.setattr(billing_gate, "_price_map", lambda: {})
-    gate = billing_gate.BillingGate()
-    key = SimpleNamespace(user_id="user_1")
-    data = {"model": "openrouter/unknown", "messages": []}
-
-    result = asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
-    assert "max_tokens" not in result
-    assert "ps_billing" not in result
 
 
 def test_pre_call_hook_responses_uses_max_output_tokens(monkeypatch):

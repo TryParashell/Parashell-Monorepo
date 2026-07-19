@@ -10,52 +10,24 @@ describe("computeBilledUsd", () => {
       rawUsd: 0.1,
       balanceUsd: 100,
       creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      overagesEnabled: false,
     });
     assert.ok(Math.abs(billed - 0.125) < 1e-9);
   });
 
-  it("applies the overage markup once credits are exhausted", () => {
-    const billed = markup.computeBilledUsd({
-      rawUsd: 0.1,
-      balanceUsd: 0,
-      creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      overagesEnabled: true,
-    });
-    assert.ok(Math.abs(billed - 0.15) < 1e-9);
-  });
-
-  it("splits a completion straddling the credit boundary", () => {
+  it("never bills past the balance once credits run low", () => {
     const billed = markup.computeBilledUsd({
       rawUsd: 0.2,
       balanceUsd: 0.125,
       creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      overagesEnabled: true,
-    });
-    assert.ok(Math.abs(billed - 0.275) < 1e-9);
-  });
-
-  it("never bills past the balance when overages are disabled", () => {
-    const billed = markup.computeBilledUsd({
-      rawUsd: 0.2,
-      balanceUsd: 0.125,
-      creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      overagesEnabled: false,
     });
     assert.ok(Math.abs(billed - 0.125) < 1e-9);
   });
 
-  it("bills nothing beyond an exhausted balance when overages are disabled", () => {
+  it("bills nothing beyond an exhausted balance", () => {
     const billed = markup.computeBilledUsd({
       rawUsd: 0.1,
       balanceUsd: 0,
       creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      overagesEnabled: false,
     });
     assert.equal(billed, 0);
   });
@@ -66,15 +38,12 @@ describe("computeBilledUsd", () => {
         rawUsd: 0,
         balanceUsd: 10,
         creditMarkup: 1.25,
-        overageMarkup: 1.5,
-        overagesEnabled: true,
       }),
       0,
     );
   });
 });
 
-const M = 1_000_000n;
 const usd = (n) => BigInt(Math.round(n * 1_000_000));
 
 describe("computeBilledMicros (integer ledger split)", () => {
@@ -83,50 +52,19 @@ describe("computeBilledMicros (integer ledger split)", () => {
       rawMicros: usd(0.1),
       balanceMicros: usd(100),
       creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      overagesEnabled: false,
     });
     assert.equal(r.billedMicros, usd(0.125));
     assert.equal(r.creditPortionMicros, usd(0.125));
-    assert.equal(r.overagePortionMicros, 0n);
   });
 
-  it("applies the overage markup once credits are exhausted", () => {
-    const r = markup.computeBilledMicros({
-      rawMicros: usd(0.1),
-      balanceMicros: 0n,
-      creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      overagesEnabled: true,
-    });
-    assert.equal(r.billedMicros, usd(0.15));
-    assert.equal(r.creditPortionMicros, 0n);
-    assert.equal(r.overagePortionMicros, usd(0.15));
-  });
-
-  it("splits a completion straddling the credit boundary", () => {
+  it("caps the debit at the remaining balance", () => {
     const r = markup.computeBilledMicros({
       rawMicros: usd(0.2),
       balanceMicros: usd(0.125),
       creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      overagesEnabled: true,
-    });
-    assert.equal(r.billedMicros, usd(0.275));
-    assert.equal(r.creditPortionMicros, usd(0.125));
-    assert.equal(r.overagePortionMicros, usd(0.15));
-  });
-
-  it("never bills past the balance when overages are disabled", () => {
-    const r = markup.computeBilledMicros({
-      rawMicros: usd(0.2),
-      balanceMicros: usd(0.125),
-      creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      overagesEnabled: false,
     });
     assert.equal(r.billedMicros, usd(0.125));
-    assert.equal(r.overagePortionMicros, 0n);
+    assert.equal(r.creditPortionMicros, usd(0.125));
   });
 
   it("returns zero for non-positive raw cost", () => {
@@ -134,8 +72,6 @@ describe("computeBilledMicros (integer ledger split)", () => {
       rawMicros: 0n,
       balanceMicros: usd(10),
       creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      overagesEnabled: true,
     });
     assert.equal(r.billedMicros, 0n);
   });
@@ -147,11 +83,8 @@ describe("computeBilledMicros (integer ledger split)", () => {
         rawMicros: usd(0.000001),
         balanceMicros: usd(100),
         creditMarkup: 1.25,
-        overageMarkup: 1.5,
-        overagesEnabled: false,
       }).billedMicros;
     }
     assert.equal(total, 1000n);
-    void M;
   });
 });

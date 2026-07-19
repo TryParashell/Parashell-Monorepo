@@ -42,34 +42,6 @@ function buildPredicate(text, boundValues) {
     );
     if (customer && row.stripeCustomerId !== customer) return false;
 
-    const bothOverageTypes = /'overage_debit',\s*'overage_settlement'/.test(
-      text,
-    );
-    if (bothOverageTypes && /NOT IN/i.test(text)) {
-      if (
-        row.entryType === "overage_debit" ||
-        row.entryType === "overage_settlement"
-      ) {
-        return false;
-      }
-    } else if (bothOverageTypes) {
-      if (
-        row.entryType !== "overage_debit" &&
-        row.entryType !== "overage_settlement"
-      ) {
-        return false;
-      }
-    } else if (/'overage_debit'/.test(text) && /<>|!=/.test(text)) {
-      if (row.entryType === "overage_debit") return false;
-    } else if (/'overage_debit'/.test(text)) {
-      if (row.entryType !== "overage_debit") return false;
-    }
-    if (/\{idempotency_key\}.*IN/i.test(text)) {
-      const keys = vals.filter(
-        (v) => typeof v === "string" && !v.startsWith("cus_"),
-      );
-      return keys.includes(row.idempotencyKey);
-    }
     if (/\{idempotency_key\}\s*=/i.test(text)) {
       const key = vals.find(
         (v) => typeof v === "string" && !v.startsWith("cus_"),
@@ -153,31 +125,6 @@ function fakeDb() {
     select(fields) {
       return makeSelect(fields);
     },
-    update() {
-      let mergeMetered = false;
-      const chain = {
-        set(values) {
-          // The metered flag update passes a sql`...|| '{"metered": true}'`
-          // expression for metadata; detect it structurally.
-          if (values && values.metadata) mergeMetered = true;
-          return chain;
-        },
-        where(c) {
-          chain._cond = c;
-          return chain;
-        },
-        returning() {
-          const matched = rows.filter(chain._cond.predicate);
-          for (const r of matched) {
-            if (mergeMetered) {
-              r.metadata = { ...(r.metadata ?? {}), metered: true };
-            }
-          }
-          return Promise.resolve(matched.map((r) => ({ id: r.id })));
-        },
-      };
-      return chain;
-    },
     insert() {
       return {
         values(values) {
@@ -244,9 +191,7 @@ describe("ledger core", () => {
       stripeCustomerId: "cus_a",
       rawMicros: ledger.usdToMicros(5),
       creditMarkup: 1,
-      overageMarkup: 1,
       idempotencyKey: "call_1",
-      overagesEnabled: false,
     });
     assert.equal(await ledger.getLedgerBalanceUsd("cus_a"), 15);
   });
@@ -274,17 +219,13 @@ describe("ledger core", () => {
       stripeCustomerId: "cus_c",
       rawMicros: ledger.usdToMicros(4),
       creditMarkup: 1,
-      overageMarkup: 1,
       idempotencyKey: "same_call",
-      overagesEnabled: false,
     });
     const replay = await ledger.debitUsage({
       stripeCustomerId: "cus_c",
       rawMicros: ledger.usdToMicros(4),
       creditMarkup: 1,
-      overageMarkup: 1,
       idempotencyKey: "same_call",
-      overagesEnabled: false,
     });
     assert.equal(first.applied, true);
     assert.equal(replay.applied, false);
@@ -292,7 +233,7 @@ describe("ledger core", () => {
     assert.equal(await ledger.getLedgerBalanceUsd("cus_c"), 6);
   });
 
-  it("hard-caps the debit to balance when overages are disabled", async () => {
+  it("hard-caps the debit to the remaining balance", async () => {
     await ledger.grantCredits({
       stripeCustomerId: "cus_d",
       amountMicros: ledger.usdToMicros(3),
@@ -302,36 +243,10 @@ describe("ledger core", () => {
       stripeCustomerId: "cus_d",
       rawMicros: ledger.usdToMicros(10),
       creditMarkup: 1,
-      overageMarkup: 1,
       idempotencyKey: "c",
-      overagesEnabled: false,
     });
     assert.equal(ledger.microsToUsd(res.creditDebitMicros), 3);
-    assert.equal(ledger.microsToUsd(res.overageMicros), 0);
     assert.equal(await ledger.getLedgerBalanceUsd("cus_d"), 0);
-  });
-
-  it("records the beyond-balance portion as overage when overages are enabled", async () => {
-    await ledger.grantCredits({
-      stripeCustomerId: "cus_e",
-      amountMicros: ledger.usdToMicros(3),
-      idempotencyKey: "g",
-    });
-    const res = await ledger.debitUsage({
-      stripeCustomerId: "cus_e",
-      rawMicros: ledger.usdToMicros(10),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "c",
-      overagesEnabled: true,
-    });
-    assert.equal(ledger.microsToUsd(res.creditDebitMicros), 3);
-    assert.equal(ledger.microsToUsd(res.overageMicros), 7);
-    assert.equal(await ledger.getLedgerBalanceUsd("cus_e"), 0);
-    assert.equal(
-      ledger.microsToUsd(await ledger.getOverageTotalMicros("cus_e")),
-      7,
-    );
   });
 
   it("expires the remaining balance at cycle end (rollover off)", async () => {
@@ -364,17 +279,13 @@ describe("ledger core", () => {
       stripeCustomerId: "cus_g",
       rawMicros: ledger.usdToMicros(8),
       creditMarkup: 1,
-      overageMarkup: 1,
       idempotencyKey: "c1",
-      overagesEnabled: false,
     });
     const second = await ledger.debitUsage({
       stripeCustomerId: "cus_g",
       rawMicros: ledger.usdToMicros(8),
       creditMarkup: 1,
-      overageMarkup: 1,
       idempotencyKey: "c2",
-      overagesEnabled: false,
     });
     assert.equal(ledger.microsToUsd(first.creditDebitMicros), 8);
     assert.equal(ledger.microsToUsd(second.creditDebitMicros), 2);
@@ -391,80 +302,10 @@ describe("ledger core", () => {
       stripeCustomerId: "cus_h",
       rawMicros: ledger.usdToMicros(4),
       creditMarkup: 1.25,
-      overageMarkup: 1.5,
       idempotencyKey: "c",
-      overagesEnabled: true,
     });
     assert.equal(ledger.microsToUsd(res.creditDebitMicros), 5);
-    assert.equal(ledger.microsToUsd(res.overageMicros), 0);
     assert.equal(await ledger.getLedgerBalanceUsd("cus_h"), 15);
-  });
-});
-
-describe("ledger debit prices under the lock (concurrency repricing)", () => {
-  beforeEach(() => {
-    state.db = fakeDb();
-  });
-
-  it("a later debit reprices its spillover at the overage markup, not credit", async () => {
-    await ledger.grantCredits({
-      stripeCustomerId: "cus_race",
-      amountMicros: ledger.usdToMicros(10),
-      idempotencyKey: "g",
-    });
-
-    const a = await ledger.debitUsage({
-      stripeCustomerId: "cus_race",
-      rawMicros: ledger.usdToMicros(8),
-      creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      idempotencyKey: "A",
-      overagesEnabled: true,
-    });
-    assert.equal(ledger.microsToUsd(a.creditDebitMicros), 10);
-    assert.equal(ledger.microsToUsd(a.overageMicros), 0);
-
-    const b = await ledger.debitUsage({
-      stripeCustomerId: "cus_race",
-      rawMicros: ledger.usdToMicros(6),
-      creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      idempotencyKey: "B",
-      overagesEnabled: true,
-    });
-    assert.equal(ledger.microsToUsd(b.creditDebitMicros), 0);
-    assert.equal(ledger.microsToUsd(b.overageMicros), 9);
-    assert.equal(await ledger.getLedgerBalanceUsd("cus_race"), 0);
-  });
-
-  it("a later debit reprices a partial spillover across the credit boundary", async () => {
-    await ledger.grantCredits({
-      stripeCustomerId: "cus_race2",
-      amountMicros: ledger.usdToMicros(10),
-      idempotencyKey: "g",
-    });
-
-    await ledger.debitUsage({
-      stripeCustomerId: "cus_race2",
-      rawMicros: ledger.usdToMicros(7.2),
-      creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      idempotencyKey: "A",
-      overagesEnabled: true,
-    });
-    assert.equal(await ledger.getLedgerBalanceUsd("cus_race2"), 1);
-
-    const b = await ledger.debitUsage({
-      stripeCustomerId: "cus_race2",
-      rawMicros: ledger.usdToMicros(4),
-      creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      idempotencyKey: "B",
-      overagesEnabled: true,
-    });
-    assert.equal(ledger.microsToUsd(b.creditDebitMicros), 1);
-    assert.equal(ledger.microsToUsd(b.overageMicros), 4.8);
-    assert.equal(await ledger.getLedgerBalanceUsd("cus_race2"), 0);
   });
 });
 
@@ -564,7 +405,7 @@ describe("ledger renews a cycle atomically (expire + grant in one txn)", () => {
     );
   });
 
-  it("in-cycle usage after renewal is never mispriced as overage", async () => {
+  it("in-cycle usage after renewal is priced against the fresh balance", async () => {
     await ledger.grantCredits({
       stripeCustomerId: "cus_gap",
       amountMicros: ledger.usdToMicros(10),
@@ -581,17 +422,11 @@ describe("ledger renews a cycle atomically (expire + grant in one txn)", () => {
       stripeCustomerId: "cus_gap",
       rawMicros: ledger.usdToMicros(5),
       creditMarkup: 1,
-      overageMarkup: 1.5,
       idempotencyKey: "post_renew",
-      overagesEnabled: true,
+      cycleId: "sub_gap:2026",
     });
     assert.equal(ledger.microsToUsd(debit.creditDebitMicros), 5);
-    assert.equal(ledger.microsToUsd(debit.overageMicros), 0);
     assert.equal(await ledger.getLedgerBalanceUsd("cus_gap"), 15);
-    assert.equal(
-      ledger.microsToUsd(await ledger.getOverageTotalMicros("cus_gap")),
-      0,
-    );
   });
 });
 
@@ -651,9 +486,7 @@ describe("ledger debit is idempotent under concurrent same-key retries", () => {
         stripeCustomerId: "cus_retry",
         rawMicros: ledger.usdToMicros(4),
         creditMarkup: 1.25,
-        overageMarkup: 1.5,
         idempotencyKey: "dup",
-        overagesEnabled: true,
       });
 
     const gate = db.__armInsertPause();
@@ -668,7 +501,6 @@ describe("ledger debit is idempotent under concurrent same-key retries", () => {
     const a = await aPromise;
     assert.equal(a.applied, false);
     assert.equal(ledger.microsToUsd(a.creditDebitMicros), 5);
-    assert.equal(ledger.microsToUsd(a.overageMicros), 0);
 
     assert.equal(await ledger.getLedgerBalanceUsd("cus_retry"), 5);
   });
@@ -684,17 +516,13 @@ describe("ledger debit is idempotent under concurrent same-key retries", () => {
       stripeCustomerId: "cus_retry2",
       rawMicros: ledger.usdToMicros(2),
       creditMarkup: 1,
-      overageMarkup: 1,
       idempotencyKey: "same",
-      overagesEnabled: false,
     });
     const dup = await ledger.debitUsage({
       stripeCustomerId: "cus_retry2",
       rawMicros: ledger.usdToMicros(2),
       creditMarkup: 1,
-      overageMarkup: 1,
       idempotencyKey: "same",
-      overagesEnabled: false,
     });
     assert.equal(first.applied, true);
     assert.equal(dup.applied, false);
@@ -738,298 +566,10 @@ describe("ledger debit is idempotent under concurrent same-key retries", () => {
       stripeCustomerId: "cus_conflict",
       rawMicros: ledger.usdToMicros(3),
       creditMarkup: 1,
-      overageMarkup: 1,
       idempotencyKey: "race",
-      overagesEnabled: false,
     });
     assert.equal(res.applied, false);
     assert.equal(ledger.microsToUsd(res.creditDebitMicros), 2);
-    assert.equal(ledger.microsToUsd(res.overageMicros), 0);
     assert.equal(await ledger.getLedgerBalanceUsd("cus_conflict"), 8);
-  });
-});
-
-describe("ledger enforces the on-demand spend limit", () => {
-  beforeEach(() => {
-    state.db = fakeDb();
-  });
-
-  it("caps overage at the remaining spend-limit headroom for the cycle", async () => {
-    const res = await ledger.debitUsage({
-      stripeCustomerId: "cus_lim",
-      rawMicros: ledger.usdToMicros(6),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "c1",
-      overagesEnabled: true,
-      overageLimitMicros: ledger.usdToMicros(4),
-      cycleId: "sub_lim:2026",
-    });
-    assert.equal(ledger.microsToUsd(res.overageMicros), 4);
-    assert.equal(ledger.microsToUsd(res.overageBlockedMicros), 2);
-    assert.equal(
-      ledger.microsToUsd(
-        await ledger.getOverageTotalMicros("cus_lim", "sub_lim:2026"),
-      ),
-      4,
-    );
-  });
-
-  it("counts prior cycle overage against the headroom", async () => {
-    await ledger.debitUsage({
-      stripeCustomerId: "cus_lim2",
-      rawMicros: ledger.usdToMicros(3),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "c1",
-      overagesEnabled: true,
-      overageLimitMicros: ledger.usdToMicros(4),
-      cycleId: "sub_lim2:2026",
-    });
-    const res = await ledger.debitUsage({
-      stripeCustomerId: "cus_lim2",
-      rawMicros: ledger.usdToMicros(3),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "c2",
-      overagesEnabled: true,
-      overageLimitMicros: ledger.usdToMicros(4),
-      cycleId: "sub_lim2:2026",
-    });
-    assert.equal(ledger.microsToUsd(res.overageMicros), 1);
-    assert.equal(ledger.microsToUsd(res.overageBlockedMicros), 2);
-  });
-
-  it("blocks all overage once the limit is already reached", async () => {
-    await ledger.debitUsage({
-      stripeCustomerId: "cus_lim3",
-      rawMicros: ledger.usdToMicros(4),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "c1",
-      overagesEnabled: true,
-      overageLimitMicros: ledger.usdToMicros(4),
-      cycleId: "sub_lim3:2026",
-    });
-    const res = await ledger.debitUsage({
-      stripeCustomerId: "cus_lim3",
-      rawMicros: ledger.usdToMicros(2),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "c2",
-      overagesEnabled: true,
-      overageLimitMicros: ledger.usdToMicros(4),
-      cycleId: "sub_lim3:2026",
-    });
-    assert.equal(ledger.microsToUsd(res.overageMicros), 0);
-    assert.equal(ledger.microsToUsd(res.overageBlockedMicros), 2);
-  });
-
-  it("does not cap overage when no spend limit is set", async () => {
-    const res = await ledger.debitUsage({
-      stripeCustomerId: "cus_lim4",
-      rawMicros: ledger.usdToMicros(9),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "c1",
-      overagesEnabled: true,
-      overageLimitMicros: null,
-      cycleId: "sub_lim4:2026",
-    });
-    assert.equal(ledger.microsToUsd(res.overageMicros), 9);
-    assert.equal(ledger.microsToUsd(res.overageBlockedMicros), 0);
-  });
-});
-
-describe("ledger tracks overage meter state for idempotent retries", () => {
-  beforeEach(() => {
-    state.db = fakeDb();
-  });
-
-  it("a fresh debit reports overageAlreadyMetered=false", async () => {
-    const res = await ledger.debitUsage({
-      stripeCustomerId: "cus_m1",
-      rawMicros: ledger.usdToMicros(5),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "m1",
-      overagesEnabled: true,
-      overageLimitMicros: null,
-      cycleId: "sub_m1:2026",
-    });
-    assert.equal(res.applied, true);
-    assert.equal(res.overageAlreadyMetered, false);
-    assert.equal(ledger.microsToUsd(res.overageMicros), 5);
-  });
-
-  it("replay after metering reports overageAlreadyMetered=true", async () => {
-    await ledger.debitUsage({
-      stripeCustomerId: "cus_m2",
-      rawMicros: ledger.usdToMicros(5),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "m2",
-      overagesEnabled: true,
-      overageLimitMicros: null,
-      cycleId: "sub_m2:2026",
-    });
-    const marked = await ledger.markOverageMetered({
-      stripeCustomerId: "cus_m2",
-      idempotencyKey: "m2",
-    });
-    assert.equal(marked.updated, true);
-
-    const replay = await ledger.debitUsage({
-      stripeCustomerId: "cus_m2",
-      rawMicros: ledger.usdToMicros(5),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "m2",
-      overagesEnabled: true,
-      overageLimitMicros: null,
-      cycleId: "sub_m2:2026",
-    });
-    assert.equal(replay.applied, false);
-    assert.equal(replay.overageAlreadyMetered, true);
-    assert.equal(ledger.microsToUsd(replay.overageMicros), 5);
-  });
-
-  it("replay of a recorded-but-unmetered overage stays overageAlreadyMetered=false", async () => {
-    // Simulates a debit that committed but whose meter call failed (never
-    // flagged). The retry must remain un-metered so the route re-meters it.
-    await ledger.debitUsage({
-      stripeCustomerId: "cus_m3",
-      rawMicros: ledger.usdToMicros(5),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "m3",
-      overagesEnabled: true,
-      overageLimitMicros: null,
-      cycleId: "sub_m3:2026",
-    });
-    const replay = await ledger.debitUsage({
-      stripeCustomerId: "cus_m3",
-      rawMicros: ledger.usdToMicros(5),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "m3",
-      overagesEnabled: true,
-      overageLimitMicros: null,
-      cycleId: "sub_m3:2026",
-    });
-    assert.equal(replay.applied, false);
-    assert.equal(replay.overageAlreadyMetered, false);
-  });
-
-  it("markOverageMetered is a no-op when no overage entry exists", async () => {
-    const res = await ledger.markOverageMetered({
-      stripeCustomerId: "cus_none",
-      idempotencyKey: "nope",
-    });
-    assert.equal(res.updated, false);
-  });
-});
-
-describe("ledger overage settlement", () => {
-  beforeEach(() => {
-    state.db = fakeDb();
-  });
-
-  it("nets a settlement against gross overage for the unsettled total", async () => {
-    await ledger.grantCredits({
-      stripeCustomerId: "cus_s",
-      amountMicros: ledger.usdToMicros(3),
-      idempotencyKey: "g",
-    });
-    await ledger.debitUsage({
-      stripeCustomerId: "cus_s",
-      rawMicros: ledger.usdToMicros(10),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "c1",
-      overagesEnabled: true,
-      cycleId: "sub_s:2026",
-    });
-
-    assert.equal(
-      ledger.microsToUsd(
-        await ledger.getOverageTotalMicros("cus_s", "sub_s:2026"),
-      ),
-      7,
-    );
-    assert.equal(
-      ledger.microsToUsd(
-        await ledger.getUnsettledOverageMicros("cus_s", "sub_s:2026"),
-      ),
-      7,
-    );
-
-    await ledger.recordOverageSettlement({
-      stripeCustomerId: "cus_s",
-      settledMicros: ledger.usdToMicros(7),
-      idempotencyKey: "settle_1",
-      cycleId: "sub_s:2026",
-    });
-
-    assert.equal(
-      ledger.microsToUsd(
-        await ledger.getOverageTotalMicros("cus_s", "sub_s:2026"),
-      ),
-      7,
-    );
-    assert.equal(
-      ledger.microsToUsd(
-        await ledger.getUnsettledOverageMicros("cus_s", "sub_s:2026"),
-      ),
-      0,
-    );
-    assert.equal(await ledger.getLedgerBalanceUsd("cus_s"), 0);
-  });
-
-  it("restores overage headroom after settlement so new overage is allowed", async () => {
-    const limit = ledger.usdToMicros(4);
-    await ledger.debitUsage({
-      stripeCustomerId: "cus_h",
-      rawMicros: ledger.usdToMicros(4),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "c1",
-      overagesEnabled: true,
-      overageLimitMicros: limit,
-      cycleId: "sub_h:2026",
-    });
-
-    const blocked = await ledger.debitUsage({
-      stripeCustomerId: "cus_h",
-      rawMicros: ledger.usdToMicros(2),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "c2",
-      overagesEnabled: true,
-      overageLimitMicros: limit,
-      cycleId: "sub_h:2026",
-    });
-    assert.equal(ledger.microsToUsd(blocked.overageMicros), 0);
-    assert.equal(ledger.microsToUsd(blocked.overageBlockedMicros), 2);
-
-    await ledger.recordOverageSettlement({
-      stripeCustomerId: "cus_h",
-      settledMicros: limit,
-      idempotencyKey: "settle_h",
-      cycleId: "sub_h:2026",
-    });
-
-    const allowed = await ledger.debitUsage({
-      stripeCustomerId: "cus_h",
-      rawMicros: ledger.usdToMicros(2),
-      creditMarkup: 1,
-      overageMarkup: 1,
-      idempotencyKey: "c3",
-      overagesEnabled: true,
-      overageLimitMicros: limit,
-      cycleId: "sub_h:2026",
-    });
-    assert.equal(ledger.microsToUsd(allowed.overageMicros), 2);
-    assert.equal(ledger.microsToUsd(allowed.overageBlockedMicros), 0);
   });
 });

@@ -58,7 +58,7 @@ no side effect.
   including the `$0` invoice of the free (Hobby) plan, while ignoring proration and
   one-off invoices.
 - The plan is resolved from the subscription's line-item price ids. If no managed plan
-  matches (for example an overage-only invoice), no credits are granted.
+  matches, no credits are granted.
 - Credits are issued as a `promotional`, `monetary` grant in USD, scoped to `metered`
   prices (matching the balance read in `lib/credits.ts`), and expire at the
   subscription's current period end so each cycle's allotment resets rather than

@@ -9,9 +9,6 @@ export type Plan = {
   highlighted: boolean;
 };
 
-export const STRIPE_OVERAGE_PRICE_ID =
-  process.env.STRIPE_OVERAGE_PRICE_ID ?? "";
-
 export const PLANS: Plan[] = [
   {
     name: "Hobby",
@@ -36,7 +33,6 @@ export const PLANS: Plan[] = [
     includedCredits: 20,
     features: [
       "$20 in credits per month",
-      "Pay-as-you-go overage",
       "Access to frontier models",
       "50 Parametric exports",
     ],
@@ -51,7 +47,6 @@ export const PLANS: Plan[] = [
     includedCredits: 50,
     features: [
       "$50 in credits per month",
-      "Pay-as-you-go overage",
       "Access to frontier models",
       "200 Parametric exports",
     ],
@@ -66,7 +61,6 @@ export const PLANS: Plan[] = [
     includedCredits: 200,
     features: [
       "$200 in credits per month",
-      "Pay-as-you-go overage",
       "Access to frontier models",
       "Unlimited Parametric exports",
       "48hr bug SLA",
@@ -84,8 +78,4 @@ export function getPlanBySlug(slug: string): Plan | undefined {
 export function getPlanByStripePriceId(priceId: string): Plan | undefined {
   if (!priceId) return undefined;
   return PLANS.find((p) => p.stripePriceId && p.stripePriceId === priceId);
-}
-
-export function planAllowsOverages(slug: string): boolean {
-  return slug !== "free";
 }

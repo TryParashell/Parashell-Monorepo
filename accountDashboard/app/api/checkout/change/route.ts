@@ -6,8 +6,6 @@ import { getStripe } from "@/lib/stripe";
 import { getUserByWorkosId } from "@/lib/user";
 import { getSubscriptionState } from "@/lib/subscription";
 import { PLANS } from "@/lib/plans";
-import { ensureOverageItem } from "@/lib/overage-item";
-import { microsToUsd } from "@/lib/ledger";
 
 const PLAN_ORDER = ["free", "pro", "power", "ultra"];
 
@@ -126,30 +124,6 @@ export async function GET(request: NextRequest) {
       quantity: 1,
     },
   ];
-
-  try {
-    const configuredLimitUsd =
-      dbUser.monthlyOverageLimitMicros != null
-        ? microsToUsd(dbUser.monthlyOverageLimitMicros)
-        : null;
-    const overageReady = await ensureOverageItem(
-      subscription.subscriptionId,
-      targetPlan.slug,
-      configuredLimitUsd,
-    );
-    if (!overageReady) {
-      throw new Error("Overage billing is not configured");
-    }
-  } catch (err) {
-    console.error(
-      `[plan-change] Failed to configure overage controls for user ${user.id}:`,
-      err instanceof Error ? err.message : err,
-    );
-    return NextResponse.json(
-      { error: "Failed to configure overage billing" },
-      { status: 500 },
-    );
-  }
 
   try {
     await stripe.subscriptions.update(

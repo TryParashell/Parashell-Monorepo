@@ -141,48 +141,6 @@ export async function setUserStripeCustomerId(
   return result[0] ?? null;
 }
 
-export async function setOveragesEnabled(workosId: string, enabled: boolean) {
-  if (!workosId) {
-    throw new Error("workosId is required to update overages preference");
-  }
-
-  const db = await getDb();
-  const result = await db
-    .update(users)
-    .set({
-      overagesEnabled: enabled,
-      updatedAt: new Date(),
-    })
-    .where(eq(users.workosId, workosId))
-    .returning();
-
-  return result[0] ?? null;
-}
-
-export async function setMonthlyOverageLimitMicros(
-  workosId: string,
-  limitMicros: bigint | null,
-) {
-  if (!workosId) {
-    throw new Error("workosId is required to update the spend limit");
-  }
-  if (limitMicros !== null && limitMicros < 0n) {
-    throw new Error("spend limit must be zero or a positive amount");
-  }
-
-  const db = await getDb();
-  const result = await db
-    .update(users)
-    .set({
-      monthlyOverageLimitMicros: limitMicros,
-      updatedAt: new Date(),
-    })
-    .where(eq(users.workosId, workosId))
-    .returning();
-
-  return result[0] ?? null;
-}
-
 export async function linkStripeCustomer(
   workosId: string,
   stripeCustomerId: string,

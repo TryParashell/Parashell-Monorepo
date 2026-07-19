@@ -16,11 +16,7 @@ const calls = {
   renewCycle: [],
   expireBalance: [],
   grantPlanCredits: [],
-  ensureOverageItem: [],
-  recordOverageSettlement: [],
-  markSettlement: [],
-  meterIdentifiers: [],
-  canceledMeterEvents: [],
+  linkStripeCustomer: [],
 };
 
 const eventState = { event: null };
@@ -57,7 +53,6 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
   },
   "@/lib/ledger": {
     usdToMicros: (usd) => BigInt(Math.round(usd * 1_000_000)),
-    microsToUsd: (m) => Number(m) / 1_000_000,
     renewCycle: async (p) => {
       calls.renewCycle.push(p);
       return { expiredMicros: 0n, grantedMicros: p.grantMicros };
@@ -66,41 +61,15 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
       calls.expireBalance.push(p);
       return { expiredMicros: 0n, applied: false };
     },
-    recordOverageSettlement: async (p) => {
-      calls.recordOverageSettlement.push(p);
-      return { inserted: true };
-    },
-    getMeteredOverageIdentifiers: async () => calls.meterIdentifiers,
-  },
-  "@/lib/billing-meter": {
-    cancelMeterEvents: async (ids) => {
-      calls.canceledMeterEvents.push(ids);
-    },
   },
   "@/lib/user": {
-    linkStripeCustomer: async () => {},
-    getUserByStripeCustomerId: async () => ({
-      stripeCustomerId: "cus_1",
-      monthlyOverageLimitMicros: null,
-    }),
-  },
-  "@/lib/overage-settlement": {
-    OVERAGE_SETTLEMENT_FLAG: "parashell_overage_settlement",
-  },
-  "@/lib/overage-settlements": {
-    markSettlementStatus: async (id, status) => {
-      calls.markSettlement.push([id, status]);
+    linkStripeCustomer: async (workosId, customerId) => {
+      calls.linkStripeCustomer.push([workosId, customerId]);
     },
   },
   "@/lib/stripe-webhook-events": {
     claimWebhookEvent: async () => "claimed",
     markWebhookEventProcessed: async () => {},
-  },
-  "@/lib/overage-item": {
-    ensureOverageItem: async (...args) => {
-      calls.ensureOverageItem.push(args);
-      return true;
-    },
   },
 });
 
@@ -116,11 +85,7 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
     calls.renewCycle = [];
     calls.expireBalance = [];
     calls.grantPlanCredits = [];
-    calls.ensureOverageItem = [];
-    calls.recordOverageSettlement = [];
-    calls.markSettlement = [];
-    calls.meterIdentifiers = ["led1", "led2"];
-    calls.canceledMeterEvents = [];
+    calls.linkStripeCustomer = [];
     process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
   });
 
@@ -178,7 +143,7 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
     );
   });
 
-  it("configures the paid plan threshold on subscription changes", async () => {
+  it("links the customer on a subscription change without granting credits", async () => {
     eventState.event = {
       id: "evt_subscription",
       type: "customer.subscription.created",
@@ -202,42 +167,12 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
 
     const res = await route.POST(invoicePaidRequest());
     assert.equal(res.status, 200);
-    assert.deepEqual(calls.ensureOverageItem, [["sub_1", "pro", null]]);
-  });
-
-  it("records and clears an overage settlement when its invoice is paid", async () => {
-    eventState.event = {
-      id: "evt_settle_paid",
-      type: "invoice.paid",
-      data: {
-        object: {
-          id: "in_settle_1",
-          customer: "cus_1",
-          billing_reason: "manual",
-          metadata: {
-            parashell_overage_settlement: "true",
-            settle_overage_micros: "7000000",
-            cycle_id: "sub_1:2026",
-          },
-        },
-      },
-    };
-    const res = await route.POST(invoicePaidRequest());
-    assert.equal(res.status, 200);
-    assert.equal(calls.recordOverageSettlement.length, 1);
-    assert.equal(calls.recordOverageSettlement[0].settledMicros, 7_000_000n);
-    assert.equal(calls.recordOverageSettlement[0].cycleId, "sub_1:2026");
-    assert.equal(
-      calls.recordOverageSettlement[0].idempotencyKey,
-      "overage_settle_in_settle_1",
-    );
-    assert.deepEqual(calls.markSettlement, [["in_settle_1", "paid"]]);
-    assert.deepEqual(calls.canceledMeterEvents, [["led1", "led2"]]);
+    assert.deepEqual(calls.linkStripeCustomer, [["user_1", "cus_1"]]);
     assert.equal(calls.renewCycle.length, 0);
     assert.equal(calls.grantPlanCredits.length, 0);
   });
 
-  it("ignores an invoice.paid without the settlement flag", async () => {
+  it("ignores a plain invoice.paid with no grant billing reason", async () => {
     eventState.event = {
       id: "evt_plain_paid",
       type: "invoice.paid",
@@ -252,25 +187,7 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
     };
     const res = await route.POST(invoicePaidRequest());
     assert.equal(res.status, 200);
-    assert.equal(calls.recordOverageSettlement.length, 0);
-    assert.equal(calls.markSettlement.length, 0);
-  });
-
-  it("marks the settlement voided when its invoice is voided", async () => {
-    eventState.event = {
-      id: "evt_settle_void",
-      type: "invoice.voided",
-      data: {
-        object: {
-          id: "in_settle_1",
-          customer: "cus_1",
-          metadata: { parashell_overage_settlement: "true" },
-        },
-      },
-    };
-    const res = await route.POST(invoicePaidRequest());
-    assert.equal(res.status, 200);
-    assert.deepEqual(calls.markSettlement, [["in_settle_1", "voided"]]);
-    assert.equal(calls.recordOverageSettlement.length, 0);
+    assert.equal(calls.renewCycle.length, 0);
+    assert.equal(calls.grantPlanCredits.length, 0);
   });
 });

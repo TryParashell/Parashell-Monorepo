@@ -47,7 +47,6 @@ const plans = [
     highlighted: false,
     features: [
       "$20 in credits per month",
-      "Pay-as-you-go overage",
       "Access to frontier models",
       "50 Parametric exports",
     ],
@@ -61,7 +60,6 @@ const plans = [
     highlighted: true,
     features: [
       "$50 in credits per month",
-      "Pay-as-you-go overage",
       "Access to frontier models",
       "200 Parametric exports",
     ],
@@ -75,7 +73,6 @@ const plans = [
     highlighted: false,
     features: [
       "$200 in credits per month",
-      "Pay-as-you-go overage",
       "Access to frontier models",
       "Unlimited Parametric exports",
       "48hr bug SLA",
@@ -323,11 +320,7 @@ describe("billing plan economics and Stripe identifiers", () => {
     });
   }
 
-  for (const lookup of [
-    "getPlanBySlug",
-    "getPlanByStripePriceId",
-    "STRIPE_OVERAGE_PRICE_ID",
-  ]) {
+  for (const lookup of ["getPlanBySlug", "getPlanByStripePriceId"]) {
     it(`exports ${lookup}`, () => {
       assert.match(source, new RegExp(`export (?:function|const) ${lookup}`));
     });
@@ -408,13 +401,6 @@ describe("API route auth, error, cache, and redirect contracts", () => {
       });
     }
   }
-
-  it("checkout includes overage only for paid plans", () => {
-    assert.match(
-      read("accountDashboard/app/api/checkout/route.ts"),
-      /STRIPE_OVERAGE_PRICE_ID && plan\.slug !== "free"/,
-    );
-  });
 
   it("plan changes use Stripe subscription item updates rather than creating duplicate subscriptions", () => {
     const source = read("accountDashboard/app/api/checkout/change/route.ts");

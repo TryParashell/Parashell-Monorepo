@@ -4,27 +4,13 @@ import { loadTsModule } from "./support/load-ts-module.mjs";
 
 const markup = loadTsModule("accountDashboard/lib/pricing-markup.ts");
 const internalAuth = loadTsModule("accountDashboard/lib/internal-auth.ts");
-const meter = loadTsModule("accountDashboard/lib/billing-meter.ts");
 
 describe("computeBilledUsd edge cases", () => {
-  it("treats a negative balance as fully exhausted", () => {
+  it("bills nothing on a negative balance", () => {
     const billed = markup.computeBilledUsd({
       rawUsd: 0.1,
       balanceUsd: -5,
       creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      overagesEnabled: true,
-    });
-    assert.ok(Math.abs(billed - 0.15) < 1e-9);
-  });
-
-  it("bills nothing on a negative balance when overages are disabled", () => {
-    const billed = markup.computeBilledUsd({
-      rawUsd: 0.1,
-      balanceUsd: -5,
-      creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      overagesEnabled: false,
     });
     assert.equal(billed, 0);
   });
@@ -35,8 +21,6 @@ describe("computeBilledUsd edge cases", () => {
         rawUsd: -1,
         balanceUsd: 10,
         creditMarkup: 1.25,
-        overageMarkup: 1.5,
-        overagesEnabled: true,
       }),
       0,
     );
@@ -48,8 +32,6 @@ describe("computeBilledUsd edge cases", () => {
         rawUsd: Number.NaN,
         balanceUsd: 10,
         creditMarkup: 1.25,
-        overageMarkup: 1.5,
-        overagesEnabled: true,
       }),
       0,
     );
@@ -60,49 +42,36 @@ describe("computeBilledUsd edge cases", () => {
       rawUsd: 0.1,
       balanceUsd: 100,
       creditMarkup: 1,
-      overageMarkup: 1,
-      overagesEnabled: false,
     });
     assert.ok(Math.abs(billed - 0.1) < 1e-9);
   });
 
-  it("bills a large overage entirely at the overage rate when no credit", () => {
+  it("never bills past the remaining balance", () => {
     const billed = markup.computeBilledUsd({
       rawUsd: 40,
-      balanceUsd: 0,
+      balanceUsd: 0.125,
       creditMarkup: 1.25,
-      overageMarkup: 1.5,
-      overagesEnabled: true,
     });
-    assert.ok(Math.abs(billed - 60) < 1e-9);
+    assert.ok(Math.abs(billed - 0.125) < 1e-9);
   });
 });
 
 describe("markup env parsing", () => {
   const originalCredit = process.env.STRIPE_CREDIT_MARKUP;
-  const originalOverage = process.env.STRIPE_OVERAGE_MARKUP;
 
   afterEach(() => {
     if (originalCredit === undefined) delete process.env.STRIPE_CREDIT_MARKUP;
     else process.env.STRIPE_CREDIT_MARKUP = originalCredit;
-    if (originalOverage === undefined) delete process.env.STRIPE_OVERAGE_MARKUP;
-    else process.env.STRIPE_OVERAGE_MARKUP = originalOverage;
   });
 
   it("defaults when unset", () => {
     delete process.env.STRIPE_CREDIT_MARKUP;
-    delete process.env.STRIPE_OVERAGE_MARKUP;
     assert.equal(markup.getCreditMarkup(), 1.25);
-    // Overage markup falls back to the credit markup when unset, so a single
-    // configured markup applies to both credit and overage usage.
-    assert.equal(markup.getOverageMarkup(), 1.25);
   });
 
   it("reads a valid override", () => {
     process.env.STRIPE_CREDIT_MARKUP = "2";
-    process.env.STRIPE_OVERAGE_MARKUP = "3.5";
     assert.equal(markup.getCreditMarkup(), 2);
-    assert.equal(markup.getOverageMarkup(), 3.5);
   });
 
   it("falls back on non-numeric, below-one, and empty values", () => {
@@ -112,41 +81,6 @@ describe("markup env parsing", () => {
     assert.equal(markup.getCreditMarkup(), 1.25);
     process.env.STRIPE_CREDIT_MARKUP = "   ";
     assert.equal(markup.getCreditMarkup(), 1.25);
-  });
-});
-
-describe("usdToMeterUnits", () => {
-  const original = process.env.STRIPE_METER_UNITS_PER_USD;
-
-  afterEach(() => {
-    if (original === undefined) delete process.env.STRIPE_METER_UNITS_PER_USD;
-    else process.env.STRIPE_METER_UNITS_PER_USD = original;
-  });
-
-  it("preserves sub-cent usage at micro-dollar granularity by default", () => {
-    delete process.env.STRIPE_METER_UNITS_PER_USD;
-    assert.equal(meter.usdToMeterUnits(0.001), 1000);
-    assert.equal(meter.usdToMeterUnits(0.0000004), 0);
-    assert.equal(meter.usdToMeterUnits(0.0000006), 1);
-  });
-
-  it("returns zero for non-positive or non-finite amounts", () => {
-    assert.equal(meter.usdToMeterUnits(0), 0);
-    assert.equal(meter.usdToMeterUnits(-1), 0);
-    assert.equal(meter.usdToMeterUnits(Number.NaN), 0);
-  });
-
-  it("honors a configured units-per-usd scale", () => {
-    process.env.STRIPE_METER_UNITS_PER_USD = "100";
-    assert.equal(meter.getMeterUnitsPerUsd(), 100);
-    assert.equal(meter.usdToMeterUnits(0.25), 25);
-  });
-
-  it("falls back to the default for invalid scale values", () => {
-    process.env.STRIPE_METER_UNITS_PER_USD = "abc";
-    assert.equal(meter.getMeterUnitsPerUsd(), 1_000_000);
-    process.env.STRIPE_METER_UNITS_PER_USD = "0";
-    assert.equal(meter.getMeterUnitsPerUsd(), 1_000_000);
   });
 });
 

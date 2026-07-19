@@ -6,20 +6,9 @@ CREATE TABLE IF NOT EXISTS "users" (
   "country" varchar(2),
   "onboarding_completed_at" timestamp with time zone,
   "stripe_customer_id" varchar(255) UNIQUE,
-  "overages_enabled" boolean NOT NULL DEFAULT false,
-  "monthly_overage_limit_micros" bigint,
   "created_at" timestamp with time zone NOT NULL DEFAULT now(),
   "updated_at" timestamp with time zone NOT NULL DEFAULT now()
 );
-
-ALTER TABLE "users"
-  ADD COLUMN IF NOT EXISTS "overages_enabled" boolean NOT NULL DEFAULT false;
-
-ALTER TABLE "users"
-  ADD COLUMN IF NOT EXISTS "monthly_overage_limit_micros" bigint;
-
-ALTER TABLE "users"
-  DROP COLUMN IF EXISTS "overage_settlement_invoice_id";
 
 CREATE TABLE IF NOT EXISTS "stripe_webhook_events" (
   "id" varchar(255) PRIMARY KEY,
@@ -56,12 +45,6 @@ CREATE TABLE IF NOT EXISTS "chat_completions" (
   PRIMARY KEY ("chat_id", "id")
 );
 
-ALTER TABLE "chat_completions"
-  ADD COLUMN IF NOT EXISTS "is_deleted" boolean NOT NULL DEFAULT false;
-
-ALTER TABLE "chat_completions"
-  DROP CONSTRAINT IF EXISTS "chat_completions_chat_id_fkey";
-
 CREATE INDEX IF NOT EXISTS "chat_completions_chat_id_position_idx"
   ON "chat_completions" ("chat_id", "position");
 
@@ -83,12 +66,6 @@ CREATE TABLE IF NOT EXISTS "completion_usage" (
   PRIMARY KEY ("chat_id", "message_id")
 );
 
-ALTER TABLE "completion_usage"
-  ADD COLUMN IF NOT EXISTS "is_deleted" boolean NOT NULL DEFAULT false;
-
-ALTER TABLE "completion_usage"
-  DROP CONSTRAINT IF EXISTS "completion_usage_chat_id_fkey";
-
 CREATE INDEX IF NOT EXISTS "completion_usage_user_id_created_at_idx"
   ON "completion_usage" ("user_id", "created_at" DESC);
 
@@ -102,17 +79,9 @@ CREATE TABLE IF NOT EXISTS "credit_ledger" (
   "metadata" jsonb NOT NULL DEFAULT '{}'::jsonb,
   "created_at" timestamp with time zone NOT NULL DEFAULT now(),
   CONSTRAINT "credit_ledger_entry_type_check" CHECK (
-    "entry_type" IN ('grant', 'debit', 'overage_debit', 'overage_settlement', 'expire', 'adjustment', 'refund')
+    "entry_type" IN ('grant', 'debit', 'expire', 'adjustment', 'refund')
   )
 );
-
-ALTER TABLE "credit_ledger"
-  DROP CONSTRAINT IF EXISTS "credit_ledger_entry_type_check";
-
-ALTER TABLE "credit_ledger"
-  ADD CONSTRAINT "credit_ledger_entry_type_check" CHECK (
-    "entry_type" IN ('grant', 'debit', 'overage_debit', 'overage_settlement', 'expire', 'adjustment', 'refund')
-  );
 
 CREATE INDEX IF NOT EXISTS "credit_ledger_customer_idx"
   ON "credit_ledger" ("stripe_customer_id", "id");
@@ -120,18 +89,9 @@ CREATE INDEX IF NOT EXISTS "credit_ledger_customer_idx"
 CREATE INDEX IF NOT EXISTS "credit_ledger_cycle_idx"
   ON "credit_ledger" ("stripe_customer_id", "cycle_id");
 
-CREATE TABLE IF NOT EXISTS "overage_settlements" (
-  "invoice_id" varchar(255) PRIMARY KEY,
-  "stripe_customer_id" varchar(255) NOT NULL,
-  "cycle_id" varchar(255),
-  "amount_micros" bigint NOT NULL,
-  "status" varchar(32) NOT NULL,
-  "created_at" timestamp with time zone NOT NULL DEFAULT now(),
-  "updated_at" timestamp with time zone NOT NULL DEFAULT now(),
-  CONSTRAINT "overage_settlements_status_check" CHECK (
-    "status" IN ('open', 'paid', 'voided', 'uncollectible')
-  )
-);
-
-CREATE INDEX IF NOT EXISTS "overage_settlements_customer_status_idx"
-  ON "overage_settlements" ("stripe_customer_id", "status");
+ALTER TABLE "users" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "stripe_webhook_events" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "chats" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "chat_completions" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "completion_usage" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "credit_ledger" ENABLE ROW LEVEL SECURITY;

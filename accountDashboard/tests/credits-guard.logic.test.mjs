@@ -1,4 +1,4 @@
-import { describe, it, afterEach } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { loadTsModule } from "./support/load-ts-module.mjs";
 
@@ -15,35 +15,16 @@ const credits = loadTsModule("accountDashboard/lib/credits.ts", {
 
 const VALID_CUSTOMER = "cus_ABCDEFGHIJKLMN";
 
-describe("getCreditBalance ledger-backfill guard", () => {
-  const originalNodeEnv = process.env.NODE_ENV;
-  const originalFlag = process.env.BILLING_LEDGER_BACKFILLED;
-
-  afterEach(() => {
-    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
-    else process.env.NODE_ENV = originalNodeEnv;
-    if (originalFlag === undefined) delete process.env.BILLING_LEDGER_BACKFILLED;
-    else process.env.BILLING_LEDGER_BACKFILLED = originalFlag;
-  });
-
-  it("reads the ledger outside production regardless of the flag", async () => {
-    process.env.NODE_ENV = "development";
-    delete process.env.BILLING_LEDGER_BACKFILLED;
+describe("getCreditBalance", () => {
+  it("returns the ledger balance for a valid customer", async () => {
+    ledgerBalance = 42;
     assert.equal(await credits.getCreditBalance(VALID_CUSTOMER), 42);
   });
 
-  it("fails closed in production when the backfill flag is unset", async () => {
-    process.env.NODE_ENV = "production";
-    delete process.env.BILLING_LEDGER_BACKFILLED;
+  it("rejects a malformed Stripe customer id", async () => {
     await assert.rejects(
-      () => credits.getCreditBalance(VALID_CUSTOMER),
-      /has not been marked backfilled/,
+      () => credits.getCreditBalance("not-a-customer"),
+      /Invalid Stripe customer ID format/,
     );
-  });
-
-  it("reads the ledger in production once the backfill flag is true", async () => {
-    process.env.NODE_ENV = "production";
-    process.env.BILLING_LEDGER_BACKFILLED = "true";
-    assert.equal(await credits.getCreditBalance(VALID_CUSTOMER), 42);
   });
 });

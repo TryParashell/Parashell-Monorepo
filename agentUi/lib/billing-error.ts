@@ -1,7 +1,7 @@
 export const INSUFFICIENT_CREDITS_MARKER = "__PARASHELL_INSUFFICIENT_CREDITS__";
 
 export const DEFAULT_CREDIT_MESSAGE =
-  "Out of credits, please upgrade your account or enable overages.";
+  "Out of credits, please upgrade your account.";
 
 type UnknownRecord = Record<string, unknown>;
 

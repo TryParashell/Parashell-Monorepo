@@ -6,7 +6,7 @@ import { getStripe } from "@/lib/stripe";
 import { getUserByWorkosId } from "@/lib/user";
 import { ensureStripeCustomer } from "@/lib/stripe-provisioning";
 import { getSubscriptionState } from "@/lib/subscription";
-import { PLANS, STRIPE_OVERAGE_PRICE_ID } from "@/lib/plans";
+import { PLANS } from "@/lib/plans";
 import { expireBalance } from "@/lib/ledger";
 
 export async function GET(request: NextRequest) {
@@ -99,10 +99,6 @@ export async function GET(request: NextRequest) {
   const lineItems: Array<{ price: string; quantity?: number }> = [
     { price: plan.stripePriceId, quantity: 1 },
   ];
-
-  if (STRIPE_OVERAGE_PRICE_ID && plan.slug !== "free") {
-    lineItems.push({ price: STRIPE_OVERAGE_PRICE_ID });
-  }
 
   const successUrl = isOnboarding
     ? `${appUrl}/onboarding/finalize`

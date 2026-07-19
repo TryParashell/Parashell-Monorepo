@@ -12,9 +12,9 @@ del .env.local
 The proxy enforces a Cursor-style credit gate through the `billing_gate`
 LiteLLM callback (`billing_gate.billing_gate_instance`). Before each completion
 it authorizes the user against the account dashboard, returns `402` when credits
-are exhausted and overages are off, caps `max_tokens` to the remaining credit
-budget so a response is cut off before it can overspend, and reports the final
-completion cost back to Stripe as a metered usage event.
+are exhausted, caps `max_tokens` to the remaining credit budget so a response is
+cut off before it can overspend, and reports the final completion cost back to
+the account dashboard to debit the credit ledger.
 
 Environment variables:
 
@@ -31,5 +31,5 @@ Environment variables:
 - `LITELLM_CONFIG_PATH` — optional path to the generated LiteLLM config used to
   load per-model pricing. Defaults to `/app/generated_config.yaml`. Models
   absent from the price map, or present without a parseable output price, are
-  rejected (`502 model_not_priced`) when overages are off; genuinely free
-  models (explicit `0` price) are allowed uncapped.
+  rejected (`502 model_not_priced`); genuinely free models (explicit `0` price)
+  are allowed uncapped.

@@ -4,28 +4,12 @@ import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 import { getPlanByStripePriceId, type Plan } from "@/lib/plans";
 import { grantPlanCredits } from "@/lib/credits";
-import {
-  expireBalance,
-  renewCycle,
-  usdToMicros,
-  microsToUsd,
-} from "@/lib/ledger";
-import { linkStripeCustomer, getUserByStripeCustomerId } from "@/lib/user";
+import { expireBalance, renewCycle, usdToMicros } from "@/lib/ledger";
+import { linkStripeCustomer } from "@/lib/user";
 import {
   claimWebhookEvent,
   markWebhookEventProcessed,
 } from "@/lib/stripe-webhook-events";
-import { ensureOverageItem } from "@/lib/overage-item";
-import {
-  recordOverageSettlement,
-  getMeteredOverageIdentifiers,
-} from "@/lib/ledger";
-import { cancelMeterEvents } from "@/lib/billing-meter";
-import { OVERAGE_SETTLEMENT_FLAG } from "@/lib/overage-settlement";
-import {
-  markSettlementStatus,
-  type SettlementStatus,
-} from "@/lib/overage-settlements";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -181,84 +165,6 @@ async function handleSubscriptionChange(
   if (workosId) {
     await linkStripeCustomer(workosId, customerId);
   }
-
-  const plan = resolvePlanFromSubscription(subscription);
-  if (
-    plan &&
-    plan.slug !== "free" &&
-    (subscription.status === "active" || subscription.status === "trialing")
-  ) {
-    const dbUser = await getUserByStripeCustomerId(customerId);
-    const configuredLimitUsd =
-      dbUser?.monthlyOverageLimitMicros != null
-        ? microsToUsd(dbUser.monthlyOverageLimitMicros)
-        : null;
-    const overageReady = await ensureOverageItem(
-      subscription.id,
-      plan.slug,
-      configuredLimitUsd,
-    );
-    if (!overageReady) {
-      throw new Error(
-        `Overage billing is not configured for ${subscription.id}`,
-      );
-    }
-  }
-}
-
-async function handleOverageSettlementPaid(
-  invoice: Stripe.Invoice,
-): Promise<void> {
-  const metadata = invoice.metadata ?? {};
-  if (metadata[OVERAGE_SETTLEMENT_FLAG] !== "true") {
-    return;
-  }
-
-  const customerId = extractId(invoice.customer);
-  if (!customerId || !invoice.id) {
-    return;
-  }
-
-  let settledMicros = 0n;
-  try {
-    settledMicros = BigInt(metadata.settle_overage_micros ?? "0");
-  } catch {
-    settledMicros = 0n;
-  }
-
-  const cycleId =
-    typeof metadata.cycle_id === "string" && metadata.cycle_id.length > 0
-      ? metadata.cycle_id
-      : null;
-
-  if (settledMicros > 0n) {
-    await recordOverageSettlement({
-      stripeCustomerId: customerId,
-      settledMicros,
-      idempotencyKey: `overage_settle_${invoice.id}`,
-      cycleId,
-      metadata: { source: "manual_settlement", invoice_id: invoice.id },
-    });
-  }
-
-  const meterIdentifiers = await getMeteredOverageIdentifiers(
-    customerId,
-    cycleId,
-  );
-  await cancelMeterEvents(meterIdentifiers);
-
-  await markSettlementStatus(invoice.id, "paid");
-}
-
-async function handleOverageSettlementClosed(
-  invoice: Stripe.Invoice,
-  status: SettlementStatus,
-): Promise<void> {
-  const metadata = invoice.metadata ?? {};
-  if (metadata[OVERAGE_SETTLEMENT_FLAG] !== "true" || !invoice.id) {
-    return;
-  }
-  await markSettlementStatus(invoice.id, status);
 }
 
 async function handleSubscriptionDeleted(
@@ -313,20 +219,7 @@ async function processEvent(
       await handleSubscriptionDeleted(event.data.object as Stripe.Subscription);
       break;
     case "invoice.paid":
-      await handleOverageSettlementPaid(event.data.object as Stripe.Invoice);
       await handleInvoicePaid(stripe, event.data.object as Stripe.Invoice);
-      break;
-    case "invoice.voided":
-      await handleOverageSettlementClosed(
-        event.data.object as Stripe.Invoice,
-        "voided",
-      );
-      break;
-    case "invoice.marked_uncollectible":
-      await handleOverageSettlementClosed(
-        event.data.object as Stripe.Invoice,
-        "uncollectible",
-      );
       break;
     default:
       break;

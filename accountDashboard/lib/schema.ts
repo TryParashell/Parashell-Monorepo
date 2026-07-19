@@ -22,17 +22,13 @@ export const users = pgTable("users", {
     withTimezone: true,
   }),
   stripeCustomerId: varchar("stripe_customer_id", { length: 255 }).unique(),
-  overagesEnabled: boolean("overages_enabled").default(false).notNull(),
-  monthlyOverageLimitMicros: bigint("monthly_overage_limit_micros", {
-    mode: "bigint",
-  }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
-});
+}).enableRLS();
 
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
@@ -45,7 +41,7 @@ export const stripeWebhookEvents = pgTable("stripe_webhook_events", {
     .defaultNow()
     .notNull(),
   processedAt: timestamp("processed_at", { withTimezone: true }),
-});
+}).enableRLS();
 
 export type StripeWebhookEvent = typeof stripeWebhookEvents.$inferSelect;
 
@@ -74,36 +70,10 @@ export const creditLedger = pgTable(
     index("credit_ledger_customer_idx").on(table.stripeCustomerId, table.id),
     index("credit_ledger_cycle_idx").on(table.stripeCustomerId, table.cycleId),
   ],
-);
+).enableRLS();
 
 export type CreditLedgerEntry = typeof creditLedger.$inferSelect;
 export type NewCreditLedgerEntry = typeof creditLedger.$inferInsert;
-
-export const overageSettlements = pgTable(
-  "overage_settlements",
-  {
-    invoiceId: varchar("invoice_id", { length: 255 }).primaryKey(),
-    stripeCustomerId: varchar("stripe_customer_id", { length: 255 }).notNull(),
-    cycleId: varchar("cycle_id", { length: 255 }),
-    amountMicros: bigint("amount_micros", { mode: "bigint" }).notNull(),
-    status: varchar("status", { length: 32 }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .defaultNow()
-      .notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .defaultNow()
-      .notNull(),
-  },
-  (table) => [
-    index("overage_settlements_customer_status_idx").on(
-      table.stripeCustomerId,
-      table.status,
-    ),
-  ],
-);
-
-export type OverageSettlement = typeof overageSettlements.$inferSelect;
-export type NewOverageSettlement = typeof overageSettlements.$inferInsert;
 
 export const chats = pgTable(
   "chats",
@@ -125,7 +95,7 @@ export const chats = pgTable(
   (table) => [
     index("chats_user_id_updated_at_idx").on(table.userId, table.updatedAt),
   ],
-);
+).enableRLS();
 
 export type Chat = typeof chats.$inferSelect;
 export type NewChat = typeof chats.$inferInsert;
@@ -151,7 +121,7 @@ export const chatCompletions = pgTable(
       table.position,
     ),
   ],
-);
+).enableRLS();
 
 export type ChatCompletion = typeof chatCompletions.$inferSelect;
 export type NewChatCompletion = typeof chatCompletions.$inferInsert;
@@ -183,7 +153,7 @@ export const completionUsage = pgTable(
       table.createdAt,
     ),
   ],
-);
+).enableRLS();
 
 export type CompletionUsage = typeof completionUsage.$inferSelect;
 export type NewCompletionUsage = typeof completionUsage.$inferInsert;

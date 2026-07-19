@@ -12,8 +12,7 @@ _logger = logging.getLogger("parashell.billing")
 
 _CONFIG_PATH = os.environ.get("LITELLM_CONFIG_PATH", "/app/generated_config.yaml")
 _INSUFFICIENT_CREDITS_MESSAGE = (
-    "You've used all of your Parashell credits. Upgrade your plan or enable "
-    "usage overages in your account dashboard to keep going."
+    "You've used all of your Parashell credits. Upgrade your plan to keep going."
 )
 
 _COMPLETION_CALL_TYPES = {
@@ -182,9 +181,6 @@ class BillingGate(CustomLogger):
         if not decision.get("allowed", False):
             raise _insufficient_credits()
 
-        if decision.get("overagesEnabled", False):
-            return data
-
         balance_usd = float(decision.get("balanceUsd", 0.0) or 0.0)
         credit_markup = float(decision.get("creditMarkup", 1.0) or 1.0)
         prices = billing_math.model_prices(_price_map(), data.get("model"))
@@ -215,7 +211,6 @@ class BillingGate(CustomLogger):
         data["ps_billing"] = {
             "user_id": user_id,
             "raw_budget_usd": billing_math.raw_budget_usd(balance_usd, credit_markup),
-            "overages_enabled": False,
             "input_cost": input_cost,
             "output_cost_per_token": prices.output,
         }
@@ -243,7 +238,7 @@ class BillingGate(CustomLogger):
         request_data: dict,
     ):
         billing = request_data.get("ps_billing")
-        cap_enabled = bool(billing) and not billing.get("overages_enabled", True)
+        cap_enabled = bool(billing)
         raw_budget = (
             float(billing.get("raw_budget_usd", 0.0) or 0.0) if billing else 0.0
         )

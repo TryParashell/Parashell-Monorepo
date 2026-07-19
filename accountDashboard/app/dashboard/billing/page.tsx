@@ -1,7 +1,7 @@
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { getUserByWorkosId } from "@/lib/user";
 import { getBillingOverview } from "@/lib/billing-overview";
-import { PLANS, planAllowsOverages } from "@/lib/plans";
+import { PLANS } from "@/lib/plans";
 import { SubscriptionCards } from "@/components/subscription-cards";
 import { BillingUsageSummary } from "@/components/billing-usage-summary";
 import { UpcomingInvoiceCard } from "@/components/upcoming-invoice-card";
@@ -13,16 +13,9 @@ export default async function BillingPage() {
   const stripeCustomerId = dbUser?.stripeCustomerId ?? null;
   const overview = await getBillingOverview({
     stripeCustomerId,
-    overagesEnabled: dbUser?.overagesEnabled ?? false,
-    overageLimitMicros: dbUser?.monthlyOverageLimitMicros ?? null,
   });
 
   const { subscription } = overview;
-  const overagesEnabled = Boolean(
-    overview.overagesEnabled &&
-    subscription.isActive &&
-    planAllowsOverages(subscription.planSlug),
-  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -35,9 +28,6 @@ export default async function BillingPage() {
 
       <BillingUsageSummary
         creditBalanceUsd={overview.creditBalanceUsd}
-        overageUsedUsd={overview.overageUsedUsd}
-        overageLimitUsd={overview.overageLimitUsd}
-        overagesEnabled={overagesEnabled}
         planName={subscription.planSlug}
         periodEnd={subscription.currentPeriodEnd}
         cancelAtPeriodEnd={subscription.cancelAtPeriodEnd}

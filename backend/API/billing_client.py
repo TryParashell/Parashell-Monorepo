@@ -197,14 +197,12 @@ async def report_usage(user_id: str, amount_usd: float, idempotency_key: str) ->
                 if isinstance(body, dict) and body.get("reported") is True:
                     _logger.info(
                         "billing usage metered for %s (key %s): "
-                        "rawUsd=%s billedUsd=%s units=%s balanceUsd=%s overages=%s",
+                        "rawUsd=%s billedUsd=%s balanceUsd=%s",
                         user_id,
                         idempotency_key,
                         body.get("rawUsd"),
                         body.get("billedUsd"),
-                        body.get("units"),
                         body.get("balanceUsd"),
-                        body.get("overagesEnabled"),
                     )
                     return True
                 _logger.error(

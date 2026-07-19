@@ -1,10 +1,8 @@
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 import { getCreditBalance } from "@/lib/credits";
-import { getUnsettledOverageMicros, microsToUsd } from "@/lib/ledger";
 import {
   getSubscriptionState,
-  cycleIdFor,
   type SubscriptionState,
 } from "@/lib/subscription";
 
@@ -25,10 +23,6 @@ export type UpcomingInvoice = {
 
 export type BillingOverview = {
   creditBalanceUsd: number;
-  overageUsedUsd: number;
-  overageLimitUsd: number | null;
-  overageRemainingUsd: number | null;
-  overagesEnabled: boolean;
   subscription: SubscriptionState;
   upcomingInvoice: UpcomingInvoice | null;
 };
@@ -87,48 +81,26 @@ export async function getUpcomingInvoice(
 
 export async function getBillingOverview(params: {
   stripeCustomerId: string | null;
-  overagesEnabled: boolean;
-  overageLimitMicros: bigint | null;
 }): Promise<BillingOverview> {
-  const { stripeCustomerId, overagesEnabled, overageLimitMicros } = params;
+  const { stripeCustomerId } = params;
 
   const subscription = await getSubscriptionState(stripeCustomerId);
 
   if (!stripeCustomerId) {
     return {
       creditBalanceUsd: 0,
-      overageUsedUsd: 0,
-      overageLimitUsd:
-        overageLimitMicros !== null ? microsToUsd(overageLimitMicros) : null,
-      overageRemainingUsd: null,
-      overagesEnabled,
       subscription,
       upcomingInvoice: null,
     };
   }
 
-  const cycleId = cycleIdFor(subscription);
-
-  const [creditBalanceUsd, overageMicros, upcomingInvoice] = await Promise.all([
+  const [creditBalanceUsd, upcomingInvoice] = await Promise.all([
     getCreditBalance(stripeCustomerId),
-    getUnsettledOverageMicros(stripeCustomerId, cycleId),
     getUpcomingInvoice(stripeCustomerId),
   ]);
 
-  const overageUsedUsd = microsToUsd(overageMicros);
-  const overageLimitUsd =
-    overageLimitMicros !== null ? microsToUsd(overageLimitMicros) : null;
-  const overageRemainingUsd =
-    overageLimitUsd !== null
-      ? Math.max(overageLimitUsd - overageUsedUsd, 0)
-      : null;
-
   return {
     creditBalanceUsd,
-    overageUsedUsd,
-    overageLimitUsd,
-    overageRemainingUsd,
-    overagesEnabled,
     subscription,
     upcomingInvoice,
   };
