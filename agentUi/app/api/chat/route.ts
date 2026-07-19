@@ -339,7 +339,9 @@ export async function POST(req: Request) {
           custom: {
             usage: part.totalUsage,
             timingId,
-            ...(typeof chatId === "string" && chatId.length > 0 ? { chatId } : {}),
+            ...(typeof chatId === "string" && chatId.length > 0
+              ? { chatId }
+              : {}),
             totalMs: Date.now() - startTime,
             ...(ttftMs !== undefined ? { ttftMs } : {}),
             ...(responseModelId ? { modelId: responseModelId } : {}),

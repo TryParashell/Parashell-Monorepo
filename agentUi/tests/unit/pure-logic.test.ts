@@ -70,15 +70,24 @@ describe("createReasoningFetch", () => {
 
   it("injects OpenRouter reasoning parameters and prompt id when reasoning is enabled", async () => {
     let capturedBody = "";
-    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (async (
+      _input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
       capturedBody = String(init?.body ?? "");
-      return new Response("{}", { headers: { "content-type": "application/json" } });
+      return new Response("{}", {
+        headers: { "content-type": "application/json" },
+      });
     }) as typeof fetch;
 
     const fetchWithReasoning = createReasoningFetch(true, "high");
     await fetchWithReasoning("https://example.test/chat", {
       method: "POST",
-      body: JSON.stringify({ prompt_id: "old", reasoning_effort: "low", model: "x" }),
+      body: JSON.stringify({
+        prompt_id: "old",
+        reasoning_effort: "low",
+        model: "x",
+      }),
     });
 
     assert.deepEqual(JSON.parse(capturedBody), {
@@ -90,9 +99,14 @@ describe("createReasoningFetch", () => {
 
   it("injects prompt id and leaves reasoning absent when reasoning is disabled", async () => {
     let capturedBody = "";
-    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (async (
+      _input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
       capturedBody = String(init?.body ?? "");
-      return new Response("{}", { headers: { "content-type": "application/json" } });
+      return new Response("{}", {
+        headers: { "content-type": "application/json" },
+      });
     }) as typeof fetch;
 
     const fetchWithoutReasoning = createReasoningFetch(false, "medium");
@@ -112,7 +126,7 @@ describe("createReasoningFetch", () => {
     const chunks = [
       'data: {"choices":[{"index":0,"delta":{"reasoning":"hidden"}}]}\n',
       'data: {"choices":[{"index":0,"delta":{"content":"visible"}}]}\n',
-      'data: [DONE]\n',
+      "data: [DONE]\n",
     ];
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
