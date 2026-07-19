@@ -23,6 +23,7 @@ from core import (
     validate_looking_for,
 )
 from favicon import register_favicon_routes
+from rate_limit import UserRateLimiter
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -199,6 +200,7 @@ async def _run_inference(http_client: httpx.AsyncClient, settings: Settings, mes
 async def lifespan(app: FastAPI):
     settings = Settings()
     app.state.settings = settings
+    app.state.rate_limiter = UserRateLimiter("observer", 60, 60)
     app.state.http_client = httpx.AsyncClient(timeout=settings.request_timeout_seconds)
     app.state.jwks_client = jwt.PyJWKClient(settings.workos_jwks_url)
     app.state.langfuse = get_client()
@@ -279,6 +281,7 @@ async def observe(payload: ObserveRequest, request: Request):
     langfuse = request.app.state.langfuse
     claims = _verify_workos_token(request, settings)
     user_id = claims["sub"]
+    await run_in_threadpool(request.app.state.rate_limiter.check, user_id)
 
     try:
         tool_output = truncate_tool_output(decode_output(payload.c))

@@ -3,6 +3,7 @@ name = "parashell-api-overrides"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
+    "upstash-ratelimit==1.1.0",
     "PyJWT[crypto]==2.13.0",
     "PyYAML>=6.0,<7",
     "httpx>=0.27,<1",

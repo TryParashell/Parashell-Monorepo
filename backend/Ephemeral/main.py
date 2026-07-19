@@ -23,6 +23,7 @@ from core import (
     user_object_prefix,
 )
 from favicon import register_favicon_routes
+from rate_limit import UserRateLimiter
 
 _DEFAULT_PREFIX_ROOT = "prd"
 _SERVICE_TOKEN_MAX_LIFETIME = 30
@@ -213,7 +214,7 @@ class Authenticator:
             raise AuthError(401, "user token is missing a subject")
         return sub
 
-    def authenticate(self, service_token: str, user_token: str) -> str:
+    def authenticate(self, service_token: str, user_token: str) -> tuple[str, str]:
         service_sub = self._verify_service_token(service_token)
         user_sub = self._verify_user_token(user_token)
 
@@ -225,7 +226,7 @@ class Authenticator:
             raise AuthError(403, "user is not permitted to write")
 
         try:
-            return user_object_prefix(self._settings.prefix_root, user_sub)
+            return user_sub, user_object_prefix(self._settings.prefix_root, user_sub)
         except UserIdError as exc:
             raise AuthError(401, "user identifier is not permitted") from exc
 
@@ -310,6 +311,7 @@ class OffloadResponse(BaseModel):
 async def lifespan(app: FastAPI):
     settings = Settings()
     app.state.settings = settings
+    app.state.rate_limiter = UserRateLimiter("ephemeral", 20, 60)
     app.state.signer = Signer(settings)
     app.state.authenticator = Authenticator(settings)
     yield
@@ -333,9 +335,10 @@ async def offload(payload: OffloadRequest, request: Request):
     try:
         service_token = _bearer_token(request)
         user_token = _user_token(request)
-        prefix = await run_in_threadpool(
+        user_id, prefix = await run_in_threadpool(
             authenticator.authenticate, service_token, user_token
         )
+        await run_in_threadpool(request.app.state.rate_limiter.check, user_id)
     except AuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
