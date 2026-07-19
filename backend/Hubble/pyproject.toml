@@ -3,6 +3,7 @@ name = "parashell-hubble"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "upstash-ratelimit==1.1.0",
     "apify-fingerprint-datapoints==0.11.0",
     "browserforge==1.2.4",
     "camoufox==0.4.11",

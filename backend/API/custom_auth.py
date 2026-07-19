@@ -6,6 +6,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request as UrlRequest, urlopen
 
 import jwt
+from upstash_ratelimit import Ratelimit, SlidingWindow
+from upstash_redis import Redis
 from fastapi import Request
 from litellm.proxy._types import ProxyException, UserAPIKeyAuth
 
@@ -122,6 +124,27 @@ def _decode_workos_access_token(token: str) -> dict:
     return claims
 
 
+@lru_cache(maxsize=1)
+def _rate_limiter() -> Ratelimit:
+    return Ratelimit(
+        redis=Redis.from_env(),
+        limiter=SlidingWindow(max_requests=120, window=60),
+        prefix="parashell:api:ratelimit",
+    )
+
+
+def _rate_limit_user(user_id: str) -> None:
+    identifier = hashlib.sha256(user_id.encode("utf-8")).hexdigest()
+    result = _rate_limiter().limit(identifier)
+    if result.allowed:
+        return
+    raise ProxyException(
+        message="Rate limit exceeded",
+        type="rate_limit_error",
+        param="api_key",
+        code=429,
+    )
+
 def _token_fingerprint(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -137,6 +160,7 @@ def _claim_str(claims: dict, *names: str) -> str | None:
 async def user_api_key_auth(request: Request, api_key: str) -> UserAPIKeyAuth:
     claims = _decode_workos_access_token(api_key)
     user_id = claims["sub"]
+    _rate_limit_user(user_id)
     org_id = _claim_str(claims, "org_id", "organization_id")
     email = _claim_str(claims, "email")
 
@@ -151,6 +175,5 @@ async def user_api_key_auth(request: Request, api_key: str) -> UserAPIKeyAuth:
             "auth_provider": "workos",
             "workos_user_id": user_id,
             **({"workos_org_id": org_id} if org_id else {}),
-            # Keep PII out of generic metadata unless explicitly needed.
         },
     )

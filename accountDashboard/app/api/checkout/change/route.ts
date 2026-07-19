@@ -1,3 +1,4 @@
+import { enforceUserRateLimit } from "@/lib/rate-limit";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { withAuth } from "@workos-inc/authkit-nextjs";
@@ -11,6 +12,8 @@ const PLAN_ORDER = ["free", "pro", "power", "ultra"];
 
 export async function GET(request: NextRequest) {
   const { user } = await withAuth({ ensureSignedIn: true });
+  const rateLimitResponse = await enforceUserRateLimit(user.id);
+  if (rateLimitResponse) return rateLimitResponse;
   const dbUser = await getUserByWorkosId(user.id);
 
   if (!dbUser) {

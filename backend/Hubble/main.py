@@ -17,6 +17,7 @@ import forum as forum_module
 import web as web_module
 import wiki as wiki_module
 from favicon import register_favicon_routes
+from rate_limit import UserRateLimiter
 from core import (
     ArticlePagination,
     ArticleSummary,
@@ -190,9 +191,10 @@ def _verify_workos_token(request: Request, settings: Settings) -> dict:
     return claims
 
 
-def _authorized_user(request: Request, settings: Settings) -> str:
+async def _authorized_user(request: Request, settings: Settings) -> str:
     claims = _verify_workos_token(request, settings)
     user_id = claims["sub"]
+    await run_in_threadpool(request.app.state.rate_limiter.check, user_id)
     if settings.allowed_users and user_id not in settings.allowed_users:
         raise HTTPException(
             status_code=403, detail="user is not permitted to gather context"
@@ -204,6 +206,7 @@ def _authorized_user(request: Request, settings: Settings) -> str:
 async def lifespan(app: FastAPI):
     settings = Settings()
     app.state.settings = settings
+    app.state.rate_limiter = UserRateLimiter("hubble", 120, 60)
     app.state.jwks_client = jwt.PyJWKClient(settings.workos_jwks_url)
     yield
 
@@ -263,7 +266,7 @@ def _gather_one(source: Source, keywords: list[str], limit: int) -> SourceResult
 @app.post("/gather-context", response_model=GatherContextResult)
 async def gather_context(payload: GatherContextRequest, request: Request):
     settings: Settings = request.app.state.settings
-    user_id = _authorized_user(request, settings)
+    user_id = await _authorized_user(request, settings)
 
     try:
         sources = payload.parsed_sources()
@@ -386,7 +389,7 @@ def _get_article(payload: GetArticleRequest, source: Source) -> GetArticleResult
 @app.post("/get-article", response_model=GetArticleResult)
 async def get_article(payload: GetArticleRequest, request: Request):
     settings: Settings = request.app.state.settings
-    user_id = _authorized_user(request, settings)
+    user_id = await _authorized_user(request, settings)
 
     try:
         source = payload.parsed_source()
@@ -415,7 +418,7 @@ async def get_article(payload: GetArticleRequest, request: Request):
 @app.post("/web-search", response_model=WebSearchResult)
 async def web_search(payload: WebSearchRequest, request: Request):
     settings: Settings = request.app.state.settings
-    user_id = _authorized_user(request, settings)
+    user_id = await _authorized_user(request, settings)
 
     logger.info(
         "web_search start user=%s type=%s num_results=%s",
@@ -440,7 +443,7 @@ async def web_search(payload: WebSearchRequest, request: Request):
 @app.post("/web-fetch", response_model=WebFetchResult)
 async def web_fetch(payload: WebFetchRequest, request: Request):
     settings: Settings = request.app.state.settings
-    user_id = _authorized_user(request, settings)
+    user_id = await _authorized_user(request, settings)
 
     logger.info("web_fetch start user=%s url=%s", user_id, payload.url)
     try:

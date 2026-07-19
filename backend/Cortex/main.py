@@ -20,6 +20,7 @@ from core import (
     verdict_response,
 )
 from favicon import register_favicon_routes
+from rate_limit import UserRateLimiter
 from typing import Optional
 
 
@@ -174,6 +175,7 @@ async def _run_inference(http_client: httpx.AsyncClient, settings: Settings, mes
 async def lifespan(app: FastAPI):
     settings = Settings()
     app.state.settings = settings
+    app.state.rate_limiter = UserRateLimiter("cortex", 30, 60)
     app.state.http_client = httpx.AsyncClient(timeout=settings.request_timeout_seconds)
     app.state.jwks_client = jwt.PyJWKClient(settings.workos_jwks_url)
     app.state.langfuse = get_client()
@@ -254,6 +256,7 @@ async def scan(payload: ScanRequest, request: Request):
     langfuse = request.app.state.langfuse
     claims = _verify_workos_token(request, settings)
     user_id = claims["sub"]
+    await run_in_threadpool(request.app.state.rate_limiter.check, user_id)
 
     try:
         code = strip_comments(decode_code(payload.c))
