@@ -476,3 +476,252 @@ describe("tcutsToon input direction", () => {
     });
   });
 });
+
+type Envelope = {
+  __aui_modelContent: Array<{ type: "text"; text: unknown }>;
+  value: { content: Array<{ type: "text"; text: unknown }>; isError: boolean };
+};
+
+function envelope(text: string): Envelope {
+  return {
+    __aui_modelContent: [{ type: "text", text }],
+    value: { content: [{ type: "text", text }], isError: false },
+  };
+}
+
+function outputRoundTrip(raw: string): unknown {
+  return decodeToon(tcutsToon(raw, "output"));
+}
+
+describe("tcutsToon output vs bridge ugly-json samples", () => {
+  it("collapses double-encoded backslash hell and re-encodes as toon", () => {
+    const inner = {
+      document: "Twisted_Hex_Vase",
+      saved: true,
+      path: "C:\\Users\\odin\\Twisted_Hex_Vase.FCStd",
+    };
+    const message = {
+      __aui_modelContent: [{ type: "text", text: JSON.stringify(inner) }],
+      value: {
+        content: [{ type: "text", text: JSON.stringify(inner) }],
+        isError: false,
+      },
+    };
+    const raw = JSON.stringify(message);
+    const out = tcutsToon(raw, "output");
+
+    assert.ok(!out.includes("\\\\\\\\"));
+    assert.deepEqual(decodeToon(out), {
+      __aui_modelContent: [{ type: "text", text: inner }],
+      value: {
+        content: [{ type: "text", text: inner }],
+        isError: false,
+      },
+    });
+  });
+
+  it("collapses nested fenced pretty-printed json and re-encodes as toon", () => {
+    const transaction = {
+      transaction: {
+        id: "dawn-sleepy-witty-rocket",
+        document: "Twisted_Hex_Vase",
+        status: "applied",
+        plan: {
+          add: Array.from({ length: 7 }, (_unused, i) => ({
+            name: `OuterProfile0${i}`,
+            type: "Sketcher::SketchObject",
+          })),
+          change: [],
+          destroy: [],
+        },
+      },
+    };
+    const fenced = "```json\n" + JSON.stringify(transaction, null, 2) + "\n```";
+    const raw = JSON.stringify(envelope(fenced));
+    const out = tcutsToon(raw, "output");
+
+    assert.ok(!out.includes("```"));
+    assert.deepEqual(decodeToon(out), {
+      __aui_modelContent: [{ type: "text", text: transaction }],
+      value: {
+        content: [{ type: "text", text: transaction }],
+        isError: false,
+      },
+    });
+  });
+
+  it("strips top-level fences and re-encodes to toon", () => {
+    const payload = { a: 1, b: ["x", "y"], c: { d: true } };
+    const pretty = JSON.stringify(payload, null, 2);
+    for (const wrapped of [
+      "```json\n" + pretty + "\n```",
+      "```\n" + pretty + "\n```",
+      "```JSON\r\n" + pretty + "\r\n```",
+      "   ```json\n" + pretty + "\n```   ",
+    ]) {
+      const out = tcutsToon(wrapped, "output");
+      assert.ok(!out.includes("```"));
+      assert.deepEqual(decodeToon(out), payload);
+    }
+  });
+
+  it("passes through non-json and malformed text unchanged", () => {
+    for (const text of [
+      "just some prose, not json at all",
+      "",
+      "   ",
+      '"a bare json string"',
+      "42",
+      "{not valid json",
+      "```json\n{broken\n```",
+      '```json\n{"a":1}',
+      'text with ``` backticks but no real fence {"a":1}',
+    ]) {
+      assert.equal(tcutsToon(text, "output"), text);
+    }
+  });
+
+  it("preserves scalar-like string values through toon", () => {
+    const out = tcutsToon(
+      '{"x":"123","y":"true","z":"null","w":"12.5"}',
+      "output",
+    );
+    const decoded = outputRoundTrip('{"x":"123","y":"true","z":"null","w":"12.5"}');
+    assert.deepEqual(decoded, { x: "123", y: "true", z: "null", w: "12.5" });
+    assert.ok(
+      Object.values(decoded as Record<string, unknown>).every(
+        (value) => typeof value === "string",
+      ),
+    );
+    assert.ok(out.includes('"123"'));
+  });
+
+  it("collapses deeply nested multi-encoding through toon", () => {
+    const core = { leaf: "value", list: [1, 2, 3] };
+    const layer1 = { inner: JSON.stringify(core) };
+    const layer2 = { middle: JSON.stringify(layer1) };
+    const raw = JSON.stringify({ outer: JSON.stringify(layer2) });
+    assert.deepEqual(outputRoundTrip(raw), {
+      outer: { middle: { inner: core } },
+    });
+  });
+});
+
+const HORRID_ALPHABET = "abcABC012 \t\n\r\\\"'{}[]:,/.-áé漢字\u0001\u001f";
+
+function horridString(rng: () => number): string {
+  const length = randInt(rng, 0, 14);
+  let body = "";
+  for (let i = 0; i < length; i += 1) {
+    body += HORRID_ALPHABET.charAt(randInt(rng, 0, HORRID_ALPHABET.length - 1));
+  }
+  return "s" + body;
+}
+
+function genClean(rng: () => number, depth: number): unknown {
+  const kinds =
+    depth <= 0
+      ? ["str", "int", "bool", "none"]
+      : ["str", "int", "bool", "none", "list", "dict"];
+  const kind = kinds[randInt(rng, 0, kinds.length - 1)];
+  if (kind === "str") return horridString(rng);
+  if (kind === "int") return randInt(rng, -100000, 100000);
+  if (kind === "bool") return rng() < 0.5;
+  if (kind === "none") return null;
+  if (kind === "list") {
+    return Array.from({ length: randInt(rng, 0, 4) }, () =>
+      genClean(rng, depth - 1),
+    );
+  }
+  const obj: Record<string, unknown> = {};
+  const size = randInt(rng, 0, 4);
+  for (let i = 0; i < size; i += 1) obj[`k${i}`] = genClean(rng, depth - 1);
+  return obj;
+}
+
+function pollute(rng: () => number, clean: unknown, top = false): unknown {
+  let node: unknown;
+  if (Array.isArray(clean)) {
+    node = clean.map((value) => pollute(rng, value));
+  } else if (clean !== null && typeof clean === "object") {
+    const obj: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(
+      clean as Record<string, unknown>,
+    )) {
+      obj[key] = pollute(rng, value);
+    }
+    node = obj;
+  } else {
+    return clean;
+  }
+  if (!top && rng() < 0.5) return JSON.stringify(node);
+  return node;
+}
+
+function maybeFence(rng: () => number, text: string): string {
+  const roll = rng();
+  if (roll < 0.25) return "```json\n" + text + "\n```";
+  if (roll < 0.4) return "```\n" + text + "\n```";
+  if (roll < 0.5) return "```JSON\r\n" + text + "\r\n```";
+  return text;
+}
+
+describe("tcutsToon output fuzz against bridge horrid-json corpus", () => {
+  it("collapses and re-encodes horrid json losslessly through toon", () => {
+    for (let seed = 0; seed < 600; seed += 1) {
+      const rng = mulberry32(seed + 1);
+      const clean =
+        rng() < 0.5
+          ? (() => {
+              const obj: Record<string, unknown> = {};
+              const size = randInt(rng, 0, 4);
+              for (let i = 0; i < size; i += 1) obj[`k${i}`] = genClean(rng, 3);
+              return obj;
+            })()
+          : Array.from({ length: randInt(rng, 0, 4) }, () => genClean(rng, 3));
+      const polluted = pollute(rng, clean, true);
+      const indent = [0, 2, 4][randInt(rng, 0, 2)];
+      const raw = maybeFence(
+        rng,
+        JSON.stringify(polluted, null, indent || undefined),
+      );
+
+      const out = tcutsToon(raw, "output");
+      assert.deepEqual(
+        decodeToon(out),
+        clean,
+        `seed ${seed} failed to collapse: ${out}`,
+      );
+      assert.equal(
+        tcutsToon(out, "output"),
+        out,
+        `seed ${seed} not idempotent`,
+      );
+    }
+  });
+});
+
+describe("tcutsToon input round-trips its own output for agent echo", () => {
+  it("decodes fenced output back to the collapsed structure", () => {
+    for (let seed = 0; seed < 400; seed += 1) {
+      const rng = mulberry32(seed + 101);
+      const clean =
+        rng() < 0.5
+          ? (() => {
+              const obj: Record<string, unknown> = {};
+              const size = randInt(rng, 1, 4);
+              for (let i = 0; i < size; i += 1) obj[`k${i}`] = genClean(rng, 3);
+              return obj;
+            })()
+          : Array.from({ length: randInt(rng, 1, 4) }, () => genClean(rng, 3));
+      const toon = tcutsToon(JSON.stringify(clean), "output");
+      const fenced = "```toon\n" + toon + "\n```";
+      const decoded = tcutsToon({ payload: fenced }, "input");
+      assert.deepEqual(
+        (decoded as { payload: unknown }).payload,
+        clean,
+        `seed ${seed} echo failed: ${toon}`,
+      );
+    }
+  });
+});

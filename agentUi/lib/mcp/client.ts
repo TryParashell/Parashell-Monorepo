@@ -7,7 +7,7 @@ import type {
 } from "./types";
 
 const PROTOCOL_VERSION = "2025-06-18";
-const REQUEST_TIMEOUT_MS = 60000;
+const REQUEST_TIMEOUT_MS = 240000;
 
 type JsonRpcId = number | string;
 
