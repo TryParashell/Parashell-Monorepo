@@ -2,17 +2,56 @@ import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 import { createHash } from "node:crypto";
 
-const ratelimit = new Ratelimit({
-  redis: Redis.fromEnv(),
-  limiter: Ratelimit.slidingWindow(60, "1 m"),
-  prefix: "parashell:accountdashboard:ratelimit",
-});
+let cached: Ratelimit | null = null;
+let resolved = false;
+
+function getRateLimiter(): Ratelimit | null {
+  if (resolved) {
+    return cached;
+  }
+  resolved = true;
+
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+  if (!url || !token || !url.startsWith("https://")) {
+    console.warn(
+      "[rate-limit] UPSTASH_REDIS_REST_URL/TOKEN are not configured with a " +
+        "valid https URL; per-user rate limiting is disabled for this process.",
+    );
+    cached = null;
+    return null;
+  }
+
+  cached = new Ratelimit({
+    redis: new Redis({ url, token }),
+    limiter: Ratelimit.slidingWindow(60, "1 m"),
+    prefix: "parashell:accountdashboard:ratelimit",
+  });
+  return cached;
+}
 
 export async function enforceUserRateLimit(
   workosUserId: string,
 ): Promise<Response | null> {
+  const limiter = getRateLimiter();
+  if (!limiter) {
+    return null;
+  }
+
   const identifier = createHash("sha256").update(workosUserId).digest("hex");
-  const result = await ratelimit.limit(identifier);
+
+  let result: Awaited<ReturnType<Ratelimit["limit"]>>;
+  try {
+    result = await limiter.limit(identifier);
+  } catch (err) {
+    console.error(
+      "[rate-limit] Upstash limit check failed; allowing the request:",
+      err instanceof Error ? err.message : err,
+    );
+    return null;
+  }
+
   if (result.success) {
     return null;
   }
