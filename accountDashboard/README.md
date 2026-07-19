@@ -74,6 +74,32 @@ The ledger is the sole source of truth: `getCreditBalance`, `/authorize`, and
 `/usage` all read and write it. Stripe's credit-grant balance is not read at
 runtime.
 
+### Buckets: plan credits vs promotional lots
+
+Every entry belongs to a `bucket`. Plan/monthly credits live in the `plan`
+bucket. A promotional credit grant created in the Stripe Dashboard is mirrored
+(via `billing.credit_grant.created`) into its own lot `promo:<credit_grant_id>`
+with the grant's `expires_at`.
+
+- **Promo-first spend.** Debits draw from promotional lots first (soonest-expiry
+  first), then the `plan` pool, writing one debit row per bucket touched
+  (`allocatePromoFirst`). This keeps use-it-or-lose-it credits from expiring
+  unused while paid credits sit idle.
+- **Time-based expiry, no cron.** A promo lot stops counting toward the spendable
+  balance at its `expires_at`; `computeSpendableMicros` excludes expired lots at
+  read time, so no scheduled sweep is needed. Voiding the grant in Stripe
+  (`billing.credit_grant.updated` with `voided_at`) writes an `expire` entry that
+  zeroes the lot immediately.
+- **Cycle isolation.** `renewCycle` (paid renewal) and `expireBalance`
+  (`subscription.deleted`) only expire the `plan` bucket, so an unexpired promo
+  lot survives a renewal or cancellation and keeps its own one-month clock. This
+  also means a demo user with only promotional credits and no subscription can
+  spend them until they expire.
+
+The displayed balance is the spendable balance (plan pool plus non-expired promo
+lots), so expired promotional credits drop out of the shown total at their
+expiry.
+
 Exhaustion behavior is a hard block at zero (`402`) on every tier: once credits
 are gone, further usage is refused until the next renewal or an upgrade.
 

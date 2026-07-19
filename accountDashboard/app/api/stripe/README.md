@@ -42,11 +42,50 @@ The single specialized webhook receiver. Configure this URL in the Stripe Dashbo
 | `checkout.session.completed`    | Links the Stripe customer to the local user (via the customer's `workos_id` metadata). |
 | `customer.subscription.created` | Links the customer and configures the paid plan's metered invoice threshold.           |
 | `customer.subscription.updated` | Links the customer and keeps the paid plan's metered invoice threshold in sync.        |
-| `customer.subscription.deleted` | Voids the customer's active Stripe credit grants.                                      |
-| `invoice.paid`                  | Grants the plan's monthly included credits as a Stripe billing credit grant.           |
+| `customer.subscription.deleted` | Expires the customer's remaining **plan** ledger balance (promo lots are preserved).   |
+| `invoice.paid`                  | Grants the plan's monthly included credits into the `plan` ledger bucket.              |
+| `billing.credit_grant.created`  | Mirrors a promotional monetary credit grant into a `promo:<id>` ledger lot.            |
+| `billing.credit_grant.updated`  | Expires the mirrored `promo:<id>` lot when the grant is voided.                        |
 
 Any other event type is acknowledged with `200` and recorded for idempotency, but has
 no side effect.
+
+## Stripe Dashboard endpoint configuration
+
+Enable exactly these event types on the webhook endpoint
+(Developers → Webhooks → your endpoint → Select events):
+
+- `checkout.session.completed`
+- `customer.subscription.created`
+- `customer.subscription.updated`
+- `customer.subscription.deleted`
+- `invoice.paid`
+- `billing.credit_grant.created`
+- `billing.credit_grant.updated`
+
+## Promotional / demo credits
+
+Promotional credits are granted from the Stripe Dashboard, not from code:
+Customers → open the customer → **Credit grants → Create credit grant**, with
+category **Promotional**, a **monetary** amount in **USD**, and an **expiry** set to
+one month out. That action fires `billing.credit_grant.created`, which this endpoint
+mirrors into the local ledger:
+
+- Only **promotional**, **monetary**, **USD** grants are mirrored. The grant is stored
+  as a `grant` entry in its own bucket `promo:<credit_grant_id>` with the grant's
+  `expires_at`, keyed by `promo_grant_<credit_grant_id>` for idempotency.
+- The customer is linked to the local user on the same event, so a demo user who never
+  subscribed still has an attributable balance.
+- Promotional lots are **spent before** plan/free credits, soonest-expiry first
+  (`allocatePromoFirst` in `lib/ledger.ts`).
+- A promotional lot stops counting toward the spendable balance at its `expires_at`
+  with no scheduled job: `computeSpendableMicros` excludes expired lots at read time.
+- Voiding the grant in Stripe fires `billing.credit_grant.updated` with `voided_at`,
+  which writes an `expire` entry (keyed `promo_void_<credit_grant_id>`) zeroing the lot
+  immediately.
+- Subscription renewal (`subscription_cycle`) and cancellation
+  (`customer.subscription.deleted`) only expire the `plan` bucket, so an unexpired promo
+  lot survives a renewal or cancellation and keeps its own one-month clock.
 
 ## Credit-grant semantics
 
@@ -82,3 +121,10 @@ stripe trigger customer.subscription.deleted
 
 Use the signing secret printed by `stripe listen` as `STRIPE_WEBHOOK_SECRET` while
 testing locally.
+
+Exercise the promotional-credit path with:
+
+```bash
+stripe trigger billing.credit_grant.created
+stripe trigger billing.credit_grant.updated
+```
