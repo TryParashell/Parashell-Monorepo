@@ -30,8 +30,10 @@ export const dict = {
   "pricing.creditsIncluded": "{{credits}} credits included",
   "pricing.mostPopular": "Most popular",
   "pricing.cta": "Purchase",
+  "pricing.cta.free": "Sign me up",
   "pricing.plan.hobby.name": "Hobby",
-  "pricing.plan.hobby.tagline": "It's free so you can't compain, comes with $5 in monthly credits.",
+  "pricing.plan.hobby.tagline":
+    "It's free so you can't compain, comes with $5 in monthly credits.",
   "pricing.plan.hobby.feature1": "$5 in free AI credits per month",
   "pricing.plan.hobby.feature2": "Unlimited CAD usage",
   "pricing.plan.hobby.feature3": "Unlimited dumb & open-source exports",

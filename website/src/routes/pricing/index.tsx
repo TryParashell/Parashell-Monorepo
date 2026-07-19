@@ -120,7 +120,9 @@ export default function Pricing() {
                       data-slot="cta-button"
                       data-highlighted={plan.highlighted ? "" : undefined}
                     >
-                      {i18n.t("pricing.cta")}
+                      {i18n.t(
+                        plan.price > 0 ? "pricing.cta" : "pricing.cta.free",
+                      )}
                     </a>
 
                     <ul data-slot="features">
