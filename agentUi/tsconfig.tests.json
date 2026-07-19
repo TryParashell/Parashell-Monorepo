@@ -21,10 +21,6 @@
     "lib/resumable-client-storage.ts",
     "lib/subagents/transcript.ts",
     "lib/mcp/minify-json.ts",
-    "lib/mcp/tcuts-toon.ts",
-    "lib/toon/encode.ts",
-    "lib/toon/decode.ts",
-    "lib/toon/index.ts",
     "tests/**/*.test.ts"
   ]
 }
