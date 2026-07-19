@@ -73,7 +73,7 @@ export const dict = {
     "Parashell aims to be your very own design engineer, not a copilot",
   "home.what.parametric.title": "Fully parametric",
   "home.what.parametric.body":
-    "Parashell retains all of the existing parametric data so you don't have to deal with dumb geometry",
+    "All of the sketches, primitives, variables, etc are retained. We hate dumb solids too",
   "home.what.readContact": "Get in touch",
 
   "notFound.title": "Not Found :: Parashell",
