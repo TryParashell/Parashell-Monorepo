@@ -11,30 +11,23 @@ import {
 } from "react";
 import Image from "next/image";
 import { ChevronDownIcon } from "lucide-react";
-import NumberFlow from "@number-flow/react";
 import { useAuiState, useScrollLock } from "@assistant-ui/react";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { StatusText } from "@/components/assistant-ui/status-text";
-import { formatToolName, randomToolIconSrc } from "@/lib/tool-display";
+import { WorkingLabel } from "@/components/assistant-ui/working-label";
+import { randomToolIconSrc } from "@/lib/tool-display";
 import { cn } from "@/lib/utils";
 
 const ANIMATION_DURATION = 200;
 
 type ToolCallGroupProps = PropsWithChildren<{
-  toolName: string;
   indices: readonly number[];
 }>;
 
-function ToolCallGroupImpl({
-  toolName,
-  indices,
-  children,
-}: ToolCallGroupProps) {
-  const label = formatToolName(toolName);
+function ToolCallGroupImpl({ indices, children }: ToolCallGroupProps) {
   const iconSrc = useMemo(() => randomToolIconSrc(), []);
   const count = indices.length;
   const lastIndex = indices[count - 1];
@@ -94,14 +87,7 @@ function ToolCallGroupImpl({
           data-slot="tool-group-trigger-icon"
           className="aui-tool-group-trigger-icon size-3.5 shrink-0"
         />
-        {active ? (
-          <StatusText shimmer>{label}</StatusText>
-        ) : (
-          <StatusText>{label}</StatusText>
-        )}
-        <span className="text-xs tabular-nums text-foreground/30">
-          <NumberFlow value={count} />
-        </span>
+        <WorkingLabel active={active} />
         <ChevronDownIcon
           data-slot="tool-group-trigger-chevron"
           className={cn(

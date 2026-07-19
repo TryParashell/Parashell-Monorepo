@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  memo,
-  useEffect,
-  useRef,
-  useState,
-  type PropsWithChildren,
-} from "react";
+import { memo, type PropsWithChildren } from "react";
 import { useAuiState } from "@assistant-ui/react";
 import {
   ReasoningContent,
@@ -30,23 +24,9 @@ function ReasoningGroupByIndicesImpl({
     return s.message.parts.length - 1 === lastIndex;
   });
 
-  const startedAtRef = useRef<number | null>(null);
-  const settledRef = useRef(false);
-  const [durationSec, setDurationSec] = useState<number | undefined>(undefined);
-
-  useEffect(() => {
-    if (isReasoningStreaming) {
-      startedAtRef.current ??= Date.now();
-      return;
-    }
-    if (startedAtRef.current === null || settledRef.current) return;
-    settledRef.current = true;
-    setDurationSec(Math.round((Date.now() - startedAtRef.current) / 1000));
-  }, [isReasoningStreaming]);
-
   return (
     <ReasoningRoot defaultOpen={false}>
-      <ReasoningTrigger active={isReasoningStreaming} duration={durationSec} />
+      <ReasoningTrigger active={isReasoningStreaming} />
       <ReasoningContent aria-busy={isReasoningStreaming}>
         <ReasoningText>{children}</ReasoningText>
       </ReasoningContent>

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useRef, useState } from "react";
 import Image from "next/image";
 import {
   useScrollLock,
@@ -9,7 +9,7 @@ import {
   type ReasoningGroupComponent,
 } from "@assistant-ui/react";
 import { MarkdownText } from "@/components/assistant-ui/markdown-text";
-import { StatusText } from "@/components/assistant-ui/status-text";
+import { WorkingLabel } from "@/components/assistant-ui/working-label";
 import {
   Collapsible,
   CollapsibleContent,
@@ -77,20 +77,11 @@ function ReasoningRoot({
 
 function ReasoningTrigger({
   active,
-  duration,
   className,
   ...props
 }: React.ComponentProps<typeof CollapsibleTrigger> & {
   active?: boolean;
-  duration?: number;
 }) {
-  const doneLabel =
-    duration != null
-      ? duration >= 60
-        ? `Thought for ${Math.round(duration / 60)}m`
-        : `Thought for ${duration}s`
-      : "Pondering...";
-
   return (
     <CollapsibleTrigger
       data-slot="reasoning-trigger"
@@ -109,11 +100,7 @@ function ReasoningTrigger({
         data-slot="reasoning-trigger-icon"
         className="aui-reasoning-trigger-icon size-3.5 shrink-0"
       />
-      {active ? (
-        <StatusText shimmer>Pondering...</StatusText>
-      ) : (
-        <StatusText>{doneLabel}</StatusText>
-      )}
+      <WorkingLabel active={active} />
     </CollapsibleTrigger>
   );
 }
@@ -169,23 +156,9 @@ const ReasoningGroupImpl: ReasoningGroupComponent = ({
     return lastIndex >= startIndex && lastIndex <= endIndex;
   });
 
-  const startedAtRef = useRef<number | null>(null);
-  const settledRef = useRef(false);
-  const [durationSec, setDurationSec] = useState<number | undefined>(undefined);
-
-  useEffect(() => {
-    if (isReasoningStreaming) {
-      startedAtRef.current ??= Date.now();
-      return;
-    }
-    if (startedAtRef.current === null || settledRef.current) return;
-    settledRef.current = true;
-    setDurationSec(Math.round((Date.now() - startedAtRef.current) / 1000));
-  }, [isReasoningStreaming]);
-
   return (
     <ReasoningRoot defaultOpen={false}>
-      <ReasoningTrigger active={isReasoningStreaming} duration={durationSec} />
+      <ReasoningTrigger active={isReasoningStreaming} />
       <ReasoningContent aria-busy={isReasoningStreaming}>
         <ReasoningText>{children}</ReasoningText>
       </ReasoningContent>

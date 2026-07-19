@@ -10,14 +10,13 @@ import {
 } from "react";
 import Image from "next/image";
 import { ChevronDownIcon } from "lucide-react";
-import NumberFlow from "@number-flow/react";
 import { useAuiState, useScrollLock } from "@assistant-ui/react";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { StatusText } from "@/components/assistant-ui/status-text";
+import { WorkingLabel } from "@/components/assistant-ui/working-label";
 import { randomToolIconSrc } from "@/lib/tool-display";
 import { cn } from "@/lib/utils";
 
@@ -49,8 +48,6 @@ function ToolCallsGroupImpl({ indices, children }: ToolCallsGroupProps) {
     [lockScroll],
   );
 
-  const label = count === 1 ? "Tool Call" : "Tool Calls";
-
   return (
     <Collapsible
       ref={collapsibleRef}
@@ -79,14 +76,7 @@ function ToolCallsGroupImpl({ indices, children }: ToolCallsGroupProps) {
           data-slot="tool-calls-group-trigger-icon"
           className="aui-tool-calls-group-trigger-icon size-3.5 shrink-0"
         />
-        {active ? (
-          <StatusText shimmer>{label}</StatusText>
-        ) : (
-          <StatusText>{label}</StatusText>
-        )}
-        <span className="text-xs tabular-nums text-foreground/30">
-          <NumberFlow value={count} />
-        </span>
+        <WorkingLabel active={active} />
         <ChevronDownIcon
           data-slot="tool-calls-group-trigger-chevron"
           className={cn(

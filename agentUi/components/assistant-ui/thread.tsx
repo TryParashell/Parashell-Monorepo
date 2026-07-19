@@ -388,9 +388,8 @@ function AssistantMessage() {
                 );
               }
               if (part.type.startsWith(TOOL_GROUP_PREFIX)) {
-                const toolName = part.type.slice(TOOL_GROUP_PREFIX.length);
                 return (
-                  <ToolCallGroup toolName={toolName} indices={part.indices}>
+                  <ToolCallGroup indices={part.indices}>
                     {children}
                   </ToolCallGroup>
                 );
