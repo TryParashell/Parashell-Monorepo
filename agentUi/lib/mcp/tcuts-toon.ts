@@ -28,8 +28,7 @@ function encodeToonOutput(text: string): string {
     return text;
   }
   const collapsed = collapseEmbeddedJson(parsed);
-  const encoded = encodeToon(collapsed);
-  return encoded.length > 0 ? encoded : JSON.stringify(collapsed);
+  return encodeToon(collapsed);
 }
 
 function extractToonFence(value: string): string | null {

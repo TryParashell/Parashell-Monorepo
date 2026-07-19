@@ -418,8 +418,11 @@ describe("tcutsToon output direction", () => {
     assert.equal(tcutsToon("42", "output"), "42");
   });
 
-  it("keeps a visible representation for empty objects", () => {
-    assert.equal(tcutsToon("{}", "output"), "{}");
+  it("encodes empty containers to canonical toon that round-trips", () => {
+    assert.equal(tcutsToon("{}", "output"), "");
+    assert.deepEqual(decodeToon(tcutsToon("{}", "output")), {});
+    assert.equal(tcutsToon("[]", "output"), "[]");
+    assert.deepEqual(decodeToon(tcutsToon("[]", "output")), []);
   });
 });
 
