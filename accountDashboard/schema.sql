@@ -96,9 +96,33 @@ CREATE INDEX IF NOT EXISTS "credit_ledger_cycle_idx"
 CREATE INDEX IF NOT EXISTS "credit_ledger_bucket_idx"
   ON "credit_ledger" ("stripe_customer_id", "bucket");
 
+CREATE SCHEMA IF NOT EXISTS "sensitive";
+
+CREATE TABLE IF NOT EXISTS "sensitive"."anti_fraud" (
+  "id" bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  "hash" varchar(64) NOT NULL UNIQUE,
+  "recorded_at" timestamp with time zone NOT NULL DEFAULT now()
+);
+
+CREATE OR REPLACE FUNCTION "sensitive"."anti_fraud_reject_mutation"()
+  RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'sensitive.anti_fraud is append-only';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE TRIGGER "anti_fraud_no_update"
+  BEFORE UPDATE ON "sensitive"."anti_fraud"
+  FOR EACH ROW EXECUTE FUNCTION "sensitive"."anti_fraud_reject_mutation"();
+
+CREATE OR REPLACE TRIGGER "anti_fraud_no_delete"
+  BEFORE DELETE ON "sensitive"."anti_fraud"
+  FOR EACH ROW EXECUTE FUNCTION "sensitive"."anti_fraud_reject_mutation"();
+
 ALTER TABLE "users" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "stripe_webhook_events" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "chats" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "chat_completions" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "completion_usage" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "credit_ledger" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "sensitive"."anti_fraud" ENABLE ROW LEVEL SECURITY;

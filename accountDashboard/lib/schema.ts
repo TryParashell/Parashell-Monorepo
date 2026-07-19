@@ -1,5 +1,6 @@
 import {
   pgTable,
+  pgSchema,
   varchar,
   timestamp,
   boolean,
@@ -11,6 +12,23 @@ import {
   text,
   primaryKey,
 } from "drizzle-orm/pg-core";
+
+export const sensitiveSchema = pgSchema("sensitive");
+
+export const antiFraud = sensitiveSchema
+  .table("anti_fraud", {
+    id: bigint("id", { mode: "bigint" })
+      .primaryKey()
+      .generatedAlwaysAsIdentity(),
+    hash: varchar("hash", { length: 64 }).notNull().unique(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  })
+  .enableRLS();
+
+export type AntiFraudRecord = typeof antiFraud.$inferSelect;
+export type NewAntiFraudRecord = typeof antiFraud.$inferInsert;
 
 export const users = pgTable("users", {
   workosId: varchar("workos_id", { length: 255 }).primaryKey(),

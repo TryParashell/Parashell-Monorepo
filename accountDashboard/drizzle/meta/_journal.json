@@ -15,6 +15,13 @@
       "when": 1784488821336,
       "tag": "0001_cascade_user_deletion",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784488900000,
+      "tag": "0002_sensitive_anti_fraud",
+      "breakpoints": true
     }
   ]
 }

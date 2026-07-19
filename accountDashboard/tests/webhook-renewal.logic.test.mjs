@@ -17,6 +17,9 @@ const calls = {
   expireBalance: [],
   grantPlanCredits: [],
   linkStripeCustomer: [],
+  resolveCheckoutIdentity: [],
+  recordIdentityHashes: [],
+  gateFreePlanGrant: [],
 };
 
 const eventState = { event: null };
@@ -71,6 +74,25 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
       calls.linkStripeCustomer.push([workosId, customerId]);
     },
   },
+  "@/lib/anti-fraud": {
+    resolveCheckoutIdentity: async () => {
+      calls.resolveCheckoutIdentity.push(true);
+      return { email: null, fullName: null, cardFingerprint: null };
+    },
+    computeIdentityHashes: () => [],
+    recordIdentityHashes: async () => {
+      calls.recordIdentityHashes.push(true);
+    },
+    gateFreePlanGrant: async (p) => {
+      calls.gateFreePlanGrant.push(p);
+      return {
+        blocked: false,
+        granted: true,
+        alreadyDecided: false,
+        matchedHashes: [],
+      };
+    },
+  },
   "@/lib/stripe-webhook-events": {
     claimWebhookEvent: async () => "claimed",
     markWebhookEventProcessed: async () => {},
@@ -90,6 +112,9 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
     calls.expireBalance = [];
     calls.grantPlanCredits = [];
     calls.linkStripeCustomer = [];
+    calls.resolveCheckoutIdentity = [];
+    calls.recordIdentityHashes = [];
+    calls.gateFreePlanGrant = [];
     process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
   });
 

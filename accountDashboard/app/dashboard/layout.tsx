@@ -3,8 +3,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { AppSidebar } from "@/components/app-sidebar";
+import { Toaster } from "@/components/ui/sonner";
+import { FreePromoBlockedToast } from "@/components/free-promo-blocked-toast";
 import { ensureUser } from "@/lib/user";
 import { ensureStripeCustomer } from "@/lib/stripe-provisioning";
+import { resolveFreePromoBlock } from "@/lib/anti-fraud";
 
 export default async function DashboardLayout({
   children,
@@ -28,8 +31,15 @@ export default async function DashboardLayout({
     country: appUser.country,
   });
 
+  const freePromoBlock = await resolveFreePromoBlock(appUser.stripeCustomerId);
+
   return (
     <div className="min-h-full flex flex-col">
+      <Toaster />
+      <FreePromoBlockedToast
+        blocked={freePromoBlock.blocked}
+        subscriptionId={freePromoBlock.subscriptionId}
+      />
       <div className="w-full px-5 py-4">
         <Link href="/dashboard" className="inline-flex">
           <Image

@@ -8,6 +8,12 @@ import { grantPromoCredits, voidPromoGrant } from "@/lib/promo-credits";
 import { expireBalance, renewCycle, usdToMicros } from "@/lib/ledger";
 import { linkStripeCustomer } from "@/lib/user";
 import {
+  resolveCheckoutIdentity,
+  computeIdentityHashes,
+  recordIdentityHashes,
+  gateFreePlanGrant,
+} from "@/lib/anti-fraud";
+import {
   claimWebhookEvent,
   markWebhookEventProcessed,
 } from "@/lib/stripe-webhook-events";
@@ -140,10 +146,42 @@ async function handleInvoicePaid(
     return;
   }
 
+  const invoiceId = invoice.id;
+  if (!invoiceId) {
+    return;
+  }
+
+  const identity = await resolveCheckoutIdentity({
+    stripe,
+    customerId,
+    subscription,
+    invoice,
+  });
+
+  if (plan.slug === "free") {
+    const decision = await gateFreePlanGrant({
+      stripeCustomerId: customerId,
+      invoiceId,
+      subscriptionId: subscription.id,
+      cycleId,
+      grantMicros: usdToMicros(plan.includedCredits),
+      planSlug: plan.slug,
+      identity,
+    });
+    if (decision.blocked) {
+      console.log(
+        `[stripe-webhook] Free-plan promo credits withheld for ${customerId} (invoice ${invoiceId})`,
+      );
+    }
+    return;
+  }
+
+  await recordIdentityHashes(computeIdentityHashes(identity));
+
   await grantPlanCredits({
     stripeCustomerId: customerId,
     plan,
-    idempotencyKey: `plan_credits_${invoice.id}`,
+    idempotencyKey: `plan_credits_${invoiceId}`,
     cycleId,
   });
 }
@@ -333,8 +371,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const payload = await request.text();
-  const stripe = await getStripe();
+  const [payload, stripe] = await Promise.all([request.text(), getStripe()]);
 
   let event: Stripe.Event;
   try {

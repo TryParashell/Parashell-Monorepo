@@ -55,6 +55,21 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
       calls.linkStripeCustomer.push([workosId, customerId]);
     },
   },
+  "@/lib/anti-fraud": {
+    resolveCheckoutIdentity: async () => ({
+      email: null,
+      fullName: null,
+      cardFingerprint: null,
+    }),
+    computeIdentityHashes: () => [],
+    recordIdentityHashes: async () => {},
+    gateFreePlanGrant: async () => ({
+      blocked: false,
+      granted: true,
+      alreadyDecided: false,
+      matchedHashes: [],
+    }),
+  },
   "@/lib/stripe-webhook-events": {
     claimWebhookEvent: async () => "process",
     markWebhookEventProcessed: async () => {},
