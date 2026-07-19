@@ -23,6 +23,21 @@ export async function getUserByWorkosId(workosId: string) {
   return result[0] ?? null;
 }
 
+export async function getUserByStripeCustomerId(stripeCustomerId: string) {
+  if (!stripeCustomerId || typeof stripeCustomerId !== "string") {
+    return null;
+  }
+
+  const db = await getDb();
+  const result = await db
+    .select()
+    .from(users)
+    .where(eq(users.stripeCustomerId, stripeCustomerId))
+    .limit(1);
+
+  return result[0] ?? null;
+}
+
 export async function ensureUser(workosId: string) {
   if (!workosId || typeof workosId !== "string") {
     throw new Error("workosId is required");

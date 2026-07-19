@@ -6,6 +6,7 @@ import { getSoftInvoiceThresholdUnits } from "@/lib/overage-policy";
 export async function ensureOverageItem(
   subscriptionId: string,
   planSlug: Plan["slug"],
+  configuredLimitUsd: number | null,
 ): Promise<boolean> {
   if (!STRIPE_OVERAGE_PRICE_ID || !subscriptionId) {
     return false;
@@ -13,6 +14,7 @@ export async function ensureOverageItem(
 
   const usageGte = getSoftInvoiceThresholdUnits(
     planSlug,
+    configuredLimitUsd,
     getMeterUnitsPerUsd(),
   );
   if (usageGte <= 0) {

@@ -53,6 +53,7 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
   },
   "@/lib/ledger": {
     usdToMicros: (usd) => BigInt(Math.round(usd * 1_000_000)),
+    microsToUsd: (m) => Number(m) / 1_000_000,
     renewCycle: async (p) => {
       calls.renewCycle.push(p);
       return { expiredMicros: 0n, grantedMicros: p.grantMicros };
@@ -62,7 +63,13 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
       return { expiredMicros: 0n, applied: false };
     },
   },
-  "@/lib/user": { linkStripeCustomer: async () => {} },
+  "@/lib/user": {
+    linkStripeCustomer: async () => {},
+    getUserByStripeCustomerId: async () => ({
+      stripeCustomerId: "cus_1",
+      monthlyOverageLimitMicros: null,
+    }),
+  },
   "@/lib/stripe-webhook-events": {
     claimWebhookEvent: async () => "claimed",
     markWebhookEventProcessed: async () => {},
@@ -169,6 +176,6 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
 
     const res = await route.POST(invoicePaidRequest());
     assert.equal(res.status, 200);
-    assert.deepEqual(calls.ensureOverageItem, [["sub_1", "pro"]]);
+    assert.deepEqual(calls.ensureOverageItem, [["sub_1", "pro", null]]);
   });
 });

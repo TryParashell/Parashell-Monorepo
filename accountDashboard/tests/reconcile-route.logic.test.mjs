@@ -23,6 +23,15 @@ const route = loadTsModule(
     "@/lib/plans": {
       planAllowsOverages: (slug) => slug !== "free",
     },
+    "@/lib/user": {
+      getUserByStripeCustomerId: async () => ({
+        stripeCustomerId: "cus_1",
+        monthlyOverageLimitMicros: null,
+      }),
+    },
+    "@/lib/ledger": {
+      microsToUsd: (m) => Number(m) / 1_000_000,
+    },
     "@/lib/overage-item": {
       ensureOverageItem: async (...args) => {
         state.ensureCalls.push(args);
@@ -63,7 +72,7 @@ describe("billing reconciliation control backfill", () => {
     };
     const response = await route.POST(request());
     assert.equal(response.status, 200);
-    assert.deepEqual(state.ensureCalls, [["sub_1", "power"]]);
+    assert.deepEqual(state.ensureCalls, [["sub_1", "power", null]]);
     assert.equal(state.reconcileCalls.length, 1);
   });
 

@@ -5,6 +5,8 @@ import { reconcileCustomerOverage } from "@/lib/reconciliation";
 import { getSubscriptionState } from "@/lib/subscription";
 import { planAllowsOverages } from "@/lib/plans";
 import { ensureOverageItem } from "@/lib/overage-item";
+import { getUserByStripeCustomerId } from "@/lib/user";
+import { microsToUsd } from "@/lib/ledger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,9 +61,15 @@ export async function POST(request: NextRequest) {
       subscription.subscriptionId &&
       planAllowsOverages(subscription.planSlug)
     ) {
+      const dbUser = await getUserByStripeCustomerId(stripeCustomerId);
+      const configuredLimitUsd =
+        dbUser?.monthlyOverageLimitMicros != null
+          ? microsToUsd(dbUser.monthlyOverageLimitMicros)
+          : null;
       const overageReady = await ensureOverageItem(
         subscription.subscriptionId,
         subscription.planSlug,
+        configuredLimitUsd,
       );
       if (!overageReady) {
         throw new Error("Overage billing is not configured");
@@ -87,9 +95,6 @@ export async function POST(request: NextRequest) {
       `[reconciliation] failed for ${stripeCustomerId}:`,
       err instanceof Error ? err.message : err,
     );
-    return NextResponse.json(
-      { error: "Failed to reconcile" },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Failed to reconcile" }, { status: 500 });
   }
 }

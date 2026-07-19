@@ -4,8 +4,13 @@ import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 import { getPlanByStripePriceId, type Plan } from "@/lib/plans";
 import { grantPlanCredits } from "@/lib/credits";
-import { expireBalance, renewCycle, usdToMicros } from "@/lib/ledger";
-import { linkStripeCustomer } from "@/lib/user";
+import {
+  expireBalance,
+  renewCycle,
+  usdToMicros,
+  microsToUsd,
+} from "@/lib/ledger";
+import { linkStripeCustomer, getUserByStripeCustomerId } from "@/lib/user";
 import {
   claimWebhookEvent,
   markWebhookEventProcessed,
@@ -173,7 +178,16 @@ async function handleSubscriptionChange(
     plan.slug !== "free" &&
     (subscription.status === "active" || subscription.status === "trialing")
   ) {
-    const overageReady = await ensureOverageItem(subscription.id, plan.slug);
+    const dbUser = await getUserByStripeCustomerId(customerId);
+    const configuredLimitUsd =
+      dbUser?.monthlyOverageLimitMicros != null
+        ? microsToUsd(dbUser.monthlyOverageLimitMicros)
+        : null;
+    const overageReady = await ensureOverageItem(
+      subscription.id,
+      plan.slug,
+      configuredLimitUsd,
+    );
     if (!overageReady) {
       throw new Error(
         `Overage billing is not configured for ${subscription.id}`,

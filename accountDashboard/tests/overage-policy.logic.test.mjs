@@ -28,16 +28,29 @@ describe("server-side overage policy", () => {
     assert.equal(policy.getEffectiveOverageLimitUsd("ultra", 900), 500);
   });
 
-  it("sets invoice thresholds to 75 percent of each hard cap", () => {
-    assert.equal(policy.getSoftInvoiceThresholdUsd("pro"), 37.5);
-    assert.equal(policy.getSoftInvoiceThresholdUsd("power"), 112.5);
-    assert.equal(policy.getSoftInvoiceThresholdUsd("ultra"), 375);
+  it("sets invoice thresholds to 75 percent of each hard cap with no limit", () => {
+    assert.equal(policy.getSoftInvoiceThresholdUsd("pro", null), 37.5);
+    assert.equal(policy.getSoftInvoiceThresholdUsd("power", null), 112.5);
+    assert.equal(policy.getSoftInvoiceThresholdUsd("ultra", null), 375);
+  });
+
+  it("sets invoice thresholds to 75 percent of a lower configured limit", () => {
+    assert.equal(policy.getSoftInvoiceThresholdUsd("pro", 10), 7.5);
+    assert.equal(policy.getSoftInvoiceThresholdUsd("power", 40), 30);
+  });
+
+  it("clamps the threshold base to the hard cap for an oversized limit", () => {
+    assert.equal(policy.getSoftInvoiceThresholdUsd("ultra", 900), 375);
   });
 
   it("converts soft thresholds to Stripe meter units", () => {
     assert.equal(
-      policy.getSoftInvoiceThresholdUnits("pro", 1_000_000),
+      policy.getSoftInvoiceThresholdUnits("pro", null, 1_000_000),
       37_500_000,
+    );
+    assert.equal(
+      policy.getSoftInvoiceThresholdUnits("pro", 10, 1_000_000),
+      7_500_000,
     );
   });
 });

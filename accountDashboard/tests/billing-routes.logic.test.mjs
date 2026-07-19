@@ -53,6 +53,7 @@ const overagesRoute = loadTsModule(
     },
     "@/lib/ledger": {
       usdToMicros: (n) => BigInt(Math.round(n * 1_000_000)),
+      microsToUsd: (m) => Number(m) / 1_000_000,
     },
   },
 );

@@ -9,7 +9,7 @@ import {
 import { getSubscriptionState } from "@/lib/subscription";
 import { planAllowsOverages } from "@/lib/plans";
 import { ensureOverageItem } from "@/lib/overage-item";
-import { usdToMicros } from "@/lib/ledger";
+import { usdToMicros, microsToUsd } from "@/lib/ledger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,11 +79,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const effectiveLimitMicros = limitProvided
+      ? limitMicros
+      : (dbUser.monthlyOverageLimitMicros ?? null);
+    const configuredLimitUsd =
+      effectiveLimitMicros !== null ? microsToUsd(effectiveLimitMicros) : null;
+
     let ensured = false;
     try {
       ensured = await ensureOverageItem(
         subscription.subscriptionId,
         subscription.planSlug,
+        configuredLimitUsd,
       );
     } catch (err) {
       console.error(

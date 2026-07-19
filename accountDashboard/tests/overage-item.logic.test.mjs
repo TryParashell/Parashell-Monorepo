@@ -33,15 +33,26 @@ describe("Stripe overage item invoice thresholds", () => {
     state.updateCalls = [];
   });
 
-  it("creates a metered item with the plan soft threshold", async () => {
-    assert.equal(await overageItem.ensureOverageItem("sub_1", "pro"), true);
+  it("creates a metered item with the plan soft threshold when no limit is set", async () => {
+    assert.equal(
+      await overageItem.ensureOverageItem("sub_1", "pro", null),
+      true,
+    );
     assert.equal(state.createCalls.length, 1);
     assert.deepEqual(state.createCalls[0][0].billing_thresholds, {
       usage_gte: 37_500_000,
     });
   });
 
-  it("updates an existing item when the plan threshold changed", async () => {
+  it("bases the threshold on a configured limit below the plan cap", async () => {
+    assert.equal(await overageItem.ensureOverageItem("sub_1", "pro", 10), true);
+    assert.equal(state.createCalls.length, 1);
+    assert.deepEqual(state.createCalls[0][0].billing_thresholds, {
+      usage_gte: 7_500_000,
+    });
+  });
+
+  it("updates an existing item when the effective threshold changed", async () => {
     state.items = [
       {
         id: "si_1",
@@ -49,11 +60,14 @@ describe("Stripe overage item invoice thresholds", () => {
         billing_thresholds: { usage_gte: 37_500_000 },
       },
     ];
-    assert.equal(await overageItem.ensureOverageItem("sub_1", "power"), true);
+    assert.equal(
+      await overageItem.ensureOverageItem("sub_1", "power", 20),
+      true,
+    );
     assert.equal(state.createCalls.length, 0);
     assert.equal(state.updateCalls.length, 1);
     assert.deepEqual(state.updateCalls[0][1].billing_thresholds, {
-      usage_gte: 112_500_000,
+      usage_gte: 15_000_000,
     });
   });
 
@@ -65,7 +79,16 @@ describe("Stripe overage item invoice thresholds", () => {
         billing_thresholds: { usage_gte: 375_000_000 },
       },
     ];
-    assert.equal(await overageItem.ensureOverageItem("sub_1", "ultra"), true);
+    assert.equal(
+      await overageItem.ensureOverageItem("sub_1", "ultra", null),
+      true,
+    );
+    assert.equal(state.createCalls.length, 0);
+    assert.equal(state.updateCalls.length, 0);
+  });
+
+  it("returns false when the effective limit yields no billable threshold", async () => {
+    assert.equal(await overageItem.ensureOverageItem("sub_1", "pro", 0), false);
     assert.equal(state.createCalls.length, 0);
     assert.equal(state.updateCalls.length, 0);
   });

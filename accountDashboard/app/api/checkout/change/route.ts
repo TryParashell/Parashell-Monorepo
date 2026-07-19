@@ -6,6 +6,7 @@ import { getUserByWorkosId } from "@/lib/user";
 import { getSubscriptionState } from "@/lib/subscription";
 import { PLANS } from "@/lib/plans";
 import { ensureOverageItem } from "@/lib/overage-item";
+import { microsToUsd } from "@/lib/ledger";
 
 const PLAN_ORDER = ["free", "pro", "power", "ultra"];
 
@@ -124,9 +125,14 @@ export async function GET(request: NextRequest) {
   ];
 
   try {
+    const configuredLimitUsd =
+      dbUser.monthlyOverageLimitMicros != null
+        ? microsToUsd(dbUser.monthlyOverageLimitMicros)
+        : null;
     const overageReady = await ensureOverageItem(
       subscription.subscriptionId,
       targetPlan.slug,
+      configuredLimitUsd,
     );
     if (!overageReady) {
       throw new Error("Overage billing is not configured");

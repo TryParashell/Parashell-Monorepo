@@ -24,16 +24,25 @@ export function getEffectiveOverageLimitUsd(
   return Math.min(Math.max(configuredLimitUsd, 0), hardCapUsd);
 }
 
-export function getSoftInvoiceThresholdUsd(planSlug: string): number {
-  return getHardOverageCapUsd(planSlug) * SOFT_INVOICE_RATIO;
+export function getSoftInvoiceThresholdUsd(
+  planSlug: string,
+  configuredLimitUsd: number | null,
+): number {
+  return (
+    getEffectiveOverageLimitUsd(planSlug, configuredLimitUsd) *
+    SOFT_INVOICE_RATIO
+  );
 }
 
 export function getSoftInvoiceThresholdUnits(
   planSlug: string,
+  configuredLimitUsd: number | null,
   unitsPerUsd: number,
 ): number {
   if (!Number.isFinite(unitsPerUsd) || unitsPerUsd < 1) {
     return 0;
   }
-  return Math.round(getSoftInvoiceThresholdUsd(planSlug) * unitsPerUsd);
+  return Math.round(
+    getSoftInvoiceThresholdUsd(planSlug, configuredLimitUsd) * unitsPerUsd,
+  );
 }

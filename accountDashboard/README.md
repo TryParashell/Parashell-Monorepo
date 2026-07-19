@@ -127,11 +127,17 @@ silently dropped.
 further usage — no surprise on-demand charges past the cap.
 
 Each paid plan's Stripe metered subscription item also has a usage billing
-threshold at 75% of its server-side ceiling. Stripe finalizes and automatically
+threshold at 75% of the customer's effective overage ceiling — the lower of
+their configured monthly limit and the plan hard cap, matching the ceiling that
+gates metering in `debitUsage`. Basing the threshold on the effective limit
+(rather than the plan hard cap) keeps it reachable: a customer who caps their
+spend below 75% of the hard cap would otherwise never trip a hard-cap threshold,
+so no threshold invoice would ever finalize. Stripe finalizes and automatically
 charges a threshold invoice when that usage is reached, without resetting the
 monthly service period. The threshold is installed on subscription create and
-update webhooks, when a customer enables overages, during plan changes, and by
-the reconciliation endpoint for pre-existing subscriptions.
+update webhooks, when a customer enables overages or changes their spend limit,
+during plan changes, and by the reconciliation endpoint for pre-existing
+subscriptions.
 
 Payment state gates marginal-cost service: `past_due` immediately disables new
 overage while Stripe retries the failed threshold invoice, but already-paid
