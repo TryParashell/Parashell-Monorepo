@@ -1,6 +1,8 @@
 import type { Tool } from "@assistant-ui/react";
 
 import type { McpClient } from "./client";
+import { unwrapModelContentEnvelope } from "@/lib/model-content-envelope";
+
 import { tcutsToon } from "./tcuts-toon";
 import type { McpCallToolResult, McpContent, McpTool } from "./types";
 
@@ -127,17 +129,25 @@ function contentToModelParts(content: McpContent[]): ModelContentPart[] {
   return parts;
 }
 
-function resultToModelParts(result: McpCallToolResult): ModelContentPart[] {
-  if (Array.isArray(result.content) && result.content.length > 0) {
-    const parts = contentToModelParts(result.content);
+function resultToModelParts(
+  result: McpCallToolResult | unknown,
+): ModelContentPart[] {
+  const unwrapped = unwrapModelContentEnvelope(result);
+  if (unwrapped.modelContent !== undefined) {
+    return unwrapped.modelContent as ModelContentPart[];
+  }
+  const toolResult = unwrapped.result as McpCallToolResult;
+
+  if (Array.isArray(toolResult.content) && toolResult.content.length > 0) {
+    const parts = contentToModelParts(toolResult.content);
     if (parts.length > 0) return parts;
   }
 
-  if (result.structuredContent !== undefined) {
+  if (toolResult.structuredContent !== undefined) {
     return [
       {
         type: "text",
-        text: tcutsToon(JSON.stringify(result.structuredContent), "output"),
+        text: tcutsToon(JSON.stringify(toolResult.structuredContent), "output"),
       },
     ];
   }
@@ -162,7 +172,8 @@ export function mcpToolToFrontendTool(client: McpClient, tool: McpTool): Tool {
         );
       }
 
-      const { [TOP_LEVEL_TOOLTIP_KEY]: _topLvlTooltip, ...toolArgs } = args;
+      const toolArgs = { ...args };
+      delete toolArgs[TOP_LEVEL_TOOLTIP_KEY];
       const result = await client.callTool(
         tool.name,
         toolArgs,
@@ -186,7 +197,7 @@ export function mcpToolToFrontendTool(client: McpClient, tool: McpTool): Tool {
       return result;
     },
     toModelOutput: ({ output }: { output: unknown }) => {
-      return resultToModelParts(output as McpCallToolResult);
+      return resultToModelParts(output);
     },
   } as Tool;
 }

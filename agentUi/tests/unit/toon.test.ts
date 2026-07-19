@@ -727,3 +727,23 @@ describe("tcutsToon input round-trips its own output for agent echo", () => {
     }
   });
 });
+
+describe("tool model output envelopes", () => {
+  it("unwraps assistant-ui model content instead of serializing the full envelope", async () => {
+    const { genericEnvelopeToModelOutput } = await import(
+      "../../lib/model-content-envelope.js"
+    );
+    const output = {
+      value: {
+        content: [{ type: "text", text: "duplicated" }],
+        isError: false,
+      },
+      __aui_modelContent: [{ type: "text", text: "payload:\n  ok: true" }],
+    };
+
+    assert.deepEqual(genericEnvelopeToModelOutput({ output }), {
+      type: "content",
+      value: [{ type: "text", text: "payload:\n  ok: true" }],
+    });
+  });
+});

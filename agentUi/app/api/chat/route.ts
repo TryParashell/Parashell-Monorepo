@@ -17,6 +17,7 @@ import {
 import { applyImageContextWindow, isOpenAiModel } from "@/lib/image-context";
 import { offloadImagesInMessages } from "@/lib/ephemeral-offload";
 import { reconcileDanglingToolCalls } from "@/lib/reconcile-tool-parts";
+import { buildToolModelOutputConverters } from "@/lib/tool-model-output";
 import { RESUMABLE_STREAM_ID_HEADER } from "assistant-stream/resumable";
 
 import { extractReadableError } from "@/lib/error-message";
@@ -213,7 +214,9 @@ export async function POST(req: Request) {
 
   const modelMessages = await offloadImagesInMessages(
     applyImageContextWindow(
-      await convertToModelMessages(reconcileDanglingToolCalls(uiMessages)),
+      await convertToModelMessages(reconcileDanglingToolCalls(uiMessages), {
+        tools: buildToolModelOutputConverters(uiMessages),
+      }),
       {
         openAiDetail: isOpenAiModel(selectedModel),
       },
