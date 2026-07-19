@@ -91,6 +91,72 @@ def test_usage_cost_returns_none_when_unpriced():
     assert billing_math.usage_cost(ModelPrices(input=0.001, output=None), 10, 5) is None
 
 
+def test_clamp_output_tokens_caps_to_model_max_output():
+    limits = billing_math.ModelLimits(max_output_tokens=32000, context_length=1_050_000)
+    assert billing_math.clamp_output_tokens(1_189_460, limits, 1572) == 32000
+
+
+def test_clamp_output_tokens_caps_to_context_room_when_no_output_limit():
+    limits = billing_math.ModelLimits(max_output_tokens=None, context_length=1_050_000)
+    assert billing_math.clamp_output_tokens(1_189_460, limits, 50_000) == 1_000_000
+
+
+def test_clamp_output_tokens_returns_affordable_without_limits():
+    assert billing_math.clamp_output_tokens(500, None, 10) == 500
+    limits = billing_math.ModelLimits(max_output_tokens=None, context_length=None)
+    assert billing_math.clamp_output_tokens(500, limits, 10) == 500
+
+
+def test_clamp_output_tokens_ignores_nonpositive_context_room():
+    limits = billing_math.ModelLimits(max_output_tokens=None, context_length=1000)
+    assert billing_math.clamp_output_tokens(500, limits, 2000) == 500
+
+
+def test_load_limits_map_reads_model_info(tmp_path):
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "model_list:\n"
+        "  - model_name: openrouter/x\n"
+        "    litellm_params:\n"
+        "      input_cost_per_token: 0.00001\n"
+        "      output_cost_per_token: 0.00003\n"
+        "    model_info:\n"
+        "      max_output_tokens: 32000\n"
+        "      context_length: 1050000\n",
+        encoding="utf-8",
+    )
+    limits = billing_math.load_limits_map(str(config))
+    assert limits["openrouter/x"].max_output_tokens == 32000
+    assert limits["openrouter/x"].context_length == 1050000
+
+
+def test_pre_call_hook_clamps_cap_to_model_limits(monkeypatch):
+    _patch_authorize(
+        monkeypatch,
+        {"allowed": True, "balanceUsd": 1000.0, "creditMarkup": 1.0},
+    )
+    monkeypatch.setattr(
+        billing_gate,
+        "_price_map",
+        lambda: {"openrouter/x": ModelPrices(input=0.0, output=0.00003)},
+    )
+    monkeypatch.setattr(
+        billing_gate,
+        "_limits_map",
+        lambda: {
+            "openrouter/x": billing_math.ModelLimits(
+                max_output_tokens=32000, context_length=1_050_000
+            )
+        },
+    )
+    gate = billing_gate.BillingGate()
+    key = SimpleNamespace(user_id="user_1")
+    data = {"model": "openrouter/x", "messages": [{"role": "user", "content": "hi"}]}
+
+    result = asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
+    assert result["max_tokens"] == 32000
+
+
 def test_load_price_map_reads_cache_read_cost(tmp_path):
     config = tmp_path / "config.yaml"
     config.write_text(
