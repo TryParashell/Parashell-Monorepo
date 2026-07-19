@@ -1,3 +1,5 @@
+-- This runs once, alter table and drop statements not permitted, create a migration with Drizzle!
+
 CREATE TABLE IF NOT EXISTS "users" (
   "workos_id" varchar(255) PRIMARY KEY,
   "title" varchar(8),
@@ -74,7 +76,9 @@ CREATE TABLE IF NOT EXISTS "credit_ledger" (
   "stripe_customer_id" varchar(255) NOT NULL,
   "entry_type" varchar(32) NOT NULL,
   "amount_micros" bigint NOT NULL,
+  "bucket" varchar(255) NOT NULL DEFAULT 'plan',
   "cycle_id" varchar(255),
+  "expires_at" timestamp with time zone,
   "idempotency_key" varchar(255) NOT NULL UNIQUE,
   "metadata" jsonb NOT NULL DEFAULT '{}'::jsonb,
   "created_at" timestamp with time zone NOT NULL DEFAULT now(),
@@ -88,6 +92,9 @@ CREATE INDEX IF NOT EXISTS "credit_ledger_customer_idx"
 
 CREATE INDEX IF NOT EXISTS "credit_ledger_cycle_idx"
   ON "credit_ledger" ("stripe_customer_id", "cycle_id");
+
+CREATE INDEX IF NOT EXISTS "credit_ledger_bucket_idx"
+  ON "credit_ledger" ("stripe_customer_id", "bucket");
 
 ALTER TABLE "users" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "stripe_webhook_events" ENABLE ROW LEVEL SECURITY;
