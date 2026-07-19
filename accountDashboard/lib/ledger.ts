@@ -7,6 +7,7 @@ export const MICROS_PER_USD = 1_000_000;
 
 export const PLAN_BUCKET = "plan";
 export const PROMO_BUCKET_PREFIX = "promo:";
+export const PAID_BUCKET_PREFIX = "paid:";
 
 export type LedgerEntryType =
   "grant" | "debit" | "expire" | "adjustment" | "refund";
@@ -44,22 +45,30 @@ export function isPromoBucket(bucket: string | null): boolean {
   return typeof bucket === "string" && bucket.startsWith(PROMO_BUCKET_PREFIX);
 }
 
+export function isPaidBucket(bucket: string | null): boolean {
+  return typeof bucket === "string" && bucket.startsWith(PAID_BUCKET_PREFIX);
+}
+
+export function isManagedBucket(bucket: string | null): boolean {
+  return isPromoBucket(bucket) || isPaidBucket(bucket);
+}
+
 function toBigInt(value: unknown): bigint {
   return BigInt(value as string | number | bigint);
 }
 
 export function summarizeBuckets(rows: BucketRow[]): {
   planNet: bigint;
-  promo: BucketState[];
+  managed: BucketState[];
 } {
   let planNet = 0n;
-  const promo = new Map<string, BucketState>();
+  const managed = new Map<string, BucketState>();
 
   for (const row of rows) {
     const amount = toBigInt(row.amountMicros);
-    if (isPromoBucket(row.bucket)) {
+    if (isManagedBucket(row.bucket)) {
       const bucket = row.bucket as string;
-      const current = promo.get(bucket) ?? {
+      const current = managed.get(bucket) ?? {
         bucket,
         net: 0n,
         expiresAt: null,
@@ -68,16 +77,16 @@ export function summarizeBuckets(rows: BucketRow[]): {
       if (row.entryType === "grant" && row.expiresAt) {
         current.expiresAt = row.expiresAt;
       }
-      promo.set(bucket, current);
+      managed.set(bucket, current);
     } else {
       planNet += amount;
     }
   }
 
-  return { planNet, promo: [...promo.values()] };
+  return { planNet, managed: [...managed.values()] };
 }
 
-function promoIsSpendable(state: BucketState, now: Date): boolean {
+function lotIsSpendable(state: BucketState, now: Date): boolean {
   if (state.net <= 0n) {
     return false;
   }
@@ -105,10 +114,10 @@ function sortByExpirySoonestFirst(states: BucketState[]): BucketState[] {
 }
 
 export function computeSpendableMicros(rows: BucketRow[], now: Date): bigint {
-  const { planNet, promo } = summarizeBuckets(rows);
+  const { planNet, managed } = summarizeBuckets(rows);
   let total = planNet > 0n ? planNet : 0n;
-  for (const state of promo) {
-    if (promoIsSpendable(state, now)) {
+  for (const state of managed) {
+    if (lotIsSpendable(state, now)) {
       total += state.net;
     }
   }
@@ -129,15 +138,15 @@ export function allocatePromoFirst(params: {
     return [];
   }
 
-  const { planNet, promo } = summarizeBuckets(rows);
-  const spendablePromo = sortByExpirySoonestFirst(
-    promo.filter((state) => promoIsSpendable(state, now)),
+  const { planNet, managed } = summarizeBuckets(rows);
+  const spendableLots = sortByExpirySoonestFirst(
+    managed.filter((state) => lotIsSpendable(state, now)),
   );
 
   const allocations: DebitAllocation[] = [];
   let remaining = creditPortionMicros;
 
-  for (const state of spendablePromo) {
+  for (const state of spendableLots) {
     if (remaining <= 0n) {
       break;
     }

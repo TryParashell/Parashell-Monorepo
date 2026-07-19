@@ -5,6 +5,7 @@ import { getStripe } from "@/lib/stripe";
 import { getPlanByStripePriceId, type Plan } from "@/lib/plans";
 import { grantPlanCredits } from "@/lib/credits";
 import { grantPromoCredits, voidPromoGrant } from "@/lib/promo-credits";
+import { grantPaidCredits, voidPaidGrant } from "@/lib/paid-credits";
 import { expireBalance, renewCycle, usdToMicros } from "@/lib/ledger";
 import { linkStripeCustomer } from "@/lib/user";
 import {
@@ -266,7 +267,10 @@ async function handleCreditGrantCreated(
   stripe: Stripe,
   grant: Stripe.Billing.CreditGrant,
 ): Promise<void> {
-  if (grant.category !== "promotional" || grant.voided_at) {
+  if (grant.voided_at) {
+    return;
+  }
+  if (grant.category !== "promotional" && grant.category !== "paid") {
     return;
   }
 
@@ -285,19 +289,29 @@ async function handleCreditGrantCreated(
     await linkStripeCustomer(workosId, customerId);
   }
 
-  await grantPromoCredits({
+  const grantParams = {
     stripeCustomerId: customerId,
     creditGrantId: grant.id,
     amountMicros,
     expiresAt: promoGrantExpiry(grant),
     metadata: { name: grant.name ?? null },
-  });
+  };
+
+  if (grant.category === "paid") {
+    await grantPaidCredits(grantParams);
+    return;
+  }
+
+  await grantPromoCredits(grantParams);
 }
 
 async function handleCreditGrantUpdated(
   grant: Stripe.Billing.CreditGrant,
 ): Promise<void> {
-  if (grant.category !== "promotional" || !grant.voided_at) {
+  if (!grant.voided_at) {
+    return;
+  }
+  if (grant.category !== "promotional" && grant.category !== "paid") {
     return;
   }
 
@@ -306,11 +320,18 @@ async function handleCreditGrantUpdated(
     return;
   }
 
-  await voidPromoGrant({
+  const voidParams = {
     stripeCustomerId: customerId,
     creditGrantId: grant.id,
     metadata: { name: grant.name ?? null },
-  });
+  };
+
+  if (grant.category === "paid") {
+    await voidPaidGrant(voidParams);
+    return;
+  }
+
+  await voidPromoGrant(voidParams);
 }
 
 async function processEvent(

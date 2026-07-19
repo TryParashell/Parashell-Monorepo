@@ -13,6 +13,8 @@ function nextResponseMock() {
 const calls = {
   grantPromoCredits: [],
   voidPromoGrant: [],
+  grantPaidCredits: [],
+  voidPaidGrant: [],
   linkStripeCustomer: [],
 };
 
@@ -43,6 +45,14 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
     },
     voidPromoGrant: async (p) => {
       calls.voidPromoGrant.push(p);
+    },
+  },
+  "@/lib/paid-credits": {
+    grantPaidCredits: async (p) => {
+      calls.grantPaidCredits.push(p);
+    },
+    voidPaidGrant: async (p) => {
+      calls.voidPaidGrant.push(p);
     },
   },
   "@/lib/ledger": {
@@ -92,6 +102,8 @@ describe("stripe webhook billing.credit_grant wiring", () => {
   beforeEach(() => {
     calls.grantPromoCredits = [];
     calls.voidPromoGrant = [];
+    calls.grantPaidCredits = [];
+    calls.voidPaidGrant = [];
     calls.linkStripeCustomer = [];
     process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
   });
@@ -119,7 +131,7 @@ describe("stripe webhook billing.credit_grant wiring", () => {
     ]);
   });
 
-  it("ignores a non-promotional grant", async () => {
+  it("mirrors a paid monetary usd grant with expiry", async () => {
     eventState.event = creditGrantEvent("billing.credit_grant.created", {
       id: "credgr_PAID01",
       customer: "cus_promoCUSTOMER1",
@@ -127,10 +139,49 @@ describe("stripe webhook billing.credit_grant wiring", () => {
       amount: { type: "monetary", monetary: { value: 1000, currency: "usd" } },
       expires_at: EXPIRES_AT,
       voided_at: null,
+      name: "Paid credits",
     });
     const res = await route.POST(request());
     assert.equal(res.status, 200);
     assert.equal(calls.grantPromoCredits.length, 0);
+    assert.equal(calls.grantPaidCredits.length, 1);
+    const p = calls.grantPaidCredits[0];
+    assert.equal(p.stripeCustomerId, "cus_promoCUSTOMER1");
+    assert.equal(p.creditGrantId, "credgr_PAID01");
+    assert.equal(p.amountMicros, 10_000_000n);
+    assert.equal(p.expiresAt.getTime(), EXPIRES_AT * 1000);
+  });
+
+  it("voids a paid grant when it is voided", async () => {
+    eventState.event = creditGrantEvent("billing.credit_grant.updated", {
+      id: "credgr_PAIDVOID",
+      customer: "cus_promoCUSTOMER1",
+      category: "paid",
+      amount: { type: "monetary", monetary: { value: 1000, currency: "usd" } },
+      expires_at: EXPIRES_AT,
+      voided_at: 1893450000,
+    });
+    const res = await route.POST(request());
+    assert.equal(res.status, 200);
+    assert.equal(calls.voidPaidGrant.length, 1);
+    assert.equal(calls.voidPaidGrant[0].creditGrantId, "credgr_PAIDVOID");
+    assert.equal(calls.voidPromoGrant.length, 0);
+    assert.equal(calls.grantPaidCredits.length, 0);
+  });
+
+  it("ignores an unsupported grant category", async () => {
+    eventState.event = creditGrantEvent("billing.credit_grant.created", {
+      id: "credgr_OTHER1",
+      customer: "cus_promoCUSTOMER1",
+      category: "unspecified",
+      amount: { type: "monetary", monetary: { value: 1000, currency: "usd" } },
+      expires_at: EXPIRES_AT,
+      voided_at: null,
+    });
+    const res = await route.POST(request());
+    assert.equal(res.status, 200);
+    assert.equal(calls.grantPromoCredits.length, 0);
+    assert.equal(calls.grantPaidCredits.length, 0);
   });
 
   it("ignores a non-usd promotional grant", async () => {
