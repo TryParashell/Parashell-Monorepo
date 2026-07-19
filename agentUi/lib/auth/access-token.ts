@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 
 import { resolveService, WOS_SERVICE_ID } from "@/lib/hostcontrol";
+import { enforceUserRateLimit } from "@/lib/rate-limit";
 
 type JwkSet = ReturnType<typeof createRemoteJWKSet>;
 
@@ -121,6 +122,11 @@ export async function authenticateRequest(
       ok: false,
       response: unauthorized("The session is invalid or has expired.", true),
     };
+  }
+
+  const rateLimitResponse = await enforceUserRateLimit(claims.sub);
+  if (rateLimitResponse) {
+    return { ok: false, response: rateLimitResponse };
   }
 
   return { ok: true, userId: claims.sub, token, claims };
