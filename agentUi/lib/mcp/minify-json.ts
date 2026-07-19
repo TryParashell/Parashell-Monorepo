@@ -45,6 +45,10 @@ export function collapseEmbeddedJson(value: unknown): unknown {
   return value;
 }
 
+export function compactJsonValue(value: unknown): string {
+  return JSON.stringify(collapseEmbeddedJson(value) ?? null);
+}
+
 export function minifyJsonText(text: string): string {
   if (typeof text !== "string" || text.trim().length === 0) {
     return text;
@@ -60,5 +64,5 @@ export function minifyJsonText(text: string): string {
   } catch {
     return text;
   }
-  return JSON.stringify(collapseEmbeddedJson(parsed));
+  return compactJsonValue(parsed);
 }

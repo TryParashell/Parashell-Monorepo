@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   collapseEmbeddedJson,
+  compactJsonValue,
   minifyJsonText,
   stripJsonFence,
 } from "../../lib/mcp/minify-json";
@@ -313,5 +314,19 @@ describe("collapseEmbeddedJson", () => {
       b: 3,
       c: null,
     });
+  });
+});
+
+describe("compactJsonValue", () => {
+  it("stringifies optimized json without reparsing text", () => {
+    const value = {
+      text: JSON.stringify({ b: [1, 2], c: { d: true } }, null, 2),
+    };
+    const out = compactJsonValue(value);
+    assert.equal(out, '{"text":{"b":[1,2],"c":{"d":true}}}');
+  });
+
+  it("keeps scalar strings as json strings", () => {
+    assert.equal(compactJsonValue("{not valid json"), '"{not valid json"');
   });
 });
