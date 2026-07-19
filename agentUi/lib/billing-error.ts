@@ -1,7 +1,7 @@
 export const INSUFFICIENT_CREDITS_MARKER = "__PARASHELL_INSUFFICIENT_CREDITS__";
 
 export const DEFAULT_CREDIT_MESSAGE =
-  "You've used all of your Parashell credits. Upgrade your plan or enable usage overages to keep going.";
+  "Out of credits, please upgrade your account or enable overages.";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -59,24 +59,6 @@ export function stripCreditMarker(message: string): string {
 }
 
 export function extractCreditMessage(error: unknown): string {
-  if (isRecord(error) && typeof error.responseBody === "string") {
-    try {
-      const parsed = JSON.parse(error.responseBody);
-      if (isRecord(parsed) && isRecord(parsed.error)) {
-        const message = parsed.error.message;
-        if (typeof message === "string" && message.trim().length > 0) {
-          return message.trim();
-        }
-      }
-    } catch {
-      void error;
-    }
-  }
-  if (isRecord(error) && typeof error.message === "string") {
-    const stripped = stripCreditMarker(error.message).trim();
-    if (stripped.length > 0 && !textIndicatesCredits(stripped)) {
-      return stripped;
-    }
-  }
+  void error;
   return DEFAULT_CREDIT_MESSAGE;
 }

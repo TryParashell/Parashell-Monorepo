@@ -20,7 +20,6 @@ import { reconcileDanglingToolCalls } from "@/lib/reconcile-tool-parts";
 
 import { extractReadableError } from "@/lib/error-message";
 import {
-  INSUFFICIENT_CREDITS_MARKER,
   extractCreditMessage,
   isInsufficientCreditsError,
 } from "@/lib/billing-error";
@@ -190,7 +189,7 @@ export async function POST(req: Request) {
     sendReasoning: true,
     onError: (error) =>
       isInsufficientCreditsError(error)
-        ? `${INSUFFICIENT_CREDITS_MARKER}${extractCreditMessage(error)}`
+        ? extractCreditMessage(error)
         : extractReadableError(error),
     originalMessages: uiMessages,
     generateMessageId: generateId,
