@@ -6,6 +6,8 @@ import { authorizeUsage } from "@/lib/billing-authorize";
 import { getOverageMarkup } from "@/lib/pricing-markup";
 import { debitLedgerUsage } from "@/lib/ledger-usage";
 import { microsToUsd, usdToMicros, markOverageMetered } from "@/lib/ledger";
+import { getUserByWorkosId } from "@/lib/user";
+import { maybeIssueThresholdInvoice } from "@/lib/threshold-invoice";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -148,6 +150,23 @@ export async function POST(request: NextRequest) {
     // Overage already metered on a prior attempt; report it as such without
     // sending a duplicate meter event.
     reported = true;
+  }
+
+  if (overageUsd > 0 && debit.applied && decision.overageLimitUsd != null) {
+    try {
+      const dbUser = await getUserByWorkosId(userId);
+      await maybeIssueThresholdInvoice({
+        stripeCustomerId,
+        planSlug: decision.planSlug,
+        userLimitMicros: dbUser?.monthlyOverageLimitMicros ?? null,
+        cycleId: decision.cycleId,
+      });
+    } catch (err) {
+      console.error(
+        `[internal-billing] threshold invoice check failed for ${userId}:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
   }
 
   return NextResponse.json(

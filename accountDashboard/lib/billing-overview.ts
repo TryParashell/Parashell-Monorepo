@@ -7,6 +7,11 @@ import {
   cycleIdFor,
   type SubscriptionState,
 } from "@/lib/subscription";
+import {
+  evaluateDelinquency,
+  listOpenThresholdInvoices,
+  type DelinquencyState,
+} from "@/lib/delinquency";
 
 export type UpcomingInvoiceLine = {
   id: string;
@@ -29,6 +34,7 @@ export type BillingOverview = {
   overageLimitUsd: number | null;
   overageRemainingUsd: number | null;
   overagesEnabled: boolean;
+  delinquency: DelinquencyState;
   subscription: SubscriptionState;
   upcomingInvoice: UpcomingInvoice | null;
 };
@@ -102,6 +108,12 @@ export async function getBillingOverview(params: {
         overageLimitMicros !== null ? microsToUsd(overageLimitMicros) : null,
       overageRemainingUsd: null,
       overagesEnabled,
+      delinquency: {
+        isDelinquent: false,
+        reason: "none",
+        openThresholdInvoiceCount: 0,
+        pastDueUsd: 0,
+      },
       subscription,
       upcomingInvoice: null,
     };
@@ -109,11 +121,18 @@ export async function getBillingOverview(params: {
 
   const cycleId = cycleIdFor(subscription);
 
-  const [creditBalanceUsd, overageMicros, upcomingInvoice] = await Promise.all([
-    getCreditBalance(stripeCustomerId),
-    getOverageTotalMicros(stripeCustomerId, cycleId),
-    getUpcomingInvoice(stripeCustomerId),
-  ]);
+  const [creditBalanceUsd, overageMicros, upcomingInvoice, openThresholdInvoices] =
+    await Promise.all([
+      getCreditBalance(stripeCustomerId),
+      getOverageTotalMicros(stripeCustomerId, cycleId),
+      getUpcomingInvoice(stripeCustomerId),
+      listOpenThresholdInvoices(stripeCustomerId),
+    ]);
+
+  const delinquency = evaluateDelinquency({
+    subscriptionStatus: subscription.status,
+    openThresholdInvoices,
+  });
 
   const overageUsedUsd = microsToUsd(overageMicros);
   const overageLimitUsd =
@@ -129,6 +148,7 @@ export async function getBillingOverview(params: {
     overageLimitUsd,
     overageRemainingUsd,
     overagesEnabled,
+    delinquency,
     subscription,
     upcomingInvoice,
   };

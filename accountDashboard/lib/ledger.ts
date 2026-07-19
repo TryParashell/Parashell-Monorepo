@@ -569,8 +569,7 @@ export async function renewCycle(params: {
 export async function getOverageTotalMicros(
   stripeCustomerId: string,
   cycleId?: string | null,
-): Promise<bigint> {
-  if (!stripeCustomerId) {
+): Promise<bigint> {  if (!stripeCustomerId) {
     return 0n;
   }
   const db = await getDb();
@@ -586,4 +585,59 @@ export async function getOverageTotalMicros(
     .where(where);
 
   return -BigInt(rows[0]?.total ?? "0");
+}
+
+export async function getInvoicedThresholds(
+  stripeCustomerId: string,
+  cycleId: string | null,
+): Promise<number[]> {
+  if (!stripeCustomerId) {
+    return [];
+  }
+  const db = await getDb();
+  const rows = await db
+    .select({ metadata: creditLedger.metadata })
+    .from(creditLedger)
+    .where(
+      sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.entryType} = 'adjustment' AND (${creditLedger.cycleId} ${cycleId === null ? sql`IS NULL` : sql`= ${cycleId}`}) AND ${creditLedger.metadata} ->> 'source' = 'overage_threshold_invoice'`,
+    );
+
+  const thresholds: number[] = [];
+  for (const row of rows) {
+    const raw = (row.metadata as Record<string, unknown>).threshold;
+    const value = typeof raw === "number" ? raw : Number(raw);
+    if (Number.isFinite(value)) {
+      thresholds.push(value);
+    }
+  }
+  return thresholds;
+}
+
+export async function recordThresholdInvoiced(params: {
+  stripeCustomerId: string;
+  cycleId: string | null;
+  threshold: number;
+  invoiceId: string | null;
+  amountUsd: number;
+}): Promise<{ inserted: boolean }> {
+  const { stripeCustomerId, cycleId, threshold } = params;
+  if (!stripeCustomerId) {
+    throw new Error("stripeCustomerId is required to record a threshold");
+  }
+  const idempotencyKey = `overage_threshold_${stripeCustomerId}_${
+    cycleId ?? "none"
+  }_${threshold}`;
+  return appendEntry({
+    stripeCustomerId,
+    entryType: "adjustment",
+    signedAmountMicros: 0n,
+    idempotencyKey,
+    cycleId,
+    metadata: {
+      source: "overage_threshold_invoice",
+      threshold,
+      invoice_id: params.invoiceId,
+      amount_usd: params.amountUsd,
+    },
+  });
 }

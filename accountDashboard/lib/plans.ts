@@ -4,10 +4,13 @@ export type Plan = {
   price: number;
   interval: "month";
   includedCredits: number;
+  systemOverageCapUsd: number;
   features: string[];
   stripePriceId: string;
   highlighted: boolean;
 };
+
+export const OVERAGE_SOFT_CAP_THRESHOLDS = [0.75, 0.9, 1] as const;
 
 export const STRIPE_OVERAGE_PRICE_ID =
   process.env.STRIPE_OVERAGE_PRICE_ID ?? "";
@@ -19,6 +22,7 @@ export const PLANS: Plan[] = [
     price: 0,
     interval: "month",
     includedCredits: 5,
+    systemOverageCapUsd: 0,
     features: [
       "$5 in credits per month",
       "Free & open-source models only",
@@ -34,6 +38,7 @@ export const PLANS: Plan[] = [
     price: 20,
     interval: "month",
     includedCredits: 20,
+    systemOverageCapUsd: 50,
     features: [
       "$20 in credits per month",
       "Pay-as-you-go overage",
@@ -49,6 +54,7 @@ export const PLANS: Plan[] = [
     price: 50,
     interval: "month",
     includedCredits: 50,
+    systemOverageCapUsd: 150,
     features: [
       "$50 in credits per month",
       "Pay-as-you-go overage",
@@ -64,6 +70,7 @@ export const PLANS: Plan[] = [
     price: 200,
     interval: "month",
     includedCredits: 200,
+    systemOverageCapUsd: 600,
     features: [
       "$200 in credits per month",
       "Pay-as-you-go overage",
@@ -88,4 +95,9 @@ export function getPlanByStripePriceId(priceId: string): Plan | undefined {
 
 export function planAllowsOverages(slug: string): boolean {
   return slug !== "free";
+}
+
+export function getSystemOverageCapUsd(slug: string): number {
+  const plan = getPlanBySlug(slug);
+  return plan?.systemOverageCapUsd ?? 0;
 }

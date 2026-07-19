@@ -123,6 +123,31 @@ silently dropped.
 `spend_limit` and overages are treated as off so the pre-call gate hard-blocks
 further usage — no surprise on-demand charges past the cap.
 
+### Hidden system overage cap and soft-cap threshold invoicing
+
+Independently of the user-facing spend limit, every paid plan has a **system
+overage cap** (`Plan.systemOverageCapUsd`) that the platform enforces and never
+displays: Pro `$50`, Power `$150`, Ultra `$600`, free `$0`. The effective
+ceiling used on the money path is `min(system cap, user opt-in limit)`, so a
+user can only ever tighten the cap, never raise it past the hidden system
+ceiling. `authorizeUsage` reports this effective ceiling as `overageLimitUsd`
+and `debitUsage` hard-caps the metered overage at it, mirroring the industry
+approach (e.g. Cursor) of a provider-enforced maximum on top of any user budget.
+
+Within that ceiling, on-demand usage is invoiced progressively at soft-cap
+thresholds (`OVERAGE_SOFT_CAP_THRESHOLDS` = `0.75`, `0.9`, `1.0` of the effective
+cap) rather than only at cycle end. When a debit pushes cycle overage across an
+uninvoiced threshold, `/usage` issues an interim Stripe invoice (tagged with the
+`parashell_overage_threshold` metadata key) for the accrued-but-uninvoiced
+amount and records an `adjustment` ledger marker (`source:
+overage_threshold_invoice`) so each threshold is invoiced at most once per cycle.
+If an interim threshold invoice goes unpaid, or the subscription itself is
+`past_due`/`unpaid`, the customer is **delinquent**: `authorizeUsage` returns
+reason `delinquent`, overages are treated as off (on-demand usage halts while
+included credits still work), and the billing page shows a "usage paused" banner
+linking to the customer portal. Delinquency clears automatically once the open
+invoice is paid.
+
 Each Stripe plan credit grant (used for invoicing only) is tagged with a
 `priority` so multiple grants burn down in a deterministic order per Stripe's
 credit-grant guidance.

@@ -5,6 +5,8 @@ import { PLANS, planAllowsOverages } from "@/lib/plans";
 import { SubscriptionCards } from "@/components/subscription-cards";
 import { BillingUsageSummary } from "@/components/billing-usage-summary";
 import { UpcomingInvoiceCard } from "@/components/upcoming-invoice-card";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { PortalLinkButton } from "@/components/portal-link-button";
 
 export default async function BillingPage() {
   const { user } = await withAuth({ ensureSignedIn: true });
@@ -32,6 +34,20 @@ export default async function BillingPage() {
           Manage your subscription, usage, and invoices.
         </p>
       </div>
+
+      {overview.delinquency.isDelinquent && (
+        <Alert variant="destructive">
+          <AlertTitle>On-demand usage paused</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-3">
+            <span>
+              {overview.delinquency.reason === "unpaid_threshold_invoice"
+                ? "An outstanding usage invoice needs to be paid before on-demand usage can resume."
+                : "Your subscription payment is past due. Update your payment method to resume on-demand usage."}
+            </span>
+            <PortalLinkButton label="Manage billing" />
+          </AlertDescription>
+        </Alert>
+      )}
 
       <BillingUsageSummary
         creditBalanceUsd={overview.creditBalanceUsd}

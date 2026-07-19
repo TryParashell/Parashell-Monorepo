@@ -4,12 +4,23 @@ import { getCreditBalance } from "@/lib/credits";
 import { getPlanBySlug, planAllowsOverages } from "@/lib/plans";
 import { getCreditMarkup } from "@/lib/pricing-markup";
 import { getOverageTotalMicros, microsToUsd } from "@/lib/ledger";
+import { resolveEffectiveOverageCap } from "@/lib/overage-caps";
+import {
+  evaluateDelinquency,
+  listOpenThresholdInvoices,
+} from "@/lib/delinquency";
 
 const BALANCE_EPSILON_USD = 0.000001;
 
 export type BillingDecision = {
   allowed: boolean;
-  reason: "credits" | "overage" | "spend_limit" | "exhausted" | "no_account";
+  reason:
+    | "credits"
+    | "overage"
+    | "spend_limit"
+    | "delinquent"
+    | "exhausted"
+    | "no_account";
   balanceUsd: number;
   overagesEnabled: boolean;
   overageLimitUsd: number | null;
@@ -19,6 +30,7 @@ export type BillingDecision = {
   planSlug: string;
   planName: string;
   isActive: boolean;
+  isDelinquent: boolean;
   currency: "usd";
   stripeCustomerId: string | null;
   cycleId: string | null;
@@ -46,9 +58,11 @@ export async function authorizeUsage(
     planAllowsOverages(subscription.planSlug),
   );
 
-  const overageLimitMicros = dbUser?.monthlyOverageLimitMicros ?? null;
-  const overageLimitUsd =
-    overageLimitMicros !== null ? microsToUsd(overageLimitMicros) : null;
+  const cap = resolveEffectiveOverageCap({
+    planSlug: subscription.planSlug,
+    userLimitMicros: dbUser?.monthlyOverageLimitMicros ?? null,
+  });
+  const overageLimitUsd = cap.effectiveCapUsd > 0 ? cap.effectiveCapUsd : null;
 
   let overageUsedUsd = 0;
   if (stripeCustomerId) {
@@ -65,7 +79,23 @@ export async function authorizeUsage(
   const spendLimitReached =
     overageRemainingUsd !== null && overageRemainingUsd <= BALANCE_EPSILON_USD;
 
-  const overagesEnabled = overagesAllowed && !spendLimitReached;
+  let isDelinquent = false;
+  if (stripeCustomerId && overagesAllowed) {
+    const openThresholdInvoices =
+      await listOpenThresholdInvoices(stripeCustomerId);
+    isDelinquent = evaluateDelinquency({
+      subscriptionStatus: subscription.status,
+      openThresholdInvoices,
+    }).isDelinquent;
+  } else if (
+    subscription.status === "past_due" ||
+    subscription.status === "unpaid"
+  ) {
+    isDelinquent = true;
+  }
+
+  const overagesEnabled =
+    overagesAllowed && !spendLimitReached && !isDelinquent;
 
   const hasCredits = balanceUsd > BALANCE_EPSILON_USD;
   const allowed = hasCredits || overagesEnabled;
@@ -77,6 +107,8 @@ export async function authorizeUsage(
     reason = "credits";
   } else if (overagesEnabled) {
     reason = "overage";
+  } else if (overagesAllowed && isDelinquent) {
+    reason = "delinquent";
   } else if (overagesAllowed && spendLimitReached) {
     reason = "spend_limit";
   } else {
@@ -95,6 +127,7 @@ export async function authorizeUsage(
     planSlug: subscription.planSlug,
     planName: plan?.name ?? "Hobby",
     isActive: subscription.isActive,
+    isDelinquent,
     currency: "usd",
     stripeCustomerId,
     cycleId,

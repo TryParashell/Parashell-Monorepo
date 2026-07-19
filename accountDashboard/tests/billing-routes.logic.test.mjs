@@ -65,6 +65,7 @@ const usageState = {
   markMeteredCalls: [],
   reportShouldThrow: false,
   markShouldThrow: false,
+  thresholdCalls: [],
 };
 
 const usageRoute = loadTsModule(
@@ -102,6 +103,23 @@ const usageRoute = loadTsModule(
       debitLedgerUsage: async (params) => {
         usageState.debitParams = params;
         return usageState.debitResult;
+      },
+    },
+    "@/lib/user": {
+      getUserByWorkosId: async () => ({
+        workosId: "u1",
+        stripeCustomerId: "cus_1",
+        monthlyOverageLimitMicros: null,
+      }),
+    },
+    "@/lib/threshold-invoice": {
+      maybeIssueThresholdInvoice: async (params) => {
+        usageState.thresholdCalls.push(params);
+        return {
+          invoicedThresholds: [],
+          invoiceIds: [],
+          amountInvoicedUsd: 0,
+        };
       },
     },
   },
@@ -220,6 +238,7 @@ describe("internal/billing/usage route", () => {
     usageState.markMeteredCalls = [];
     usageState.reportShouldThrow = false;
     usageState.markShouldThrow = false;
+    usageState.thresholdCalls = [];
   });
 
   it("returns no_account when the user has no Stripe customer", async () => {
@@ -432,5 +451,57 @@ describe("internal/billing/usage route", () => {
     assert.equal(res.body.overageLimitUsd, 10);
     assert.deepEqual(usageState.reportCalls, [0.5]);
     assert.deepEqual(usageState.markMeteredCalls, ["led3"]);
+  });
+
+  it("triggers a threshold-invoice check when overage is applied under a cap", async () => {
+    usageState.decision = {
+      stripeCustomerId: "cus_1",
+      balanceUsd: 0,
+      creditMarkup: 1.25,
+      overagesEnabled: true,
+      overageLimitUsd: 50,
+      planSlug: "pro",
+      cycleId: "sub_1:2025",
+    };
+    usageState.debitResult = {
+      creditDebitMicros: 0n,
+      overageMicros: 500000n,
+      overageBlockedMicros: 0n,
+      balanceAfterMicros: 0n,
+      applied: true,
+      overageAlreadyMetered: false,
+    };
+    const res = await usageRoute.POST(
+      jsonRequest({ userId: "u1", amountUsd: 0.5, idempotencyKey: "led4" }),
+    );
+    assert.equal(res.status, 200);
+    assert.equal(usageState.thresholdCalls.length, 1);
+    assert.equal(usageState.thresholdCalls[0].planSlug, "pro");
+    assert.equal(usageState.thresholdCalls[0].cycleId, "sub_1:2025");
+  });
+
+  it("does not trigger a threshold-invoice check when no cap is set", async () => {
+    usageState.decision = {
+      stripeCustomerId: "cus_1",
+      balanceUsd: 0,
+      creditMarkup: 1.25,
+      overagesEnabled: true,
+      overageLimitUsd: null,
+      planSlug: "pro",
+      cycleId: "sub_1:2025",
+    };
+    usageState.debitResult = {
+      creditDebitMicros: 0n,
+      overageMicros: 500000n,
+      overageBlockedMicros: 0n,
+      balanceAfterMicros: 0n,
+      applied: true,
+      overageAlreadyMetered: false,
+    };
+    const res = await usageRoute.POST(
+      jsonRequest({ userId: "u1", amountUsd: 0.5, idempotencyKey: "led5" }),
+    );
+    assert.equal(res.status, 200);
+    assert.equal(usageState.thresholdCalls.length, 0);
   });
 });
