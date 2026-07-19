@@ -4,14 +4,12 @@ import { sql, desc } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { antiFraud, creditLedger } from "@/lib/schema";
 import { PLAN_BUCKET } from "@/lib/ledger";
-import { getUserByWorkosId } from "@/lib/user";
 import { getSubscriptionState } from "@/lib/subscription";
 import { resolveCardFingerprint } from "@/lib/stripe-fingerprint";
 
 export type IdentityInput = {
   cardFingerprint?: string | null;
   email?: string | null;
-  fullName?: string | null;
 };
 
 export type FreePlanDecision = {
@@ -30,10 +28,6 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-export function normalizeFullName(fullName: string): string {
-  return fullName.toUpperCase().replace(/[^A-Z]/g, "");
-}
-
 export function sha256Hex(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
@@ -49,13 +43,6 @@ export function computeIdentityHashes(identity: IdentityInput): string[] {
   const email = identity.email ? normalizeEmail(identity.email) : "";
   if (email) {
     hashes.add(sha256Hex(email));
-  }
-
-  const fullName = identity.fullName
-    ? normalizeFullName(identity.fullName)
-    : "";
-  if (fullName) {
-    hashes.add(sha256Hex(fullName));
   }
 
   return [...hashes];
@@ -81,36 +68,17 @@ export async function resolveCheckoutIdentity(params: {
   const { stripe, customerId, subscription, invoice } = params;
 
   let email: string | null = null;
-  let fullName: string | null = null;
-  let workosId: string | null = null;
 
   try {
     const customer = await stripe.customers.retrieve(customerId);
     if (!customer.deleted) {
       email = typeof customer.email === "string" ? customer.email : null;
-      fullName = typeof customer.name === "string" ? customer.name : null;
-      const rawWorkosId = customer.metadata?.workos_id;
-      workosId =
-        typeof rawWorkosId === "string" && rawWorkosId.length > 0
-          ? rawWorkosId
-          : null;
     }
   } catch (err) {
     console.error(
       `[anti-fraud] Failed to retrieve customer ${customerId}:`,
       err instanceof Error ? err.message : err,
     );
-  }
-
-  if (workosId) {
-    const dbUser = await getUserByWorkosId(workosId);
-    const dbName = [dbUser?.firstName, dbUser?.lastName]
-      .filter((part): part is string => Boolean(part && part.trim()))
-      .join(" ")
-      .trim();
-    if (dbName) {
-      fullName = dbName;
-    }
   }
 
   const cardFingerprint = await resolveCardFingerprint({
@@ -120,7 +88,7 @@ export async function resolveCheckoutIdentity(params: {
     customerId,
   });
 
-  return { email, fullName, cardFingerprint };
+  return { email, cardFingerprint };
 }
 
 export async function gateFreePlanGrant(params: {

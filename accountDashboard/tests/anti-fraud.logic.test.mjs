@@ -101,7 +101,6 @@ let fakeDb = makeFakeDb();
 const antiFraud = loadTsModule("accountDashboard/lib/anti-fraud.ts", {
   "@/lib/db": { getDb: async () => fakeDb },
   "@/lib/ledger": { PLAN_BUCKET: "plan" },
-  "@/lib/user": { getUserByWorkosId: async () => null },
   "@/lib/subscription": {
     getSubscriptionState: async () => subscriptionState,
   },
@@ -113,14 +112,6 @@ describe("anti-fraud normalization and hashing", () => {
     assert.equal(antiFraud.normalizeEmail("  Foo@Bar.COM "), "foo@bar.com");
   });
 
-  it("normalizes full name to uppercase A-Z only", () => {
-    assert.equal(
-      antiFraud.normalizeFullName("John O'Brien-Smith 3"),
-      "JOHNOBRIENSMITH",
-    );
-    assert.equal(antiFraud.normalizeFullName("josé"), "JOS");
-  });
-
   it("produces a 64-char hex sha-256 digest", () => {
     const digest = antiFraud.sha256Hex("hello");
     assert.match(digest, /^[0-9a-f]{64}$/);
@@ -128,21 +119,17 @@ describe("anti-fraud normalization and hashing", () => {
     assert.notEqual(digest, antiFraud.sha256Hex("world"));
   });
 
-  it("computes a deduped hash set across fingerprint, email, and name", () => {
+  it("computes a deduped hash set across fingerprint and email", () => {
     const hashes = antiFraud.computeIdentityHashes({
       cardFingerprint: "fp_abc",
       email: "A@B.com",
-      fullName: "John Smith",
     });
-    assert.equal(hashes.length, 3);
-    assert.equal(new Set(hashes).size, 3);
+    assert.equal(hashes.length, 2);
+    assert.equal(new Set(hashes).size, 2);
   });
 
   it("skips missing identity fields", () => {
-    assert.deepEqual(
-      antiFraud.computeIdentityHashes({ email: "", fullName: null }),
-      [],
-    );
+    assert.deepEqual(antiFraud.computeIdentityHashes({ email: "" }), []);
     assert.deepEqual(
       antiFraud.computeIdentityHashes({ cardFingerprint: " " }),
       [],
@@ -154,7 +141,6 @@ describe("gateFreePlanGrant", () => {
   const identity = {
     cardFingerprint: "fp_shared",
     email: "abuser@example.com",
-    fullName: "Jane Doe",
   };
 
   beforeEach(() => {
@@ -175,7 +161,7 @@ describe("gateFreePlanGrant", () => {
     assert.equal(decision.blocked, false);
     assert.equal(decision.granted, true);
     assert.equal(decision.alreadyDecided, false);
-    assert.equal(fakeDb._state.hashes.size, 3);
+    assert.equal(fakeDb._state.hashes.size, 2);
     assert.ok(fakeDb._state.ledgerKeys.has("grant_plan_credits_inv_new"));
     assert.equal(fakeDb._state.grants.length, 1);
     assert.equal(fakeDb._state.grants[0].amountMicros, 5_000_000n);

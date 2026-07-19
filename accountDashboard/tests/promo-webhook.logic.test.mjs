@@ -58,7 +58,6 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
   "@/lib/anti-fraud": {
     resolveCheckoutIdentity: async () => ({
       email: null,
-      fullName: null,
       cardFingerprint: null,
     }),
     computeIdentityHashes: () => [],
