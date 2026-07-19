@@ -2,6 +2,7 @@
 
 import { memo, type PropsWithChildren } from "react";
 import { useAuiState } from "@assistant-ui/react";
+import { useActiveDuration } from "@/hooks/use-active-duration";
 import {
   ReasoningContent,
   ReasoningRoot,
@@ -24,9 +25,11 @@ function ReasoningGroupByIndicesImpl({
     return s.message.parts.length - 1 === lastIndex;
   });
 
+  const duration = useActiveDuration(isReasoningStreaming);
+
   return (
     <ReasoningRoot defaultOpen={false}>
-      <ReasoningTrigger active={isReasoningStreaming} />
+      <ReasoningTrigger active={isReasoningStreaming} duration={duration} />
       <ReasoningContent aria-busy={isReasoningStreaming}>
         <ReasoningText>{children}</ReasoningText>
       </ReasoningContent>

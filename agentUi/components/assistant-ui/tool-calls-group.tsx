@@ -17,7 +17,12 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { WorkingLabel } from "@/components/assistant-ui/working-label";
+import { useActiveDuration } from "@/hooks/use-active-duration";
 import { randomToolIconSrc } from "@/lib/tool-display";
+import {
+  TOP_LEVEL_TOOLTIP_KEY,
+  sanitizeTopLevelTooltip,
+} from "@/lib/mcp/tools";
 import { cn } from "@/lib/utils";
 
 const ANIMATION_DURATION = 200;
@@ -35,6 +40,17 @@ function ToolCallsGroupImpl({ indices, children }: ToolCallsGroupProps) {
     if (s.message.status?.type !== "running") return false;
     return s.message.parts.length - 1 === lastIndex;
   });
+
+  const activeTooltip = useAuiState((s) => {
+    if (s.message.status?.type !== "running") return null;
+    if (s.message.parts.length - 1 !== lastIndex) return null;
+    const part = s.message.parts[lastIndex];
+    if (part?.type !== "tool-call") return null;
+    const args = part.args as Record<string, unknown> | undefined;
+    return sanitizeTopLevelTooltip(args?.[TOP_LEVEL_TOOLTIP_KEY]);
+  });
+
+  const duration = useActiveDuration(active);
 
   const collapsibleRef = useRef<HTMLDivElement>(null);
   const lockScroll = useScrollLock(collapsibleRef, ANIMATION_DURATION);
@@ -76,7 +92,11 @@ function ToolCallsGroupImpl({ indices, children }: ToolCallsGroupProps) {
           data-slot="tool-calls-group-trigger-icon"
           className="aui-tool-calls-group-trigger-icon size-3.5 shrink-0"
         />
-        <WorkingLabel active={active} />
+        <WorkingLabel
+          active={active}
+          activeLabel={activeTooltip ?? "Working"}
+          duration={duration}
+        />
         <ChevronDownIcon
           data-slot="tool-calls-group-trigger-chevron"
           className={cn(

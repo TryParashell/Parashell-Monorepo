@@ -10,6 +10,7 @@ import {
 } from "@assistant-ui/react";
 import { MarkdownText } from "@/components/assistant-ui/markdown-text";
 import { WorkingLabel } from "@/components/assistant-ui/working-label";
+import { useActiveDuration } from "@/hooks/use-active-duration";
 import {
   Collapsible,
   CollapsibleContent,
@@ -77,10 +78,12 @@ function ReasoningRoot({
 
 function ReasoningTrigger({
   active,
+  duration,
   className,
   ...props
 }: React.ComponentProps<typeof CollapsibleTrigger> & {
   active?: boolean;
+  duration?: number;
 }) {
   return (
     <CollapsibleTrigger
@@ -100,7 +103,11 @@ function ReasoningTrigger({
         data-slot="reasoning-trigger-icon"
         className="aui-reasoning-trigger-icon size-3.5 shrink-0"
       />
-      <WorkingLabel active={active} />
+      <WorkingLabel
+        active={active}
+        activeLabel="Thinking"
+        duration={duration}
+      />
     </CollapsibleTrigger>
   );
 }
@@ -156,9 +163,11 @@ const ReasoningGroupImpl: ReasoningGroupComponent = ({
     return lastIndex >= startIndex && lastIndex <= endIndex;
   });
 
+  const duration = useActiveDuration(isReasoningStreaming);
+
   return (
     <ReasoningRoot defaultOpen={false}>
-      <ReasoningTrigger active={isReasoningStreaming} />
+      <ReasoningTrigger active={isReasoningStreaming} duration={duration} />
       <ReasoningContent aria-busy={isReasoningStreaming}>
         <ReasoningText>{children}</ReasoningText>
       </ReasoningContent>
