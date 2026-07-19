@@ -1,17 +1,26 @@
 name: Build Cython Modules
 
 on:
-#  push:
-#    branches:
-#      - main
-#    paths:
-#      - "modules/src/**"
-#      - ".github/workflows/build-cython-modules.yml"
-#      - ".github/scripts/cython_compile.py"
-#      - ".github/scripts/cython_assemble.py"
-#      - ".github/cython-modules.json"
-#      - "hostControl/src/a.json"
+  push:
+    branches:
+      - main
+    paths:
+      - "modules/src/**"
+      - ".github/workflows/build-cython-modules.yml"
+      - ".github/scripts/cython_compile.py"
+      - ".github/scripts/cython_assemble.py"
+      - ".github/cython-modules.json"
+      - "hostControl/src/a.json"
   workflow_dispatch:
+    inputs:
+      modules:
+        description: "Modules to build: 'all' or a comma-separated list (e.g. bridge,agent)"
+        type: string
+        default: "all"
+      oses:
+        description: "Runner OSes: 'all' or a comma-separated list (ubuntu-latest,windows-latest,macos-latest)"
+        type: string
+        default: "all"
 
 permissions:
   contents: write
@@ -22,29 +31,95 @@ concurrency:
 
 jobs:
   gate:
-    name: Decide whether to build
+    name: Decide what to build
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.decide.outputs.should_build }}
+      modules: ${{ steps.decide.outputs.modules }}
+      oses: ${{ steps.decide.outputs.oses }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Decide whether a build is needed
+      - name: Decide modules and OSes
         id: decide
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           BEFORE_SHA: ${{ github.event.before }}
           AFTER_SHA: ${{ github.sha }}
+          INPUT_MODULES: ${{ github.event.inputs.modules }}
+          INPUT_OSES: ${{ github.event.inputs.oses }}
         run: |
           set -euo pipefail
 
+          all_oses='["ubuntu-latest","windows-latest","macos-latest"]'
+          known_modules=$(jq -c 'keys' .github/cython-modules.json)
+
+          emit_none() {
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo 'modules=[]' >> "$GITHUB_OUTPUT"
+            echo 'oses=[]' >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          resolve_oses() {
+            local raw="$1"
+            if [ -z "$raw" ] || [ "$raw" = "all" ]; then
+              echo "$all_oses"
+              return 0
+            fi
+            local resolved
+            resolved=$(echo "$raw" \
+              | tr ',' '\n' \
+              | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' \
+              | grep -v '^$' \
+              | jq -R . | jq -s -c 'unique')
+            local invalid
+            invalid=$(jq -c -n --argjson sel "$resolved" --argjson valid "$all_oses" \
+              '$sel - $valid')
+            if [ "$invalid" != "[]" ]; then
+              echo "Unknown OS values requested: $invalid. Valid: $all_oses" >&2
+              exit 1
+            fi
+            echo "$resolved"
+          }
+
+          resolve_modules_input() {
+            local raw="$1"
+            if [ -z "$raw" ] || [ "$raw" = "all" ]; then
+              echo "$known_modules"
+              return 0
+            fi
+            local resolved
+            resolved=$(echo "$raw" \
+              | tr ',' '\n' \
+              | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' \
+              | grep -v '^$' \
+              | jq -R . | jq -s -c 'unique')
+            local invalid
+            invalid=$(jq -c -n --argjson sel "$resolved" --argjson valid "$known_modules" \
+              '$sel - $valid')
+            if [ "$invalid" != "[]" ]; then
+              echo "Unknown modules requested: $invalid. Valid: $known_modules" >&2
+              exit 1
+            fi
+            echo "$resolved"
+          }
+
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "Manual dispatch; building."
+            modules=$(resolve_modules_input "$INPUT_MODULES")
+            oses=$(resolve_oses "$INPUT_OSES")
+            if [ "$modules" = "[]" ] || [ "$oses" = "[]" ]; then
+              echo "Nothing selected to build." >&2
+              emit_none
+            fi
+            echo "Dispatch build. modules=$modules oses=$oses"
             echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "modules=$modules" >> "$GITHUB_OUTPUT"
+            echo "oses=$oses" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -55,8 +130,10 @@ jobs:
           fi
 
           if [ -z "$base" ]; then
-            echo "No base commit to diff against; building."
+            echo "No base commit to diff against; building all modules."
             echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "modules=$known_modules" >> "$GITHUB_OUTPUT"
+            echo "oses=$all_oses" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -64,40 +141,57 @@ jobs:
           echo "Changed files:"
           echo "$changed"
 
-          code_changed=false
+          build_all=false
           while IFS= read -r f; do
             case "$f" in
-              modules/src/* | \
               .github/workflows/build-cython-modules.yml | \
               .github/scripts/cython_compile.py | \
               .github/scripts/cython_assemble.py | \
               .github/cython-modules.json)
-                code_changed=true
+                build_all=true
                 ;;
             esac
           done <<< "$changed"
 
-          if [ "$code_changed" = true ]; then
-            echo "Build inputs changed; building."
+          if [ "$build_all" = true ]; then
+            echo "Shared build inputs changed; building all modules."
             echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "modules=$known_modules" >> "$GITHUB_OUTPUT"
+            echo "oses=$all_oses" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
+          selected='[]'
+          while IFS= read -r module; do
+            [ -n "$module" ] || continue
+            if echo "$changed" | grep -q "^modules/src/${module}/"; then
+              selected=$(jq -c -n --argjson cur "$selected" --arg m "$module" \
+                '$cur + [$m] | unique')
+            fi
+          done < <(jq -r 'keys[]' .github/cython-modules.json)
 
           if echo "$changed" | grep -qx "hostControl/src/a.json"; then
             before_bdg=$(git show "${base}:hostControl/src/a.json" 2>/dev/null | jq -S -c '.services.bdg // null' || echo null)
             after_bdg=$(git show "${AFTER_SHA}:hostControl/src/a.json" 2>/dev/null | jq -S -c '.services.bdg // null' || echo null)
             if [ "$before_bdg" != "$after_bdg" ]; then
-              echo "hostControl bdg service changed; building."
-              echo "should_build=true" >> "$GITHUB_OUTPUT"
-              exit 0
+              echo "hostControl bdg service changed; including bridge module."
+              selected=$(jq -c -n --argjson cur "$selected" \
+                '$cur + ["bridge"] | unique')
             fi
-            echo "hostControl/src/a.json changed but the bdg service is unchanged; skipping build."
           fi
 
-          echo "should_build=false" >> "$GITHUB_OUTPUT"
+          if [ "$selected" = "[]" ]; then
+            echo "No module sources changed; skipping build."
+            emit_none
+          fi
+
+          echo "Changed modules: $selected"
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
+          echo "modules=$selected" >> "$GITHUB_OUTPUT"
+          echo "oses=$all_oses" >> "$GITHUB_OUTPUT"
 
   discover:
-    name: Discover modules
+    name: Build compile matrix
     needs: gate
     if: needs.gate.outputs.should_build == 'true'
     runs-on: ubuntu-latest
@@ -110,17 +204,20 @@ jobs:
       - name: Build compile matrix
         id: matrix
         shell: bash
+        env:
+          MODULES_JSON: ${{ needs.gate.outputs.modules }}
+          OSES_JSON: ${{ needs.gate.outputs.oses }}
         run: |
-          oses='["ubuntu-latest","windows-latest","macos-latest"]'
           matrix=$(jq -c -n \
             --slurpfile cfg .github/cython-modules.json \
-            --argjson oses "$oses" '
+            --argjson modules "$MODULES_JSON" \
+            --argjson oses "$OSES_JSON" '
               { include: [
-                  ($cfg[0] | to_entries[]) as $m |
+                  $modules[] as $mod |
                   $oses[] as $o |
                   {
-                    module: $m.key,
-                    skip_compile: ($m.value.skip_compile // []),
+                    module: $mod,
+                    skip_compile: ($cfg[0][$mod].skip_compile // []),
                     os: $o
                   }
                 ] }
@@ -191,6 +288,7 @@ jobs:
   publish:
     name: Assemble and publish
     needs:
+      - gate
       - discover
       - compile
     runs-on: ubuntu-latest
@@ -211,19 +309,24 @@ jobs:
         with:
           path: build/artifacts
 
-      - name: Wipe previous Cython output
+      - name: Wipe previous Cython output for built modules
         shell: bash
+        env:
+          MODULES_JSON: ${{ needs.gate.outputs.modules }}
         run: |
           set -euo pipefail
-          if [ -d modules/cyt ]; then
-            find modules/cyt -mindepth 1 -delete
-          fi
+          for module in $(echo "$MODULES_JSON" | jq -r '.[]'); do
+            if [ -d "modules/cyt/${module}" ]; then
+              find "modules/cyt/${module}" -mindepth 1 -delete
+            fi
+          done
 
       - name: Assemble FreeCAD-compatible addon folders
         shell: bash
+        env:
+          MODULES_JSON: ${{ needs.gate.outputs.modules }}
         run: |
-          modules=$(jq -r 'keys[]' .github/cython-modules.json)
-          for module in $modules; do
+          for module in $(echo "$MODULES_JSON" | jq -r '.[]'); do
             mapfile -t bin_dirs < <(find "build/artifacts" -maxdepth 1 -type d -name "cython-${module}-*")
             if [ ${#bin_dirs[@]} -eq 0 ]; then
               echo "No compiled artifacts found for module '$module'" >&2
@@ -250,10 +353,11 @@ jobs:
 
       - name: Strip non-distributable files from Cython output
         shell: bash
+        env:
+          MODULES_JSON: ${{ needs.gate.outputs.modules }}
         run: |
           set -euo pipefail
-          modules=$(jq -r 'keys[]' .github/cython-modules.json)
-          for module in $modules; do
+          for module in $(echo "$MODULES_JSON" | jq -r '.[]'); do
             module_dir="modules/cyt/${module}"
             if [ ! -d "$module_dir" ]; then
               continue
