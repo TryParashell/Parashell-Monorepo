@@ -1,6 +1,5 @@
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
-import { createHash } from "node:crypto";
 
 let cached: Ratelimit | null = null;
 let resolved = false;
@@ -31,6 +30,16 @@ function getRateLimiter(): Ratelimit | null {
   return cached;
 }
 
+async function hashIdentifier(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 export async function enforceUserRateLimit(
   workosUserId: string,
 ): Promise<Response | null> {
@@ -39,7 +48,7 @@ export async function enforceUserRateLimit(
     return null;
   }
 
-  const identifier = createHash("sha256").update(workosUserId).digest("hex");
+  const identifier = await hashIdentifier(workosUserId);
 
   let result: Awaited<ReturnType<Ratelimit["limit"]>>;
   try {
