@@ -34,7 +34,7 @@ import {
 } from "@/lib/subagents/store.server";
 
 export const runtime = "nodejs";
-export const maxDuration = 1000;
+export const maxDuration = 300;
 
 const VALID_EFFORTS: ReasoningEffort[] = [
   "minimal",
