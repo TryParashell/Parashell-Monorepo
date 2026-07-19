@@ -51,6 +51,10 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
       calls.grantPlanCredits.push(p);
     },
   },
+  "@/lib/promo-credits": {
+    grantPromoCredits: async () => {},
+    voidPromoGrant: async () => {},
+  },
   "@/lib/ledger": {
     usdToMicros: (usd) => BigInt(Math.round(usd * 1_000_000)),
     renewCycle: async (p) => {

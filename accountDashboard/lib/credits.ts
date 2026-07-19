@@ -3,7 +3,7 @@ import { getLedgerBalanceUsd, grantCredits, usdToMicros } from "@/lib/ledger";
 
 const STRIPE_CUSTOMER_ID_PATTERN = /^cus_[A-Za-z0-9]{14,50}$/;
 
-function validateStripeCustomerId(id: string): void {
+export function validateStripeCustomerId(id: string): void {
   if (!id || !STRIPE_CUSTOMER_ID_PATTERN.test(id)) {
     throw new Error(`Invalid Stripe customer ID format: ${id}`);
   }

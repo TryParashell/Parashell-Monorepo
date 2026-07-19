@@ -4,6 +4,7 @@ import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 import { getPlanByStripePriceId, type Plan } from "@/lib/plans";
 import { grantPlanCredits } from "@/lib/credits";
+import { grantPromoCredits, voidPromoGrant } from "@/lib/promo-credits";
 import { expireBalance, renewCycle, usdToMicros } from "@/lib/ledger";
 import { linkStripeCustomer } from "@/lib/user";
 import {
@@ -197,6 +198,83 @@ async function handleCheckoutCompleted(
   }
 }
 
+const CENTS_TO_MICROS = 10_000n;
+
+function promoGrantMicros(grant: Stripe.Billing.CreditGrant): bigint | null {
+  const amount = grant.amount as {
+    type?: string;
+    monetary?: { value?: number; currency?: string } | null;
+  } | null;
+  if (!amount || amount.type !== "monetary" || !amount.monetary) {
+    return null;
+  }
+  const { value, currency } = amount.monetary;
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  if (currency !== "usd") {
+    return null;
+  }
+  return BigInt(Math.round(value)) * CENTS_TO_MICROS;
+}
+
+function promoGrantExpiry(grant: Stripe.Billing.CreditGrant): Date | null {
+  return typeof grant.expires_at === "number" && grant.expires_at > 0
+    ? new Date(grant.expires_at * 1000)
+    : null;
+}
+
+async function handleCreditGrantCreated(
+  stripe: Stripe,
+  grant: Stripe.Billing.CreditGrant,
+): Promise<void> {
+  if (grant.category !== "promotional" || grant.voided_at) {
+    return;
+  }
+
+  const customerId = extractId(grant.customer);
+  if (!customerId) {
+    return;
+  }
+
+  const amountMicros = promoGrantMicros(grant);
+  if (amountMicros === null) {
+    return;
+  }
+
+  const workosId = await resolveWorkosIdFromCustomer(stripe, customerId);
+  if (workosId) {
+    await linkStripeCustomer(workosId, customerId);
+  }
+
+  await grantPromoCredits({
+    stripeCustomerId: customerId,
+    creditGrantId: grant.id,
+    amountMicros,
+    expiresAt: promoGrantExpiry(grant),
+    metadata: { name: grant.name ?? null },
+  });
+}
+
+async function handleCreditGrantUpdated(
+  grant: Stripe.Billing.CreditGrant,
+): Promise<void> {
+  if (grant.category !== "promotional" || !grant.voided_at) {
+    return;
+  }
+
+  const customerId = extractId(grant.customer);
+  if (!customerId) {
+    return;
+  }
+
+  await voidPromoGrant({
+    stripeCustomerId: customerId,
+    creditGrantId: grant.id,
+    metadata: { name: grant.name ?? null },
+  });
+}
+
 async function processEvent(
   stripe: Stripe,
   event: Stripe.Event,
@@ -220,6 +298,17 @@ async function processEvent(
       break;
     case "invoice.paid":
       await handleInvoicePaid(stripe, event.data.object as Stripe.Invoice);
+      break;
+    case "billing.credit_grant.created":
+      await handleCreditGrantCreated(
+        stripe,
+        event.data.object as Stripe.Billing.CreditGrant,
+      );
+      break;
+    case "billing.credit_grant.updated":
+      await handleCreditGrantUpdated(
+        event.data.object as Stripe.Billing.CreditGrant,
+      );
       break;
     default:
       break;

@@ -54,7 +54,9 @@ export const creditLedger = pgTable(
     stripeCustomerId: varchar("stripe_customer_id", { length: 255 }).notNull(),
     entryType: varchar("entry_type", { length: 32 }).notNull(),
     amountMicros: bigint("amount_micros", { mode: "bigint" }).notNull(),
+    bucket: varchar("bucket", { length: 255 }).default("plan").notNull(),
     cycleId: varchar("cycle_id", { length: 255 }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
     idempotencyKey: varchar("idempotency_key", { length: 255 })
       .notNull()
       .unique(),
@@ -69,6 +71,7 @@ export const creditLedger = pgTable(
   (table) => [
     index("credit_ledger_customer_idx").on(table.stripeCustomerId, table.id),
     index("credit_ledger_cycle_idx").on(table.stripeCustomerId, table.cycleId),
+    index("credit_ledger_bucket_idx").on(table.stripeCustomerId, table.bucket),
   ],
 ).enableRLS();
 
