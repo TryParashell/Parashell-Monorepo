@@ -40,11 +40,6 @@ def _origin_key(url: QUrl) -> str:
 
 
 class _QuietWebEnginePage(QWebEnginePage):
-    _SUPPRESSED = (
-        "ResizeObserver loop completed with undelivered notifications",
-        "ResizeObserver loop limit exceeded",
-    )
-
     def __init__(self, profile, parent=None, allowed_origin=None):
         super().__init__(profile, parent)
         self._allowed_origin = allowed_origin
@@ -75,10 +70,7 @@ class _QuietWebEnginePage(QWebEnginePage):
         return None
 
     def javaScriptConsoleMessage(self, level, message, line_number, source_id):
-        for fragment in self._SUPPRESSED:
-            if fragment in message:
-                return
-        super().javaScriptConsoleMessage(level, message, line_number, source_id)
+        return
 
 
 def _read_qwebchannel_js() -> str:

@@ -1661,6 +1661,20 @@ def _bbox_to_dict(bbox):
         return None
 
 
+_MODEL_BBOX_FINITE_LIMIT = 1e12
+
+
+def _is_finite_model_bbox(bbox: dict[str, float]) -> bool:
+    try:
+        values = [
+            float(bbox[k])
+            for k in ("x_min", "y_min", "z_min", "x_max", "y_max", "z_max")
+        ]
+    except (KeyError, TypeError, ValueError):
+        return False
+    return all(math.isfinite(v) and abs(v) < _MODEL_BBOX_FINITE_LIMIT for v in values)
+
+
 def _merge_bbox(
     accumulator: dict[str, float] | None, bbox: dict[str, float]
 ) -> dict[str, float]:
@@ -5221,7 +5235,12 @@ def _rollback_open_transaction(transaction_id: str) -> bool:
         doc.recompute()
     except Exception:
         pass
+    diff = _diff_snapshots(record["_before"], _snapshot_doc(doc))
+    retained = bool(diff["add"] or diff["change"] or diff["destroy"])
     with _txn_lock:
+        if retained:
+            record["plan"] = diff
+            return False
         record["status"] = "cancelled"
         record["cancelled_at"] = _now_iso()
         if _active_txn_by_doc.get(doc_name) == transaction_id:

@@ -24,12 +24,17 @@ def transaction_apply(
         if not res.get("success"):
             response = text_response(f"transaction_apply failed: {res.get('error')}")
         else:
+            transaction = res["transaction"]
             response = json_response(
                 {
-                    "transaction": res["transaction"],
-                    "applied": res["applied"],
+                    "success": True,
+                    "applied": True,
+                    "status": transaction.get("status"),
+                    "transaction": transaction,
+                    "changes": res["applied"],
                     "summary": res["summary"],
                     "autosave": res["autosave"],
+                    "checkpoint": res.get("checkpoint"),
                 }
             )
         return add_screenshot_if_available(

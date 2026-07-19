@@ -9,9 +9,12 @@ def create_document(ctx: Context, name: str) -> list[TextContent]:
     try:
         res = get_parashell_connection().create_document(name)
         if res["success"]:
-            return text_response(
-                f"Document '{res['document_name']}' created successfully"
-            )
+            doc_name = res["document_name"]
+            if res.get("reused"):
+                return text_response(
+                    f"Document '{doc_name}' already existed; it is now the active document"
+                )
+            return text_response(f"Document '{doc_name}' created successfully")
         return text_response(f"Failed to create document: {res['error']}")
     except Exception as e:
         logger.error(f"Failed to create document: {str(e)}")

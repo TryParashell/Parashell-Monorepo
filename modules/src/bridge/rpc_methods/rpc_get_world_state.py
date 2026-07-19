@@ -138,7 +138,11 @@ def get_world_state(
                                 "edge_count": shape_info.get("edge_count"),
                                 "bbox": bbox,
                             }
-                            if isinstance(bbox, dict):
+                            if (
+                                isinstance(bbox, dict)
+                                and category != "Datum"
+                                and _is_finite_model_bbox(bbox)
+                            ):
                                 union_bbox = _merge_bbox(union_bbox, bbox)
 
                     object_entries.append(entry)
