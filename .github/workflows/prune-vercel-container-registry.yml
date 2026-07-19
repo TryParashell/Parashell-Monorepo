@@ -1,0 +1,221 @@
+name: Prune Vercel Container Registry
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type DELETE to permanently remove old container images'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prune-vcr
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Confirm deletion
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require DELETE confirmation for manual runs
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRMATION" != "DELETE" ]; then
+            echo "::error::You must type DELETE in the confirmation box to run this workflow."
+            exit 1
+          fi
+          echo "Confirmation accepted."
+
+  prune:
+    name: Prune ${{ matrix.service }}
+    needs: guard
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: API
+            secret_prefix: API_CD
+          - service: Cortex
+            secret_prefix: CORTEX_CD
+          - service: Ephemeral
+            secret_prefix: EPHEMERAL_CD
+          - service: Reception
+            secret_prefix: RECEPTION_CD
+          - service: Hubble
+            secret_prefix: HUBBLE_CD
+          - service: Observer
+            secret_prefix: OBSERVER_CD
+    env:
+      API_CD_VERCEL_TOKEN: ${{ secrets.API_CD_VERCEL_TOKEN }}
+      API_CD_VERCEL_ORG_ID: ${{ secrets.API_CD_VERCEL_ORG_ID }}
+      API_CD_VERCEL_PROJECT_ID: ${{ secrets.API_CD_VERCEL_PROJECT_ID }}
+      CORTEX_CD_VERCEL_TOKEN: ${{ secrets.CORTEX_CD_VERCEL_TOKEN }}
+      CORTEX_CD_VERCEL_ORG_ID: ${{ secrets.CORTEX_CD_VERCEL_ORG_ID }}
+      CORTEX_CD_VERCEL_PROJECT_ID: ${{ secrets.CORTEX_CD_VERCEL_PROJECT_ID }}
+      EPHEMERAL_CD_VERCEL_TOKEN: ${{ secrets.EPHEMERAL_CD_VERCEL_TOKEN }}
+      EPHEMERAL_CD_VERCEL_ORG_ID: ${{ secrets.EPHEMERAL_CD_VERCEL_ORG_ID }}
+      EPHEMERAL_CD_VERCEL_PROJECT_ID: ${{ secrets.EPHEMERAL_CD_VERCEL_PROJECT_ID }}
+      RECEPTION_CD_VERCEL_TOKEN: ${{ secrets.RECEPTION_CD_VERCEL_TOKEN }}
+      RECEPTION_CD_VERCEL_ORG_ID: ${{ secrets.RECEPTION_CD_VERCEL_ORG_ID }}
+      RECEPTION_CD_VERCEL_PROJECT_ID: ${{ secrets.RECEPTION_CD_VERCEL_PROJECT_ID }}
+      HUBBLE_CD_VERCEL_TOKEN: ${{ secrets.HUBBLE_CD_VERCEL_TOKEN }}
+      HUBBLE_CD_VERCEL_ORG_ID: ${{ secrets.HUBBLE_CD_VERCEL_ORG_ID }}
+      HUBBLE_CD_VERCEL_PROJECT_ID: ${{ secrets.HUBBLE_CD_VERCEL_PROJECT_ID }}
+      OBSERVER_CD_VERCEL_TOKEN: ${{ secrets.OBSERVER_CD_VERCEL_TOKEN }}
+      OBSERVER_CD_VERCEL_ORG_ID: ${{ secrets.OBSERVER_CD_VERCEL_ORG_ID }}
+      OBSERVER_CD_VERCEL_PROJECT_ID: ${{ secrets.OBSERVER_CD_VERCEL_PROJECT_ID }}
+    steps:
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Prune ${{ matrix.service }} container registry
+        shell: bash
+        env:
+          SERVICE: ${{ matrix.service }}
+          SECRET_PREFIX: ${{ matrix.secret_prefix }}
+          KEEP: "3"
+        run: |
+          set -euo pipefail
+
+          case "$SECRET_PREFIX" in
+            API_CD)
+              VERCEL_TOKEN="${API_CD_VERCEL_TOKEN:-}"
+              VERCEL_ORG_ID="${API_CD_VERCEL_ORG_ID:-}"
+              VERCEL_PROJECT_ID="${API_CD_VERCEL_PROJECT_ID:-}"
+              ;;
+            CORTEX_CD)
+              VERCEL_TOKEN="${CORTEX_CD_VERCEL_TOKEN:-}"
+              VERCEL_ORG_ID="${CORTEX_CD_VERCEL_ORG_ID:-}"
+              VERCEL_PROJECT_ID="${CORTEX_CD_VERCEL_PROJECT_ID:-}"
+              ;;
+            EPHEMERAL_CD)
+              VERCEL_TOKEN="${EPHEMERAL_CD_VERCEL_TOKEN:-}"
+              VERCEL_ORG_ID="${EPHEMERAL_CD_VERCEL_ORG_ID:-}"
+              VERCEL_PROJECT_ID="${EPHEMERAL_CD_VERCEL_PROJECT_ID:-}"
+              ;;
+            RECEPTION_CD)
+              VERCEL_TOKEN="${RECEPTION_CD_VERCEL_TOKEN:-}"
+              VERCEL_ORG_ID="${RECEPTION_CD_VERCEL_ORG_ID:-}"
+              VERCEL_PROJECT_ID="${RECEPTION_CD_VERCEL_PROJECT_ID:-}"
+              ;;
+            HUBBLE_CD)
+              VERCEL_TOKEN="${HUBBLE_CD_VERCEL_TOKEN:-}"
+              VERCEL_ORG_ID="${HUBBLE_CD_VERCEL_ORG_ID:-}"
+              VERCEL_PROJECT_ID="${HUBBLE_CD_VERCEL_PROJECT_ID:-}"
+              ;;
+            OBSERVER_CD)
+              VERCEL_TOKEN="${OBSERVER_CD_VERCEL_TOKEN:-}"
+              VERCEL_ORG_ID="${OBSERVER_CD_VERCEL_ORG_ID:-}"
+              VERCEL_PROJECT_ID="${OBSERVER_CD_VERCEL_PROJECT_ID:-}"
+              ;;
+            *)
+              echo "Unknown backend service '$SERVICE'" >&2
+              exit 1
+              ;;
+          esac
+
+          : "${VERCEL_TOKEN:?Missing ${SECRET_PREFIX}_VERCEL_TOKEN secret}"
+          : "${VERCEL_ORG_ID:?Missing ${SECRET_PREFIX}_VERCEL_ORG_ID secret}"
+          : "${VERCEL_PROJECT_ID:?Missing ${SECRET_PREFIX}_VERCEL_PROJECT_ID secret}"
+
+          export VERCEL_ORG_ID VERCEL_TOKEN VERCEL_PROJECT_ID KEEP SERVICE
+
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          token = os.environ["VERCEL_TOKEN"]
+          project = os.environ["VERCEL_PROJECT_ID"]
+          service = os.environ.get("SERVICE", project)
+          keep = int(os.environ.get("KEEP", "3"))
+          max_passes = 1000
+
+
+          def vercel(*args):
+              return subprocess.run(
+                  ["vercel", *args, "--token", token],
+                  capture_output=True,
+                  text=True,
+              )
+
+
+          def vercel_json(*args):
+              result = vercel(*args, "--format", "json")
+              if result.returncode != 0:
+                  sys.stderr.write(result.stderr)
+                  raise SystemExit(
+                      f"[{service}] command failed: vercel {' '.join(args)}"
+                  )
+              return json.loads(result.stdout)
+
+
+          def list_images(repository):
+              payload = vercel_json(
+                  "vcr", "image", "ls", repository,
+                  "--project", project, "--limit", "100",
+              )
+              images = payload.get("images", [])
+              images.sort(key=lambda image: image["createdAt"], reverse=True)
+              return images
+
+
+          repositories = vercel_json(
+              "vcr", "ls", "--project", project, "--limit", "100"
+          ).get("repositories", [])
+
+          if not repositories:
+              print(f"[{service}] no container registry repositories found")
+              raise SystemExit(0)
+
+          total_deleted = 0
+          for repository in repositories:
+              name = repository["name"]
+              deleted_here = 0
+              for _ in range(max_passes):
+                  images = list_images(name)
+                  stale = images[keep:]
+                  if not stale:
+                      break
+                  for image in stale:
+                      removal = vercel(
+                          "vcr", "image", "rm", name, image["id"],
+                          "--project", project, "--yes",
+                      )
+                      if removal.returncode != 0:
+                          sys.stderr.write(removal.stderr)
+                          raise SystemExit(
+                              f"[{service}] failed to delete {name}/{image['id']}"
+                          )
+                      deleted_here += 1
+                      total_deleted += 1
+                      tags = ",".join(image.get("tags") or []) or "<untagged>"
+                      print(f"[{service}] deleted {name}/{image['id']} [{tags}]")
+              else:
+                  raise SystemExit(
+                      f"[{service}] pruning {name} did not converge after "
+                      f"{max_passes} passes"
+                  )
+              kept = list_images(name)
+              print(
+                  f"[{service}] {name}: kept {len(kept)} image(s), "
+                  f"deleted {deleted_here}"
+              )
+
+          print(f"[{service}] done: deleted {total_deleted} image(s) total")
+          PY
