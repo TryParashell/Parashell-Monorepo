@@ -24,5 +24,5 @@ export function modelLabel(model: string): string {
       (previous >= "0" && previous <= "9");
     result += atBoundary ? char.toUpperCase() : char;
   }
-  return result;
+  return result.replace(/gpt/gi, "GPT");
 }

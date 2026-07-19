@@ -3,7 +3,6 @@
 import * as React from "react";
 import { format } from "date-fns";
 import { TriangleAlert } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -141,7 +140,7 @@ export function CompletionsTable() {
     };
   }, [view, page, pageSize]);
 
-  const columnCount = view === "completions" ? 7 : 6;
+  const columnCount = 6;
   const currentPage = data?.page ?? page;
   const pageCount = data?.pageCount ?? 1;
   const total = data?.total ?? 0;
@@ -196,7 +195,6 @@ export function CompletionsTable() {
             <TableHeader>
               <TableRow>
                 <TableHead>Time</TableHead>
-                {view === "completions" && <TableHead>Type</TableHead>}
                 <TableHead>Model</TableHead>
                 <TableHead className="text-right">Input tokens</TableHead>
                 <TableHead className="text-right">Output tokens</TableHead>
@@ -231,9 +229,6 @@ export function CompletionsTable() {
                   <TableRow key={`${row.chatId}:${row.id}`}>
                     <TableCell className="whitespace-nowrap text-muted-foreground">
                       {formatTime(row.createdAt)}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">{row.type}</Badge>
                     </TableCell>
                     <TableCell className="max-w-[240px]">
                       <ModelCell model={row.model} />

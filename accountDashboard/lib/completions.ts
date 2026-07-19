@@ -85,7 +85,7 @@ async function countCompletions(userId: string): Promise<number> {
     SELECT COUNT(*)::bigint AS total
     FROM chat_completions cc
     JOIN chats c ON c.id = cc.chat_id
-    WHERE c.user_id = ${userId} AND cc.is_deleted = false
+    WHERE c.user_id = ${userId} AND cc.is_deleted = false AND cc.role <> 'user'
   `)) as Array<{ total: unknown }>;
   return toNumber(rows[0]?.total);
 }
@@ -157,6 +157,7 @@ export async function getCompletionsPage(
       b.cost_usd AS cost_usd
     FROM base b
     LEFT JOIN resolved r ON r.chat_id = b.chat_id AND r.id = b.id
+    WHERE b.role <> 'user'
     ORDER BY b.created_at DESC, b.chat_id, b.id
     LIMIT ${pageSize} OFFSET ${offset}
   `)) as Array<Record<string, unknown>>;
