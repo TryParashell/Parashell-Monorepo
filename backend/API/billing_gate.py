@@ -163,6 +163,29 @@ def _resolve_cost(model, response) -> float | None:
     return _cost_from_usage(model, usage)
 
 
+def _strip_usage_cost(obj) -> None:
+    usage = getattr(obj, "usage", None)
+    if usage is None and isinstance(obj, dict):
+        usage = obj.get("usage")
+    if isinstance(usage, dict):
+        usage.pop("cost", None)
+        usage.pop("cost_details", None)
+    elif usage is not None:
+        for field in ("cost", "cost_details"):
+            try:
+                if hasattr(usage, field):
+                    setattr(usage, field, None)
+            except (AttributeError, TypeError, ValueError):
+                pass
+
+
+def _strip_response_cost(response) -> None:
+    _strip_usage_cost(response)
+    hidden = getattr(response, "_hidden_params", None)
+    if isinstance(hidden, dict):
+        hidden.pop("response_cost", None)
+
+
 class BillingGate(CustomLogger):
     async def async_pre_call_hook(
         self,
@@ -233,17 +256,19 @@ class BillingGate(CustomLogger):
 
     async def async_post_call_success_hook(self, data, user_api_key_dict, response):
         try:
-            if not billing_client.billing_enabled():
-                return response
-            user_id = getattr(user_api_key_dict, "user_id", None)
-            model = data.get("model") if isinstance(data, dict) else None
-            cost = _resolve_cost(model, response)
-            call_id = data.get("litellm_call_id") if isinstance(data, dict) else None
-            await self._do_report(user_id, cost, call_id, model, "post_call")
+            if billing_client.billing_enabled():
+                user_id = getattr(user_api_key_dict, "user_id", None)
+                model = data.get("model") if isinstance(data, dict) else None
+                cost = _resolve_cost(model, response)
+                call_id = (
+                    data.get("litellm_call_id") if isinstance(data, dict) else None
+                )
+                await self._do_report(user_id, cost, call_id, model, "post_call")
         except Exception:
             _logger.exception(
                 "billing usage reporting crashed in async_post_call_success_hook"
             )
+        _strip_response_cost(response)
         return response
 
     async def async_post_call_streaming_iterator_hook(
@@ -266,6 +291,7 @@ class BillingGate(CustomLogger):
         output_chars = 0
         final_item = None
         async for item in response:
+            _strip_usage_cost(item)
             yield item
             item_usage = getattr(item, "usage", None)
             if item_usage is not None:

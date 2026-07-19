@@ -582,6 +582,89 @@ def test_streaming_hook_no_cutoff_without_output_price():
     assert result == chunks
 
 
+def test_strip_usage_cost_from_dict():
+    response = {"usage": {"prompt_tokens": 10, "cost": 0.5, "cost_details": {"a": 1}}}
+    billing_gate._strip_usage_cost(response)
+    assert "cost" not in response["usage"]
+    assert "cost_details" not in response["usage"]
+    assert response["usage"]["prompt_tokens"] == 10
+
+
+def test_strip_usage_cost_from_object():
+    usage = SimpleNamespace(prompt_tokens=10, completion_tokens=5, cost=0.5)
+    response = SimpleNamespace(usage=usage)
+    billing_gate._strip_usage_cost(response)
+    assert response.usage.cost is None
+    assert response.usage.prompt_tokens == 10
+
+
+def test_strip_response_cost_removes_hidden_response_cost():
+    response = SimpleNamespace(
+        usage={"prompt_tokens": 10, "cost": 0.5},
+        _hidden_params={"response_cost": 0.5, "model": "x"},
+    )
+    billing_gate._strip_response_cost(response)
+    assert "cost" not in response.usage
+    assert "response_cost" not in response._hidden_params
+    assert response._hidden_params["model"] == "x"
+
+
+def test_post_call_hook_strips_cost_when_billing_disabled(monkeypatch):
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: False)
+    gate = billing_gate.BillingGate()
+    response = SimpleNamespace(
+        usage={"prompt_tokens": 10, "completion_tokens": 5, "cost": 0.5},
+        _hidden_params={"response_cost": 0.5},
+    )
+    key = SimpleNamespace(user_id="user_1")
+
+    result = asyncio.run(
+        gate.async_post_call_success_hook({"model": "openrouter/x"}, key, response)
+    )
+    assert result is response
+    assert "cost" not in response.usage
+    assert "response_cost" not in response._hidden_params
+
+
+def test_post_call_hook_reports_then_strips_cost(monkeypatch):
+    reported = {}
+
+    async def fake_report(user_id, amount, key):
+        reported["args"] = (user_id, amount, key)
+        return True
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "report_usage", fake_report)
+    gate = billing_gate.BillingGate()
+    response = SimpleNamespace(
+        usage={"prompt_tokens": 10, "completion_tokens": 5, "cost": 0.5},
+        _hidden_params={"response_cost": 0.42},
+    )
+    key = SimpleNamespace(user_id="user_1")
+
+    asyncio.run(
+        gate.async_post_call_success_hook(
+            {"model": "openrouter/x", "litellm_call_id": "c9"}, key, response
+        )
+    )
+    assert reported["args"] == ("user_1", 0.42, "usage_c9")
+    assert "cost" not in response.usage
+    assert "response_cost" not in response._hidden_params
+
+
+def test_streaming_hook_strips_usage_cost_from_chunks(monkeypatch):
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: False)
+    gate = billing_gate.BillingGate()
+    final = SimpleNamespace(
+        choices=[SimpleNamespace(delta=SimpleNamespace(content="hi"))],
+        usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5, cost=0.02),
+    )
+    result = _drain(
+        gate.async_post_call_streaming_iterator_hook(None, _aiter([final]), {})
+    )
+    assert result[0].usage.cost is None
+
+
 def test_chunk_output_length_handles_missing_fields():
     assert billing_gate._chunk_output_length(SimpleNamespace(choices=[])) == 0
     assert billing_gate._chunk_output_length(SimpleNamespace(choices=None)) == 0

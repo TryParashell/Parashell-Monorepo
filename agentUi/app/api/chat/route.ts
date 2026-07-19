@@ -198,9 +198,7 @@ export async function POST(req: Request) {
       "X-Parashell-User-Id": userId,
       "X-Parashell-Auth-Provider": "workos",
     },
-    fetch: createReasoningFetch(reasoningEnabled, effort, (usd) => {
-      usageCostUsd = (usageCostUsd ?? 0) + usd;
-    }),
+    fetch: createReasoningFetch(reasoningEnabled, effort),
   });
 
   const baseModel = openai.chat(selectedModel);
@@ -228,7 +226,6 @@ export async function POST(req: Request) {
   const timingId = generateId();
   let ttftMs: number | undefined;
   let responseModelId: string | undefined;
-  let usageCostUsd: number | undefined;
   let finalUsage: FinalUsage | undefined;
 
   const result = streamText({
@@ -281,20 +278,15 @@ export async function POST(req: Request) {
       const inputTokens = toTokenCount(finalUsage?.inputTokens);
       const outputTokens = toTokenCount(finalUsage?.outputTokens);
 
-      let resolvedCostUsd =
-        typeof usageCostUsd === "number" && Number.isFinite(usageCostUsd)
-          ? usageCostUsd
-          : null;
-      if (resolvedCostUsd === null) {
-        try {
-          resolvedCostUsd = await computeCompletionCostUsd(
-            auth.token,
-            usageModelId,
-            finalUsage,
-          );
-        } catch (err) {
-          console.error("[chat] failed to compute completion cost", err);
-        }
+      let resolvedCostUsd: number | null = null;
+      try {
+        resolvedCostUsd = await computeCompletionCostUsd(
+          auth.token,
+          usageModelId,
+          finalUsage,
+        );
+      } catch (err) {
+        console.error("[chat] failed to compute completion cost", err);
       }
 
       if (
@@ -351,7 +343,6 @@ export async function POST(req: Request) {
             totalMs: Date.now() - startTime,
             ...(ttftMs !== undefined ? { ttftMs } : {}),
             ...(responseModelId ? { modelId: responseModelId } : {}),
-            ...(usageCostUsd !== undefined ? { costUsd: usageCostUsd } : {}),
           },
         };
       }
