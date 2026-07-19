@@ -3,15 +3,21 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import re
 import sys
 import threading
 import types
+import urllib.parse
 from pathlib import Path
 
 import pytest
 
-from parashell_test_support import AGENT_DIR, MODULE_SOURCE, REPO_ROOT, load_module_from_path
-
+from parashell_test_support import (
+    AGENT_DIR,
+    MODULE_SOURCE,
+    REPO_ROOT,
+    load_module_from_path,
+)
 
 AGENT_SOURCE_FILES = sorted((MODULE_SOURCE / "agent").glob("*.py"))
 SENSITIVE_AUTH_KEYS = (
@@ -67,8 +73,38 @@ class _QObject:
 
 
 class _QUrl:
+    _SCHEME_RE = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.\-]*):")
+
     def __init__(self, value: str) -> None:
         self.value = value
+        match = self._SCHEME_RE.match(value)
+        if match:
+            self._scheme = match.group(1).lower()
+            remainder = value[match.end() :]
+            if remainder.startswith("//"):
+                authority = urllib.parse.urlsplit("//" + remainder[2:])
+                self._host = authority.hostname or ""
+                self._port = authority.port
+            else:
+                self._host = ""
+                self._port = None
+        else:
+            parsed = urllib.parse.urlsplit("//" + value, scheme="")
+            self._scheme = parsed.scheme
+            self._host = parsed.hostname or ""
+            self._port = parsed.port
+
+    def scheme(self) -> str:
+        return self._scheme
+
+    def host(self) -> str:
+        return self._host
+
+    def port(self, default: int = -1) -> int:
+        return self._port if self._port is not None else default
+
+    def toString(self) -> str:
+        return self.value
 
 
 @pytest.fixture()
@@ -117,6 +153,10 @@ def pyside_stubs(monkeypatch: pytest.MonkeyPatch):
             pass
 
     class _Page(_QObject):
+        def __init__(self, profile=None, parent=None):
+            super().__init__(parent)
+            self.profile = profile
+
         def setWebChannel(self, *args):
             pass
 
@@ -128,6 +168,12 @@ def pyside_stubs(monkeypatch: pytest.MonkeyPatch):
 
         def load(self, *args):
             pass
+
+        def acceptNavigationRequest(self, url, nav_type, is_main_frame):
+            return True
+
+        def createWindow(self, window_type):
+            return object()
 
         def javaScriptConsoleMessage(self, *args):
             pass
@@ -161,6 +207,11 @@ def pyside_stubs(monkeypatch: pytest.MonkeyPatch):
     qtwidgets.QApplication = types.SimpleNamespace(instance=lambda: None)
     qtwebchannel.QWebChannel = _Channel
     qtwebenginecore.QWebEnginePage = _Page
+    qtwebenginecore.QWebEnginePage.NavigationType = types.SimpleNamespace(
+        NavigationTypeLinkClicked=0,
+        NavigationTypeTyped=1,
+        NavigationTypeRedirect=5,
+    )
     qtwebenginecore.QWebEngineProfile = _Profile
     qtwebenginecore.QWebEngineScript = _Script
     qtwebenginecore.QWebEngineSettings = types.SimpleNamespace(
@@ -195,7 +246,9 @@ def import_agent_module(module_name: str):
 
 
 def fresh_agent_core(monkeypatch: pytest.MonkeyPatch, pyside_stubs):
-    agent_core = load_module_from_path("agent_core_under_test", AGENT_DIR / "agent_core.py")
+    agent_core = load_module_from_path(
+        "agent_core_under_test", AGENT_DIR / "agent_core.py"
+    )
 
     class DummyMessage:
         @classmethod
@@ -276,8 +329,7 @@ def test_agent_source_modules_compile(source_file: Path) -> None:
 
 
 LOOPBACK_HOST_CASES = [
-    (f"127.0.{octet // 256}.{octet % 256}:8080", True)
-    for octet in range(256)
+    (f"127.0.{octet // 256}.{octet % 256}:8080", True) for octet in range(256)
 ] + [
     ("localhost:3000", True),
     ("http://localhost:3000", True),
@@ -347,13 +399,17 @@ def test_agent_config_discovers_and_caches_services(
     assert calls == [(service_id, agent_config.user_agent())]
 
 
-@pytest.mark.parametrize("bad_service", [{}, {"host": ""}, {"host": None}, {"host": 42}])
+@pytest.mark.parametrize(
+    "bad_service", [{}, {"host": ""}, {"host": None}, {"host": 42}]
+)
 def test_agent_config_rejects_services_without_valid_hosts(
     monkeypatch: pytest.MonkeyPatch, bad_service: dict
 ) -> None:
     agent_config = import_agent_module("agent_config")
     monkeypatch.setattr(
-        agent_config.hostcontrol, "fetch_service", lambda service_id, user_agent: bad_service
+        agent_config.hostcontrol,
+        "fetch_service",
+        lambda service_id, user_agent: bad_service,
     )
     with pytest.raises(ValueError, match="has no host"):
         agent_config.discover_eloader_url(force=True)
@@ -367,17 +423,18 @@ def test_agent_auth_bridge_current_round_trips_payloads(pyside_stubs, payload) -
     assert bridge.current() == (payload or "")
 
 
-SANITIZER_CASES = [
-    ({key: "secret", "safe": "visible"}, key)
-    for key in SENSITIVE_AUTH_KEYS
-] + [
-    ({"nested": {key: "secret", "safe": "visible"}}, key)
-    for key in SENSITIVE_AUTH_KEYS
-] + [
-    ({"items": [{key: "secret", "safe": index}]}, key)
-    for index in range(60)
-    for key in SENSITIVE_AUTH_KEYS
-]
+SANITIZER_CASES = (
+    [({key: "secret", "safe": "visible"}, key) for key in SENSITIVE_AUTH_KEYS]
+    + [
+        ({"nested": {key: "secret", "safe": "visible"}}, key)
+        for key in SENSITIVE_AUTH_KEYS
+    ]
+    + [
+        ({"items": [{key: "secret", "safe": index}]}, key)
+        for index in range(60)
+        for key in SENSITIVE_AUTH_KEYS
+    ]
+)
 
 
 @pytest.mark.parametrize(("payload", "sensitive_key"), SANITIZER_CASES)
@@ -397,10 +454,12 @@ def test_agent_auth_poller_serializes_sanitized_payload_and_recovers_from_errors
 ) -> None:
     ags = import_agent_module("ags")
     bridge = ags.AgentAuthBridge()
-    payloads = iter([
-        {"access_token": "secret", "user": {"email": "ada@example.com"}},
-        RuntimeError("provider failed"),
-    ])
+    payloads = iter(
+        [
+            {"access_token": "secret", "user": {"email": "ada@example.com"}},
+            RuntimeError("provider failed"),
+        ]
+    )
 
     poller = ags._AuthPoller(bridge, lambda: None)
 
@@ -442,7 +501,9 @@ def test_agent_signal_forwarder_connects_for_supported_argument_types(
     assert seen == (["called"] if arg is None else ["value"])
 
 
-def test_agent_signal_forwarder_rejects_unsupported_argument_types(pyside_stubs) -> None:
+def test_agent_signal_forwarder_rejects_unsupported_argument_types(
+    pyside_stubs,
+) -> None:
     ags = import_agent_module("ags")
     with pytest.raises(ValueError, match="Unsupported Agent signal argument type"):
         ags.connect(_SignalInstance(), lambda: None, arg="bytes")
@@ -457,7 +518,9 @@ def test_agent_account_bridge_opens_resolved_url(pyside_stubs) -> None:
 
 def test_agent_account_bridge_swallows_url_provider_errors(pyside_stubs) -> None:
     ags = import_agent_module("ags")
-    account = ags.AgentAccountBridge(lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    account = ags.AgentAccountBridge(
+        lambda: (_ for _ in ()).throw(RuntimeError("boom"))
+    )
     account._resolve_and_open()
     assert pyside_stubs == []
 
@@ -528,7 +591,11 @@ def test_hostcontrol_fetch_document_rejects_bad_documents(
     ("services", "service_id", "expected"),
     [
         ({"elo": {"host": "localhost:4100"}}, "elo", {"host": "localhost:4100"}),
-        ({"app": {"host": "app.parashell.cloud"}}, "app", {"host": "app.parashell.cloud"}),
+        (
+            {"app": {"host": "app.parashell.cloud"}},
+            "app",
+            {"host": "app.parashell.cloud"},
+        ),
     ],
 )
 def test_hostcontrol_fetch_service_returns_requested_service(
@@ -616,7 +683,11 @@ def test_agent_initgui_has_module_detects_python_and_binary_modules(
     module_dir = tmp_path / "bridge"
     module_dir.mkdir()
     assert initgui._has_module(str(module_dir), "bridge") is False
-    for filename in ("bridge.py", "bridge.cpython-311-x86_64-linux-gnu.so", "bridge.cp311-win_amd64.pyd"):
+    for filename in (
+        "bridge.py",
+        "bridge.cpython-311-x86_64-linux-gnu.so",
+        "bridge.cp311-win_amd64.pyd",
+    ):
         path = module_dir / filename
         path.write_text("", encoding="utf-8")
         assert initgui._has_module(str(module_dir), "bridge") is True
@@ -644,7 +715,9 @@ def test_agent_initgui_resolve_bridge_dir_prefers_sibling_bridge(
     assert initgui._resolve_bridge_dir() == str(bridge_dir)
 
 
-@pytest.mark.parametrize("getter", ["getUserAppDataDir", "getResourceDir", "getHomePath"])
+@pytest.mark.parametrize(
+    "getter", ["getUserAppDataDir", "getResourceDir", "getHomePath"]
+)
 def test_agent_initgui_resolve_bridge_dir_uses_freecad_mod_locations(
     monkeypatch: pytest.MonkeyPatch, pyside_stubs, tmp_path: Path, getter: str
 ) -> None:
@@ -694,7 +767,12 @@ def test_agent_initgui_auth_provider_returns_minimal_signed_in_session(
     [
         (False, "access-token", {"user": {"email": "ada@example.com"}}, None),
         (True, "", {"user": {"email": "ada@example.com"}}, None),
-        (True, "access-token", None, {"sub": "", "email": "", "name": "", "profilePictureUrl": ""}),
+        (
+            True,
+            "access-token",
+            None,
+            {"sub": "", "email": "", "name": "", "profilePictureUrl": ""},
+        ),
     ],
 )
 def test_agent_initgui_auth_provider_handles_missing_auth_states(
@@ -813,11 +891,148 @@ def test_agent_mcp_shutdown_is_idempotent_and_cancels_running_scope(
     bridge = make_unstarted_bridge(agent_core)
     cancelled = []
     bridge._cancel_scope = types.SimpleNamespace(cancel=lambda: cancelled.append(True))
-    bridge._loop = types.SimpleNamespace(call_soon_threadsafe=lambda callback: callback())
+    bridge._loop = types.SimpleNamespace(
+        call_soon_threadsafe=lambda callback: callback()
+    )
     bridge.shutdown()
     bridge.shutdown()
     assert bridge._stopped is True
     assert cancelled == [True]
+
+
+ORIGIN_KEY_CASES = [
+    ("https://elo.parashell.cloud", "https://elo.parashell.cloud:443"),
+    ("https://elo.parashell.cloud/embed", "https://elo.parashell.cloud:443"),
+    ("http://localhost:4100", "http://localhost:4100"),
+    ("http://localhost:4100/", "http://localhost:4100"),
+    ("https://elo.parashell.cloud:8443/x", "https://elo.parashell.cloud:8443"),
+]
+
+
+@pytest.mark.parametrize(("url", "expected"), ORIGIN_KEY_CASES)
+def test_agent_origin_key_normalizes_scheme_host_and_default_port(
+    monkeypatch: pytest.MonkeyPatch, pyside_stubs, url: str, expected: str
+) -> None:
+    agent_core = fresh_agent_core(monkeypatch, pyside_stubs)
+    assert agent_core._origin_key(agent_core.QUrl(url)) == expected
+
+
+OFF_ORIGIN_MAIN_FRAME_CASES = [
+    "https://evil.example.test/phish",
+    "http://elo.parashell.cloud/embed",
+    "https://elo.parashell.cloud:8443/embed",
+    "https://app.parashell.cloud/account",
+]
+
+
+@pytest.mark.parametrize("target", OFF_ORIGIN_MAIN_FRAME_CASES)
+def test_agent_page_blocks_off_origin_main_frame_navigation(
+    monkeypatch: pytest.MonkeyPatch, pyside_stubs, target: str
+) -> None:
+    agent_core = fresh_agent_core(monkeypatch, pyside_stubs)
+    page = agent_core._QuietWebEnginePage(
+        None, allowed_origin="https://elo.parashell.cloud:443"
+    )
+    link_clicked = agent_core.QWebEnginePage.NavigationType.NavigationTypeLinkClicked
+    allowed = page.acceptNavigationRequest(agent_core.QUrl(target), link_clicked, True)
+    assert allowed is False
+    assert pyside_stubs == [target]
+
+
+def test_agent_page_allows_same_origin_and_sub_frame_navigation(
+    monkeypatch: pytest.MonkeyPatch, pyside_stubs
+) -> None:
+    agent_core = fresh_agent_core(monkeypatch, pyside_stubs)
+    page = agent_core._QuietWebEnginePage(
+        None, allowed_origin="https://elo.parashell.cloud:443"
+    )
+    typed = agent_core.QWebEnginePage.NavigationType.NavigationTypeTyped
+    assert page.acceptNavigationRequest(
+        agent_core.QUrl("https://elo.parashell.cloud/embed/new"), typed, True
+    )
+    assert page.acceptNavigationRequest(
+        agent_core.QUrl("https://accounts.google.com/o/oauth2"), typed, False
+    )
+    assert pyside_stubs == []
+
+
+def test_agent_page_typed_off_origin_navigation_is_blocked_without_opening_browser(
+    monkeypatch: pytest.MonkeyPatch, pyside_stubs
+) -> None:
+    agent_core = fresh_agent_core(monkeypatch, pyside_stubs)
+    page = agent_core._QuietWebEnginePage(
+        None, allowed_origin="https://elo.parashell.cloud:443"
+    )
+    typed = agent_core.QWebEnginePage.NavigationType.NavigationTypeTyped
+    assert (
+        page.acceptNavigationRequest(
+            agent_core.QUrl("https://evil.example.test"), typed, True
+        )
+        is False
+    )
+    assert pyside_stubs == []
+
+
+def test_agent_page_create_window_is_suppressed(
+    monkeypatch: pytest.MonkeyPatch, pyside_stubs
+) -> None:
+    agent_core = fresh_agent_core(monkeypatch, pyside_stubs)
+    page = agent_core._QuietWebEnginePage(
+        None, allowed_origin="https://elo.parashell.cloud:443"
+    )
+    assert page.createWindow(object()) is None
+
+
+PSEUDO_SCHEME_ESCAPE_CASES = [
+    "data:text/html,<script>alert(1)</script>",
+    "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==",
+    "blob:https://elo.parashell.cloud/1234-5678",
+    "blob:null/1234-5678",
+    "javascript:alert(1)",
+    "file:///etc/passwd",
+]
+
+
+@pytest.mark.parametrize("target", PSEUDO_SCHEME_ESCAPE_CASES)
+def test_agent_page_blocks_pseudo_scheme_main_frame_escape(
+    monkeypatch: pytest.MonkeyPatch, pyside_stubs, target: str
+) -> None:
+    agent_core = fresh_agent_core(monkeypatch, pyside_stubs)
+    page = agent_core._QuietWebEnginePage(
+        None, allowed_origin="https://elo.parashell.cloud:443"
+    )
+    link_clicked = agent_core.QWebEnginePage.NavigationType.NavigationTypeLinkClicked
+    assert (
+        page.acceptNavigationRequest(agent_core.QUrl(target), link_clicked, True)
+        is False
+    )
+    assert pyside_stubs == []
+
+
+@pytest.mark.parametrize("target", ["about:blank", "about:srcdoc"])
+def test_agent_page_allows_blank_document_main_frame_navigation(
+    monkeypatch: pytest.MonkeyPatch, pyside_stubs, target: str
+) -> None:
+    agent_core = fresh_agent_core(monkeypatch, pyside_stubs)
+    page = agent_core._QuietWebEnginePage(
+        None, allowed_origin="https://elo.parashell.cloud:443"
+    )
+    typed = agent_core.QWebEnginePage.NavigationType.NavigationTypeTyped
+    assert page.acceptNavigationRequest(agent_core.QUrl(target), typed, True)
+    assert pyside_stubs == []
+
+
+def test_agent_page_blocks_pseudo_scheme_in_sub_frames_are_untouched(
+    monkeypatch: pytest.MonkeyPatch, pyside_stubs
+) -> None:
+    agent_core = fresh_agent_core(monkeypatch, pyside_stubs)
+    page = agent_core._QuietWebEnginePage(
+        None, allowed_origin="https://elo.parashell.cloud:443"
+    )
+    typed = agent_core.QWebEnginePage.NavigationType.NavigationTypeTyped
+    assert page.acceptNavigationRequest(
+        agent_core.QUrl("data:text/html,<b>ad</b>"), typed, False
+    )
 
 
 def test_agent_ci_workflow_runs_for_agent_changes() -> None:
