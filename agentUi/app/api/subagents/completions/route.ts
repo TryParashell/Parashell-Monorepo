@@ -17,10 +17,10 @@ import {
 import { applyImageContextWindow, isOpenAiModel } from "@/lib/image-context";
 import { offloadImagesInMessages } from "@/lib/ephemeral-offload";
 import { reconcileDanglingToolCalls } from "@/lib/reconcile-tool-parts";
+import { buildToolModelOutputConverters } from "@/lib/tool-model-output";
 
 import { extractReadableError } from "@/lib/error-message";
 import {
-  INSUFFICIENT_CREDITS_MARKER,
   extractCreditMessage,
   isInsufficientCreditsError,
 } from "@/lib/billing-error";
@@ -171,7 +171,9 @@ export async function POST(req: Request) {
 
   const modelMessages = await offloadImagesInMessages(
     applyImageContextWindow(
-      await convertToModelMessages(reconcileDanglingToolCalls(uiMessages)),
+      await convertToModelMessages(reconcileDanglingToolCalls(uiMessages), {
+        tools: buildToolModelOutputConverters(uiMessages),
+      }),
       { openAiDetail: isOpenAiModel(subagent.modelId) },
     ),
     { sub: userId, accessToken: auth.token },
@@ -190,7 +192,7 @@ export async function POST(req: Request) {
     sendReasoning: true,
     onError: (error) =>
       isInsufficientCreditsError(error)
-        ? `${INSUFFICIENT_CREDITS_MARKER}${extractCreditMessage(error)}`
+        ? extractCreditMessage(error)
         : extractReadableError(error),
     originalMessages: uiMessages,
     generateMessageId: generateId,

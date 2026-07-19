@@ -1,3 +1,4 @@
+import { enforceUserRateLimit } from "@/lib/rate-limit";
 import { NextResponse } from "next/server";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { getStripe } from "@/lib/stripe";
@@ -5,6 +6,8 @@ import { getUserByWorkosId } from "@/lib/user";
 
 export async function GET() {
   const { user } = await withAuth({ ensureSignedIn: true });
+  const rateLimitResponse = await enforceUserRateLimit(user.id);
+  if (rateLimitResponse) return rateLimitResponse;
   const dbUser = await getUserByWorkosId(user.id);
 
   if (!dbUser) {

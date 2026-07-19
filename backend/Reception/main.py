@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from favicon import register_favicon_routes
+from rate_limit import UserRateLimiter
 from core import (
     FeatureRequest,
     ReportError,
@@ -174,6 +175,7 @@ def _verify_workos_token(request: Request, settings: Settings) -> dict:
 async def lifespan(app: FastAPI):
     settings = Settings()
     app.state.settings = settings
+    app.state.rate_limiter = UserRateLimiter("reception", 10, 60)
     app.state.jwks_client = jwt.PyJWKClient(settings.workos_jwks_url)
     yield
 
@@ -193,6 +195,7 @@ async def report(payload: ReportRequest, request: Request):
 
     claims = _verify_workos_token(request, settings)
     user_id = claims["sub"]
+    await run_in_threadpool(request.app.state.rate_limiter.check, user_id)
 
     if settings.allowed_users and user_id not in settings.allowed_users:
         raise HTTPException(status_code=403, detail="user is not permitted to report")
@@ -231,6 +234,7 @@ async def suggest(payload: FeatureRequest, request: Request):
 
     claims = _verify_workos_token(request, settings)
     user_id = claims["sub"]
+    await run_in_threadpool(request.app.state.rate_limiter.check, user_id)
 
     if settings.allowed_users and user_id not in settings.allowed_users:
         raise HTTPException(status_code=403, detail="user is not permitted to suggest")

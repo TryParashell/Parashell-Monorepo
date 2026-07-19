@@ -1,3 +1,4 @@
+import { enforceUserRateLimit } from "@/lib/rate-limit";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { withAuth } from "@workos-inc/authkit-nextjs";
@@ -16,6 +17,8 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   const { user } = await withAuth({ ensureSignedIn: true });
+  const rateLimitResponse = await enforceUserRateLimit(user.id);
+  if (rateLimitResponse) return rateLimitResponse;
 
   let body: unknown;
   try {
