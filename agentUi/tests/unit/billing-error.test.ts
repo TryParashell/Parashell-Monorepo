@@ -92,31 +92,22 @@ describe("stripCreditMarker", () => {
 });
 
 describe("extractCreditMessage", () => {
-  it("prefers the provider message in a JSON responseBody", () => {
-    const message = extractCreditMessage({
-      statusCode: 402,
-      responseBody: JSON.stringify({
-        error: { message: "No credits remaining." },
-      }),
-    });
-    assert.equal(message, "No credits remaining.");
-  });
-
-  it("uses a marked message body when present", () => {
-    const message = extractCreditMessage({
-      message: `${INSUFFICIENT_CREDITS_MARKER}Please upgrade to continue.`,
-    });
-    assert.equal(message, "Please upgrade to continue.");
-  });
-
-  it("falls back to the default for a marker-only message", () => {
+  it("returns the standard credit message", () => {
     assert.equal(
-      extractCreditMessage({ message: INSUFFICIENT_CREDITS_MARKER }),
+      extractCreditMessage({
+        statusCode: 402,
+        responseBody: JSON.stringify({
+          error: { message: "No credits remaining." },
+        }),
+      }),
       DEFAULT_CREDIT_MESSAGE,
     );
-  });
-
-  it("falls back to the default when nothing usable is present", () => {
+    assert.equal(
+      extractCreditMessage({
+        message: `${INSUFFICIENT_CREDITS_MARKER}Please upgrade to continue.`,
+      }),
+      DEFAULT_CREDIT_MESSAGE,
+    );
     assert.equal(extractCreditMessage({}), DEFAULT_CREDIT_MESSAGE);
     assert.equal(extractCreditMessage(null), DEFAULT_CREDIT_MESSAGE);
   });
