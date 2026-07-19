@@ -3,7 +3,11 @@ import type { Tool } from "@assistant-ui/react";
 import type { McpClient } from "./client";
 import { unwrapModelContentEnvelope } from "@/lib/model-content-envelope";
 
-import { tcutsToon } from "./tcuts-toon";
+import {
+  collapseEmbeddedJson,
+  compactJsonValue,
+  minifyJsonText,
+} from "./minify-json";
 import type { McpCallToolResult, McpContent, McpTool } from "./types";
 
 type ModelContentPart =
@@ -84,7 +88,7 @@ function contentToModelParts(content: McpContent[]): ModelContentPart[] {
 
   for (const item of content) {
     if (item.type === "text" && typeof item.text === "string") {
-      parts.push({ type: "text", text: tcutsToon(item.text, "output") });
+      parts.push({ type: "text", text: minifyJsonText(item.text) });
       continue;
     }
 
@@ -104,7 +108,7 @@ function contentToModelParts(content: McpContent[]): ModelContentPart[] {
     if (item.type === "resource" && typeof item.resource === "object") {
       const resource = item.resource as Record<string, unknown>;
       if (typeof resource.text === "string") {
-        parts.push({ type: "text", text: tcutsToon(resource.text, "output") });
+        parts.push({ type: "text", text: minifyJsonText(resource.text) });
         continue;
       }
       if (
@@ -123,10 +127,19 @@ function contentToModelParts(content: McpContent[]): ModelContentPart[] {
       }
     }
 
-    parts.push({ type: "text", text: JSON.stringify(item) });
+    parts.push({ type: "text", text: compactJsonValue(item) });
   }
 
   return parts;
+}
+
+function optimizeModelContentParts(
+  parts: ModelContentPart[],
+): ModelContentPart[] {
+  return parts.map((part) => {
+    if (part.type !== "text") return part;
+    return { ...part, text: minifyJsonText(part.text) };
+  });
 }
 
 function resultToModelParts(
@@ -134,7 +147,7 @@ function resultToModelParts(
 ): ModelContentPart[] {
   const unwrapped = unwrapModelContentEnvelope(result);
   if (unwrapped.modelContent !== undefined) {
-    return unwrapped.modelContent as ModelContentPart[];
+    return optimizeModelContentParts(unwrapped.modelContent);
   }
   const toolResult = unwrapped.result as McpCallToolResult;
 
@@ -147,7 +160,7 @@ function resultToModelParts(
     return [
       {
         type: "text",
-        text: tcutsToon(JSON.stringify(toolResult.structuredContent), "output"),
+        text: compactJsonValue(toolResult.structuredContent),
       },
     ];
   }
@@ -164,7 +177,10 @@ export function mcpToolToFrontendTool(client: McpClient, tool: McpTool): Tool {
       rawArgs: Record<string, unknown>,
       context: { abortSignal: AbortSignal },
     ) => {
-      const args = tcutsToon(rawArgs ?? {}, "input");
+      const args = collapseEmbeddedJson(rawArgs ?? {}) as Record<
+        string,
+        unknown
+      >;
       const tooltip = sanitizeTopLevelTooltip(args[TOP_LEVEL_TOOLTIP_KEY]);
       if (tooltip === null) {
         throw new Error(
