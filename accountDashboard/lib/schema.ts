@@ -26,6 +26,9 @@ export const users = pgTable("users", {
   monthlyOverageLimitMicros: bigint("monthly_overage_limit_micros", {
     mode: "bigint",
   }),
+  overageSettlementInvoiceId: varchar("overage_settlement_invoice_id", {
+    length: 255,
+  }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

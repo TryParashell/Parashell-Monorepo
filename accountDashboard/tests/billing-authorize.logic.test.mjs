@@ -31,7 +31,7 @@ const authorize = loadTsModule("accountDashboard/lib/billing-authorize.ts", {
     getCreditMarkup: () => 1.25,
   },
   "@/lib/ledger": {
-    getOverageTotalMicros: async () => state.overageMicros,
+    getUnsettledOverageMicros: async () => state.overageMicros,
     microsToUsd: (micros) => Number(micros) / 1_000_000,
   },
 });
@@ -54,6 +54,7 @@ describe("billing authorization overage and delinquency controls", () => {
       stripeCustomerId: "cus_1",
       overagesEnabled: true,
       monthlyOverageLimitMicros: null,
+      overageSettlementInvoiceId: null,
     };
     state.subscription = subscription();
     state.balanceUsd = 0;
@@ -111,5 +112,21 @@ describe("billing authorization overage and delinquency controls", () => {
     const decision = await authorize.authorizeUsage("user_1");
     assert.equal(decision.allowed, false);
     assert.equal(decision.reason, "delinquent");
+  });
+
+  it("blocks all usage while an overage settlement invoice is outstanding", async () => {
+    state.user.overageSettlementInvoiceId = "in_settle_1";
+    state.balanceUsd = 100;
+    const decision = await authorize.authorizeUsage("user_1");
+    assert.equal(decision.allowed, false);
+    assert.equal(decision.reason, "settlement_due");
+  });
+
+  it("resumes usage once the settlement invoice clears", async () => {
+    state.user.overageSettlementInvoiceId = null;
+    state.balanceUsd = 100;
+    const decision = await authorize.authorizeUsage("user_1");
+    assert.equal(decision.allowed, true);
+    assert.equal(decision.reason, "credits");
   });
 });

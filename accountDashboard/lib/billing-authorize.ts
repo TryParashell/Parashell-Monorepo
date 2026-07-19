@@ -3,7 +3,7 @@ import { getSubscriptionState, cycleIdFor } from "@/lib/subscription";
 import { getCreditBalance } from "@/lib/credits";
 import { getPlanBySlug, planAllowsOverages } from "@/lib/plans";
 import { getCreditMarkup } from "@/lib/pricing-markup";
-import { getOverageTotalMicros, microsToUsd } from "@/lib/ledger";
+import { getUnsettledOverageMicros, microsToUsd } from "@/lib/ledger";
 import { getEffectiveOverageLimitUsd } from "@/lib/overage-policy";
 
 const BALANCE_EPSILON_USD = 0.000001;
@@ -14,6 +14,7 @@ export type BillingDecision = {
     | "credits"
     | "overage"
     | "spend_limit"
+    | "settlement_due"
     | "delinquent"
     | "exhausted"
     | "no_account";
@@ -64,9 +65,11 @@ export async function authorizeUsage(
   let overageUsedUsd = 0;
   if (stripeCustomerId) {
     overageUsedUsd = microsToUsd(
-      await getOverageTotalMicros(stripeCustomerId, cycleId),
+      await getUnsettledOverageMicros(stripeCustomerId, cycleId),
     );
   }
+
+  const settlementDue = Boolean(dbUser?.overageSettlementInvoiceId);
 
   const overageRemainingUsd =
     overageLimitUsd !== null
@@ -81,12 +84,13 @@ export async function authorizeUsage(
   const isDelinquent =
     subscription.status === "past_due" || subscription.status === "unpaid";
   const creditsSuspended = subscription.status === "unpaid";
-  const hasCredits =
-    !creditsSuspended && balanceUsd > BALANCE_EPSILON_USD;
-  const allowed = hasCredits || overagesEnabled;
+  const hasCredits = !creditsSuspended && balanceUsd > BALANCE_EPSILON_USD;
+  const allowed = !settlementDue && (hasCredits || overagesEnabled);
 
   let reason: BillingDecision["reason"];
-  if (!stripeCustomerId) {
+  if (settlementDue) {
+    reason = "settlement_due";
+  } else if (!stripeCustomerId) {
     reason = hasCredits ? "credits" : "no_account";
   } else if (hasCredits) {
     reason = "credits";

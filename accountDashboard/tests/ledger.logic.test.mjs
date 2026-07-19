@@ -42,7 +42,24 @@ function buildPredicate(text, boundValues) {
     );
     if (customer && row.stripeCustomerId !== customer) return false;
 
-    if (/'overage_debit'/.test(text) && /<>|!=/.test(text)) {
+    const bothOverageTypes = /'overage_debit',\s*'overage_settlement'/.test(
+      text,
+    );
+    if (bothOverageTypes && /NOT IN/i.test(text)) {
+      if (
+        row.entryType === "overage_debit" ||
+        row.entryType === "overage_settlement"
+      ) {
+        return false;
+      }
+    } else if (bothOverageTypes) {
+      if (
+        row.entryType !== "overage_debit" &&
+        row.entryType !== "overage_settlement"
+      ) {
+        return false;
+      }
+    } else if (/'overage_debit'/.test(text) && /<>|!=/.test(text)) {
       if (row.entryType === "overage_debit") return false;
     } else if (/'overage_debit'/.test(text)) {
       if (row.entryType !== "overage_debit") return false;
@@ -910,5 +927,109 @@ describe("ledger tracks overage meter state for idempotent retries", () => {
       idempotencyKey: "nope",
     });
     assert.equal(res.updated, false);
+  });
+});
+
+describe("ledger overage settlement", () => {
+  beforeEach(() => {
+    state.db = fakeDb();
+  });
+
+  it("nets a settlement against gross overage for the unsettled total", async () => {
+    await ledger.grantCredits({
+      stripeCustomerId: "cus_s",
+      amountMicros: ledger.usdToMicros(3),
+      idempotencyKey: "g",
+    });
+    await ledger.debitUsage({
+      stripeCustomerId: "cus_s",
+      rawMicros: ledger.usdToMicros(10),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "c1",
+      overagesEnabled: true,
+      cycleId: "sub_s:2026",
+    });
+
+    assert.equal(
+      ledger.microsToUsd(
+        await ledger.getOverageTotalMicros("cus_s", "sub_s:2026"),
+      ),
+      7,
+    );
+    assert.equal(
+      ledger.microsToUsd(
+        await ledger.getUnsettledOverageMicros("cus_s", "sub_s:2026"),
+      ),
+      7,
+    );
+
+    await ledger.recordOverageSettlement({
+      stripeCustomerId: "cus_s",
+      settledMicros: ledger.usdToMicros(7),
+      idempotencyKey: "settle_1",
+      cycleId: "sub_s:2026",
+    });
+
+    assert.equal(
+      ledger.microsToUsd(
+        await ledger.getOverageTotalMicros("cus_s", "sub_s:2026"),
+      ),
+      7,
+    );
+    assert.equal(
+      ledger.microsToUsd(
+        await ledger.getUnsettledOverageMicros("cus_s", "sub_s:2026"),
+      ),
+      0,
+    );
+    assert.equal(await ledger.getLedgerBalanceUsd("cus_s"), 0);
+  });
+
+  it("restores overage headroom after settlement so new overage is allowed", async () => {
+    const limit = ledger.usdToMicros(4);
+    await ledger.debitUsage({
+      stripeCustomerId: "cus_h",
+      rawMicros: ledger.usdToMicros(4),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "c1",
+      overagesEnabled: true,
+      overageLimitMicros: limit,
+      cycleId: "sub_h:2026",
+    });
+
+    const blocked = await ledger.debitUsage({
+      stripeCustomerId: "cus_h",
+      rawMicros: ledger.usdToMicros(2),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "c2",
+      overagesEnabled: true,
+      overageLimitMicros: limit,
+      cycleId: "sub_h:2026",
+    });
+    assert.equal(ledger.microsToUsd(blocked.overageMicros), 0);
+    assert.equal(ledger.microsToUsd(blocked.overageBlockedMicros), 2);
+
+    await ledger.recordOverageSettlement({
+      stripeCustomerId: "cus_h",
+      settledMicros: limit,
+      idempotencyKey: "settle_h",
+      cycleId: "sub_h:2026",
+    });
+
+    const allowed = await ledger.debitUsage({
+      stripeCustomerId: "cus_h",
+      rawMicros: ledger.usdToMicros(2),
+      creditMarkup: 1,
+      overageMarkup: 1,
+      idempotencyKey: "c3",
+      overagesEnabled: true,
+      overageLimitMicros: limit,
+      cycleId: "sub_h:2026",
+    });
+    assert.equal(ledger.microsToUsd(allowed.overageMicros), 2);
+    assert.equal(ledger.microsToUsd(allowed.overageBlockedMicros), 0);
   });
 });

@@ -6,12 +6,14 @@ import {
   differenceInYears,
 } from "date-fns";
 import { getUserByWorkosId } from "@/lib/user";
-import { getSubscriptionState } from "@/lib/subscription";
+import { getSubscriptionState, cycleIdFor } from "@/lib/subscription";
+import { getUnsettledOverageMicros, microsToUsd } from "@/lib/ledger";
 import { listCountries } from "@/lib/countries";
 import { listDeviceSessions } from "@/lib/sessions";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import { ProfileForm } from "./profile-form";
 import { OveragesCard } from "./overages-card";
+import { OverageSettlementPanel } from "./overage-settlement-panel";
 import { planAllowsOverages } from "@/lib/plans";
 import { DevicesTable } from "@/components/devices-table";
 import { SignOutCurrentButton } from "@/components/sign-out-current-button";
@@ -81,6 +83,17 @@ export default async function SettingsPage() {
 
   const canManageOverages =
     subscription.isActive && planAllowsOverages(subscription.planSlug);
+
+  const settlementPending = Boolean(dbUser?.overageSettlementInvoiceId);
+  let unsettledOverageUsd = 0;
+  if (dbUser?.stripeCustomerId) {
+    unsettledOverageUsd = microsToUsd(
+      await getUnsettledOverageMicros(
+        dbUser.stripeCustomerId,
+        cycleIdFor(subscription),
+      ),
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -165,6 +178,12 @@ export default async function SettingsPage() {
         canManage={canManageOverages}
         planName={planName}
       />
+      {(canManageOverages || settlementPending) && (
+        <OverageSettlementPanel
+          overageUsedUsd={unsettledOverageUsd}
+          initialPending={settlementPending}
+        />
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Devices</CardTitle>

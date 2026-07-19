@@ -10,12 +10,18 @@ import {
   usdToMicros,
   microsToUsd,
 } from "@/lib/ledger";
-import { linkStripeCustomer, getUserByStripeCustomerId } from "@/lib/user";
+import {
+  linkStripeCustomer,
+  getUserByStripeCustomerId,
+  clearOverageSettlementByInvoiceId,
+} from "@/lib/user";
 import {
   claimWebhookEvent,
   markWebhookEventProcessed,
 } from "@/lib/stripe-webhook-events";
 import { ensureOverageItem } from "@/lib/overage-item";
+import { recordOverageSettlement } from "@/lib/ledger";
+import { OVERAGE_SETTLEMENT_FLAG } from "@/lib/overage-settlement";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -196,6 +202,54 @@ async function handleSubscriptionChange(
   }
 }
 
+async function handleOverageSettlementPaid(
+  invoice: Stripe.Invoice,
+): Promise<void> {
+  const metadata = invoice.metadata ?? {};
+  if (metadata[OVERAGE_SETTLEMENT_FLAG] !== "true") {
+    return;
+  }
+
+  const customerId = extractId(invoice.customer);
+  if (!customerId || !invoice.id) {
+    return;
+  }
+
+  let settledMicros = 0n;
+  try {
+    settledMicros = BigInt(metadata.settle_overage_micros ?? "0");
+  } catch {
+    settledMicros = 0n;
+  }
+
+  const cycleId =
+    typeof metadata.cycle_id === "string" && metadata.cycle_id.length > 0
+      ? metadata.cycle_id
+      : null;
+
+  if (settledMicros > 0n) {
+    await recordOverageSettlement({
+      stripeCustomerId: customerId,
+      settledMicros,
+      idempotencyKey: `overage_settle_${invoice.id}`,
+      cycleId,
+      metadata: { source: "manual_settlement", invoice_id: invoice.id },
+    });
+  }
+
+  await clearOverageSettlementByInvoiceId(invoice.id);
+}
+
+async function handleOverageSettlementClosed(
+  invoice: Stripe.Invoice,
+): Promise<void> {
+  const metadata = invoice.metadata ?? {};
+  if (metadata[OVERAGE_SETTLEMENT_FLAG] !== "true" || !invoice.id) {
+    return;
+  }
+  await clearOverageSettlementByInvoiceId(invoice.id);
+}
+
 async function handleSubscriptionDeleted(
   subscription: Stripe.Subscription,
 ): Promise<void> {
@@ -248,7 +302,12 @@ async function processEvent(
       await handleSubscriptionDeleted(event.data.object as Stripe.Subscription);
       break;
     case "invoice.paid":
+      await handleOverageSettlementPaid(event.data.object as Stripe.Invoice);
       await handleInvoicePaid(stripe, event.data.object as Stripe.Invoice);
+      break;
+    case "invoice.voided":
+    case "invoice.marked_uncollectible":
+      await handleOverageSettlementClosed(event.data.object as Stripe.Invoice);
       break;
     default:
       break;

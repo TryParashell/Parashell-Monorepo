@@ -183,6 +183,45 @@ export async function setMonthlyOverageLimitMicros(
   return result[0] ?? null;
 }
 
+export async function setOverageSettlementInvoiceId(
+  workosId: string,
+  invoiceId: string | null,
+) {
+  if (!workosId) {
+    throw new Error("workosId is required to update the settlement invoice");
+  }
+
+  const db = await getDb();
+  const result = await db
+    .update(users)
+    .set({
+      overageSettlementInvoiceId: invoiceId,
+      updatedAt: new Date(),
+    })
+    .where(eq(users.workosId, workosId))
+    .returning();
+
+  return result[0] ?? null;
+}
+
+export async function clearOverageSettlementByInvoiceId(invoiceId: string) {
+  if (!invoiceId) {
+    return null;
+  }
+
+  const db = await getDb();
+  const result = await db
+    .update(users)
+    .set({
+      overageSettlementInvoiceId: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(users.overageSettlementInvoiceId, invoiceId))
+    .returning();
+
+  return result[0] ?? null;
+}
+
 export async function linkStripeCustomer(
   workosId: string,
   stripeCustomerId: string,

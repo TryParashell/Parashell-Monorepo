@@ -6,7 +6,13 @@ import { computeBilledMicros } from "@/lib/pricing-markup";
 export const MICROS_PER_USD = 1_000_000;
 
 export type LedgerEntryType =
-  "grant" | "debit" | "overage_debit" | "expire" | "adjustment" | "refund";
+  | "grant"
+  | "debit"
+  | "overage_debit"
+  | "overage_settlement"
+  | "expire"
+  | "adjustment"
+  | "refund";
 
 export function usdToMicros(usd: number): bigint {
   if (!Number.isFinite(usd)) {
@@ -40,7 +46,7 @@ export async function getLedgerBalanceMicros(
     })
     .from(creditLedger)
     .where(
-      sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.entryType} <> 'overage_debit'`,
+      sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.entryType} NOT IN ('overage_debit', 'overage_settlement')`,
     );
 
   return BigInt(rows[0]?.total ?? "0");
@@ -339,7 +345,8 @@ function spendableBalance(
 ): bigint {
   return rows.reduce(
     (sum, row) =>
-      row.entryType === "overage_debit"
+      row.entryType === "overage_debit" ||
+      row.entryType === "overage_settlement"
         ? sum
         : sum + BigInt(row.amountMicros as string | number | bigint),
     0n,
@@ -350,8 +357,11 @@ function cycleOverage(
   rows: Array<{ entryType: string; amountMicros: unknown; cycleId: unknown }>,
   cycleId: string | null,
 ): bigint {
-  return rows.reduce((sum, row) => {
-    if (row.entryType !== "overage_debit") {
+  const net = rows.reduce((sum, row) => {
+    if (
+      row.entryType !== "overage_debit" &&
+      row.entryType !== "overage_settlement"
+    ) {
       return sum;
     }
     if ((row.cycleId ?? null) !== cycleId) {
@@ -359,6 +369,7 @@ function cycleOverage(
     }
     return sum - BigInt(row.amountMicros as string | number | bigint);
   }, 0n);
+  return net > 0n ? net : 0n;
 }
 
 function replaySplit(
@@ -586,4 +597,47 @@ export async function getOverageTotalMicros(
     .where(where);
 
   return -BigInt(rows[0]?.total ?? "0");
+}
+
+export async function getUnsettledOverageMicros(
+  stripeCustomerId: string,
+  cycleId?: string | null,
+): Promise<bigint> {
+  if (!stripeCustomerId) {
+    return 0n;
+  }
+  const db = await getDb();
+  const where = cycleId
+    ? sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.entryType} IN ('overage_debit', 'overage_settlement') AND ${creditLedger.cycleId} = ${cycleId}`
+    : sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.entryType} IN ('overage_debit', 'overage_settlement')`;
+
+  const rows = await db
+    .select({
+      total: sql<string>`COALESCE(SUM(${creditLedger.amountMicros}), 0)`,
+    })
+    .from(creditLedger)
+    .where(where);
+
+  const net = -BigInt(rows[0]?.total ?? "0");
+  return net > 0n ? net : 0n;
+}
+
+export async function recordOverageSettlement(params: {
+  stripeCustomerId: string;
+  settledMicros: bigint;
+  idempotencyKey: string;
+  cycleId?: string | null;
+  metadata?: Record<string, unknown>;
+}): Promise<{ inserted: boolean }> {
+  if (params.settledMicros <= 0n) {
+    return { inserted: false };
+  }
+  return appendEntry({
+    stripeCustomerId: params.stripeCustomerId,
+    entryType: "overage_settlement",
+    signedAmountMicros: params.settledMicros,
+    idempotencyKey: params.idempotencyKey,
+    cycleId: params.cycleId ?? null,
+    metadata: params.metadata,
+  });
 }

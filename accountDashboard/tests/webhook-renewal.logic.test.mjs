@@ -17,6 +17,8 @@ const calls = {
   expireBalance: [],
   grantPlanCredits: [],
   ensureOverageItem: [],
+  recordOverageSettlement: [],
+  clearSettlement: [],
 };
 
 const eventState = { event: null };
@@ -62,6 +64,10 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
       calls.expireBalance.push(p);
       return { expiredMicros: 0n, applied: false };
     },
+    recordOverageSettlement: async (p) => {
+      calls.recordOverageSettlement.push(p);
+      return { inserted: true };
+    },
   },
   "@/lib/user": {
     linkStripeCustomer: async () => {},
@@ -69,6 +75,13 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
       stripeCustomerId: "cus_1",
       monthlyOverageLimitMicros: null,
     }),
+    clearOverageSettlementByInvoiceId: async (id) => {
+      calls.clearSettlement.push(id);
+      return {};
+    },
+  },
+  "@/lib/overage-settlement": {
+    OVERAGE_SETTLEMENT_FLAG: "parashell_overage_settlement",
   },
   "@/lib/stripe-webhook-events": {
     claimWebhookEvent: async () => "claimed",
@@ -95,6 +108,8 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
     calls.expireBalance = [];
     calls.grantPlanCredits = [];
     calls.ensureOverageItem = [];
+    calls.recordOverageSettlement = [];
+    calls.clearSettlement = [];
     process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
   });
 
@@ -177,5 +192,73 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
     const res = await route.POST(invoicePaidRequest());
     assert.equal(res.status, 200);
     assert.deepEqual(calls.ensureOverageItem, [["sub_1", "pro", null]]);
+  });
+
+  it("records and clears an overage settlement when its invoice is paid", async () => {
+    eventState.event = {
+      id: "evt_settle_paid",
+      type: "invoice.paid",
+      data: {
+        object: {
+          id: "in_settle_1",
+          customer: "cus_1",
+          billing_reason: "manual",
+          metadata: {
+            parashell_overage_settlement: "true",
+            settle_overage_micros: "7000000",
+            cycle_id: "sub_1:2026",
+          },
+        },
+      },
+    };
+    const res = await route.POST(invoicePaidRequest());
+    assert.equal(res.status, 200);
+    assert.equal(calls.recordOverageSettlement.length, 1);
+    assert.equal(calls.recordOverageSettlement[0].settledMicros, 7_000_000n);
+    assert.equal(calls.recordOverageSettlement[0].cycleId, "sub_1:2026");
+    assert.equal(
+      calls.recordOverageSettlement[0].idempotencyKey,
+      "overage_settle_in_settle_1",
+    );
+    assert.deepEqual(calls.clearSettlement, ["in_settle_1"]);
+    assert.equal(calls.renewCycle.length, 0);
+    assert.equal(calls.grantPlanCredits.length, 0);
+  });
+
+  it("ignores an invoice.paid without the settlement flag", async () => {
+    eventState.event = {
+      id: "evt_plain_paid",
+      type: "invoice.paid",
+      data: {
+        object: {
+          id: "in_plain",
+          customer: "cus_1",
+          billing_reason: "manual",
+          metadata: {},
+        },
+      },
+    };
+    const res = await route.POST(invoicePaidRequest());
+    assert.equal(res.status, 200);
+    assert.equal(calls.recordOverageSettlement.length, 0);
+    assert.equal(calls.clearSettlement.length, 0);
+  });
+
+  it("clears the pending settlement when its invoice is voided", async () => {
+    eventState.event = {
+      id: "evt_settle_void",
+      type: "invoice.voided",
+      data: {
+        object: {
+          id: "in_settle_1",
+          customer: "cus_1",
+          metadata: { parashell_overage_settlement: "true" },
+        },
+      },
+    };
+    const res = await route.POST(invoicePaidRequest());
+    assert.equal(res.status, 200);
+    assert.deepEqual(calls.clearSettlement, ["in_settle_1"]);
+    assert.equal(calls.recordOverageSettlement.length, 0);
   });
 });

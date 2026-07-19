@@ -139,6 +139,20 @@ update webhooks, when a customer enables overages or changes their spend limit,
 during plan changes, and by the reconciliation endpoint for pre-existing
 subscriptions.
 
+Customers can also settle accrued overage on demand from the dashboard
+(`POST /api/settings/overages/settle`). This issues an invoice immediately for
+the current cycle's unsettled overage through Stripe's subscription-invoice rail
+(`invoices.create({ customer, subscription })` + finalize), so the accrued
+metered usage is billed once and deduped against the cycle invoice — never
+double-billed. While that settlement invoice is outstanding, `authorizeUsage`
+returns `settlement_due` and blocks all usage. On `invoice.paid` a positive
+`overage_settlement` ledger entry is recorded, which nets against `overage_debit`
+for headroom purposes only (reconciliation and the meter still track gross
+overage), so the customer's overage headroom resets and usage resumes. An empty
+invoice is voided and treated as "nothing to settle" (safe no-op). The
+`overage_settlement` entry is excluded from the spendable balance, so it never
+becomes usable credit.
+
 Payment state gates marginal-cost service: `past_due` immediately disables new
 overage while Stripe retries the failed threshold invoice, but already-paid
 credits remain usable. Configure Stripe Billing Revenue Recovery to use Smart

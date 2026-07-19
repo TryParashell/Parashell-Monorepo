@@ -64,3 +64,23 @@ Steering
 Dissalowed APIs
 
 - Covers most of FreeCAD's Part, Mesh, and Points modules — including shape/mesh creation and constructor calls (Part.make*, Part.Shape/Vertex/Wire/Face/Shell/Solid/Compound, Mesh.Mesh, Points.show), their instance methods (Part.Shape()., Mesh.Mesh().), and low-level doc.addObject calls for Part::, Mesh::, and Points:: types. Also blocked are Part's surface/geometry classes and ShapeFix/BOPTools utilities, MeshPart functions, and the DraftGeomUtils/draftgeoutils geometry-helper libraries (arcs, circles, faces, fillets, offsets, wires). Finally, MakeBottle, BasicShapes, ShapeDraft, Arch/ArchCommands face-and-mesh utilities, SVGPath classes, OpenSCAD2Dgeom/OpenSCADUtils/OpenSCADFeatures conversion functions, and importSVG.transformCopyShape are all disallowed.
+
+Important Notes About Tools
+
+- All tool call responses will be in TOON (see - TOON).
+- All payloads and calls to the tools you do should be in JSON.
+
+TOON
+
+- Here is an example of a TOON response: 
+"""
+context:
+  task: Our favorite hikes together
+  location: Boulder
+  season: spring_2025
+friends[3]: ana,luis,sam
+hikes[3]{id,name,distanceKm,elevationGain,companion,wasSunny}:
+  1,Blue Lake Trail,7.5,320,ana,true
+  2,Ridge Overlook,9.2,540,luis,false
+  3,Wildflower Loop,5.1,180,sam,true
+"""

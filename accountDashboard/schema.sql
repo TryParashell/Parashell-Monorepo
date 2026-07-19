@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS "users" (
   "stripe_customer_id" varchar(255) UNIQUE,
   "overages_enabled" boolean NOT NULL DEFAULT false,
   "monthly_overage_limit_micros" bigint,
+  "overage_settlement_invoice_id" varchar(255),
   "created_at" timestamp with time zone NOT NULL DEFAULT now(),
   "updated_at" timestamp with time zone NOT NULL DEFAULT now()
 );
@@ -17,6 +18,9 @@ ALTER TABLE "users"
 
 ALTER TABLE "users"
   ADD COLUMN IF NOT EXISTS "monthly_overage_limit_micros" bigint;
+
+ALTER TABLE "users"
+  ADD COLUMN IF NOT EXISTS "overage_settlement_invoice_id" varchar(255);
 
 CREATE TABLE IF NOT EXISTS "stripe_webhook_events" (
   "id" varchar(255) PRIMARY KEY,
@@ -99,9 +103,17 @@ CREATE TABLE IF NOT EXISTS "credit_ledger" (
   "metadata" jsonb NOT NULL DEFAULT '{}'::jsonb,
   "created_at" timestamp with time zone NOT NULL DEFAULT now(),
   CONSTRAINT "credit_ledger_entry_type_check" CHECK (
-    "entry_type" IN ('grant', 'debit', 'overage_debit', 'expire', 'adjustment', 'refund')
+    "entry_type" IN ('grant', 'debit', 'overage_debit', 'overage_settlement', 'expire', 'adjustment', 'refund')
   )
 );
+
+ALTER TABLE "credit_ledger"
+  DROP CONSTRAINT IF EXISTS "credit_ledger_entry_type_check";
+
+ALTER TABLE "credit_ledger"
+  ADD CONSTRAINT "credit_ledger_entry_type_check" CHECK (
+    "entry_type" IN ('grant', 'debit', 'overage_debit', 'overage_settlement', 'expire', 'adjustment', 'refund')
+  );
 
 CREATE INDEX IF NOT EXISTS "credit_ledger_customer_idx"
   ON "credit_ledger" ("stripe_customer_id", "id");

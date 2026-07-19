@@ -1,7 +1,7 @@
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 import { getCreditBalance } from "@/lib/credits";
-import { getOverageTotalMicros, microsToUsd } from "@/lib/ledger";
+import { getUnsettledOverageMicros, microsToUsd } from "@/lib/ledger";
 import {
   getSubscriptionState,
   cycleIdFor,
@@ -111,7 +111,7 @@ export async function getBillingOverview(params: {
 
   const [creditBalanceUsd, overageMicros, upcomingInvoice] = await Promise.all([
     getCreditBalance(stripeCustomerId),
-    getOverageTotalMicros(stripeCustomerId, cycleId),
+    getUnsettledOverageMicros(stripeCustomerId, cycleId),
     getUpcomingInvoice(stripeCustomerId),
   ]);
 
