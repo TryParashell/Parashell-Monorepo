@@ -96,3 +96,10 @@ export function tcutsToon(
   }
   return decodeToonContainer(payload) as Record<string, unknown>;
 }
+
+export function tcutsToonPayload(payload: unknown): string {
+  if (typeof payload === "string") {
+    return tcutsToon(payload, "output");
+  }
+  return tcutsToon(JSON.stringify(payload ?? null), "output");
+}

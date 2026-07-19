@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { encodeToon } from "../../lib/toon/encode";
 import { decodeToon } from "../../lib/toon/decode";
-import { tcutsToon } from "../../lib/mcp/tcuts-toon";
+import { tcutsToon, tcutsToonPayload } from "../../lib/mcp/tcuts-toon";
 
 describe("encodeToon spec examples", () => {
   it("encodes flat objects", () => {
@@ -392,6 +392,18 @@ describe("toon fuzz round-trips", () => {
   });
 });
 
+describe("tcutsToon whole-payload output", () => {
+  it("encodes an entire tool result envelope value as toon", () => {
+    assert.equal(
+      tcutsToonPayload({
+        content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+        isError: false,
+      }),
+      'content[1]:\n  - type: text\n    text:\n      ok: true\nisError: false',
+    );
+  });
+});
+
 describe("tcutsToon output direction", () => {
   it("encodes json tool text as toon", () => {
     const text = JSON.stringify({
@@ -725,5 +737,30 @@ describe("tcutsToon input round-trips its own output for agent echo", () => {
         `seed ${seed} echo failed: ${toon}`,
       );
     }
+  });
+});
+
+describe("tool model output envelopes", () => {
+  it("toon-encodes the whole unwrapped tool result instead of only inner text", async () => {
+    const { genericEnvelopeToModelOutput } = await import(
+      "../../lib/model-content-envelope.js"
+    );
+    const output = {
+      value: {
+        content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+        isError: false,
+      },
+      __aui_modelContent: [{ type: "text", text: "payload:\n  ok: true" }],
+    };
+
+    assert.deepEqual(genericEnvelopeToModelOutput({ output }), {
+      type: "content",
+      value: [
+        {
+          type: "text",
+          text: 'content[1]:\n  - type: text\n    text:\n      ok: true\nisError: false',
+        },
+      ],
+    });
   });
 });
