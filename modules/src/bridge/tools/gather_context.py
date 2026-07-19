@@ -116,7 +116,7 @@ def gather_context(
     )
     try:
         with urllib.request.urlopen(
-            request, timeout=120, context=discovery.verifying_ssl_context()
+            request, timeout=240, context=discovery.verifying_ssl_context()
         ) as resp:
             result = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
