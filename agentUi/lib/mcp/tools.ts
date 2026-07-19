@@ -1,7 +1,7 @@
 import type { Tool } from "@assistant-ui/react";
 
 import type { McpClient } from "./client";
-import { minifyJsonText } from "./minify-json";
+import { tcutsToon } from "./tcuts-toon";
 import type { McpCallToolResult, McpContent, McpTool } from "./types";
 
 type ModelContentPart =
@@ -82,7 +82,7 @@ function contentToModelParts(content: McpContent[]): ModelContentPart[] {
 
   for (const item of content) {
     if (item.type === "text" && typeof item.text === "string") {
-      parts.push({ type: "text", text: minifyJsonText(item.text) });
+      parts.push({ type: "text", text: tcutsToon(item.text, "output") });
       continue;
     }
 
@@ -102,7 +102,7 @@ function contentToModelParts(content: McpContent[]): ModelContentPart[] {
     if (item.type === "resource" && typeof item.resource === "object") {
       const resource = item.resource as Record<string, unknown>;
       if (typeof resource.text === "string") {
-        parts.push({ type: "text", text: minifyJsonText(resource.text) });
+        parts.push({ type: "text", text: tcutsToon(resource.text, "output") });
         continue;
       }
       if (
@@ -134,7 +134,12 @@ function resultToModelParts(result: McpCallToolResult): ModelContentPart[] {
   }
 
   if (result.structuredContent !== undefined) {
-    return [{ type: "text", text: JSON.stringify(result.structuredContent) }];
+    return [
+      {
+        type: "text",
+        text: tcutsToon(JSON.stringify(result.structuredContent), "output"),
+      },
+    ];
   }
 
   return [{ type: "text", text: "" }];
@@ -146,20 +151,18 @@ export function mcpToolToFrontendTool(client: McpClient, tool: McpTool): Tool {
     description: tool.description ?? tool.title ?? tool.name,
     parameters: withTooltipParameter(tool.inputSchema),
     execute: async (
-      args: Record<string, unknown>,
+      rawArgs: Record<string, unknown>,
       context: { abortSignal: AbortSignal },
     ) => {
-      const tooltip = sanitizeTopLevelTooltip(
-        (args ?? {})[TOP_LEVEL_TOOLTIP_KEY],
-      );
+      const args = tcutsToon(rawArgs ?? {}, "input");
+      const tooltip = sanitizeTopLevelTooltip(args[TOP_LEVEL_TOOLTIP_KEY]);
       if (tooltip === null) {
         throw new Error(
           `Rejected: "${TOP_LEVEL_TOOLTIP_KEY}" is mandatory. It must be a 1 to 8 word introspective status note that starts with a capital letter and uses only letters, digits, and single spaces between words (no commas, periods, or any other punctuation or formatting), for example "Checking hole 12". Resend this exact tool call with a valid "${TOP_LEVEL_TOOLTIP_KEY}".`,
         );
       }
 
-      const { [TOP_LEVEL_TOOLTIP_KEY]: _topLvlTooltip, ...toolArgs } =
-        args ?? {};
+      const { [TOP_LEVEL_TOOLTIP_KEY]: _topLvlTooltip, ...toolArgs } = args;
       const result = await client.callTool(
         tool.name,
         toolArgs,
