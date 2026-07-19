@@ -2,11 +2,7 @@ import {
   extractBearerToken,
   verifyWorkosAccessToken,
 } from "@/lib/access-token";
-import {
-  fetchUserUsage,
-  LangfuseConfigError,
-  LangfuseRequestError,
-} from "@/lib/langfuse";
+import { fetchUserUsage } from "@/lib/usage-data";
 
 const DEFAULT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_WINDOW_MS = 366 * 24 * 60 * 60 * 1000;
@@ -105,28 +101,8 @@ export async function handleUsageQuery(request: Request): Promise<Response> {
       },
     });
   } catch (err) {
-    if (err instanceof LangfuseConfigError) {
-      console.error("[usage] Langfuse is not configured:", err.message);
-      return jsonError(
-        "server_error",
-        "Usage analytics are not configured",
-        500,
-      );
-    }
-    if (err instanceof LangfuseRequestError) {
-      console.error(
-        "[usage] Langfuse request failed:",
-        err.status,
-        err.message,
-      );
-      return jsonError(
-        "upstream_error",
-        "Usage analytics are temporarily unavailable",
-        502,
-      );
-    }
     console.error(
-      "[usage] Unexpected failure resolving usage:",
+      "[usage] Failed to resolve usage from completion_usage:",
       err instanceof Error ? err.message : err,
     );
     return jsonError("server_error", "Failed to resolve usage", 500);

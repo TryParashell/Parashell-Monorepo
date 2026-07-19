@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useAccessToken, useAuth } from "@workos-inc/authkit-nextjs/components";
-import type { UserUsage } from "@/lib/langfuse";
+import type { UserUsage } from "@/lib/usage-data";
 
 type UsageState = {
   data: UserUsage | null;
