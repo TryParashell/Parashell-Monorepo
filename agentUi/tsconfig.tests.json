@@ -18,6 +18,7 @@
     "lib/tool-display.ts",
     "lib/billing-error.ts",
     "lib/subagents/transcript.ts",
+    "lib/mcp/minify-json.ts",
     "tests/**/*.test.ts"
   ]
 }

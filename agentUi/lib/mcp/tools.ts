@@ -1,6 +1,7 @@
 import type { Tool } from "@assistant-ui/react";
 
 import type { McpClient } from "./client";
+import { minifyJsonText } from "./minify-json";
 import type { McpCallToolResult, McpContent, McpTool } from "./types";
 
 type ModelContentPart =
@@ -81,7 +82,7 @@ function contentToModelParts(content: McpContent[]): ModelContentPart[] {
 
   for (const item of content) {
     if (item.type === "text" && typeof item.text === "string") {
-      parts.push({ type: "text", text: item.text });
+      parts.push({ type: "text", text: minifyJsonText(item.text) });
       continue;
     }
 
@@ -101,7 +102,7 @@ function contentToModelParts(content: McpContent[]): ModelContentPart[] {
     if (item.type === "resource" && typeof item.resource === "object") {
       const resource = item.resource as Record<string, unknown>;
       if (typeof resource.text === "string") {
-        parts.push({ type: "text", text: resource.text });
+        parts.push({ type: "text", text: minifyJsonText(resource.text) });
         continue;
       }
       if (

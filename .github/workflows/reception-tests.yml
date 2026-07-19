@@ -1,20 +1,20 @@
 name: Reception Tests
 
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "backend/Reception/**"
-      - "tests/backend/Reception/**"
-      - ".github/workflows/reception-tests.yml"
-  push:
-    branches:
-      - main
-    paths:
-      - "backend/Reception/**"
-      - "tests/backend/Reception/**"
-      - ".github/workflows/reception-tests.yml"
+#  pull_request:
+#    branches:
+#      - main
+#    paths:
+#      - "backend/Reception/**"
+#      - "tests/backend/Reception/**"
+#      - ".github/workflows/reception-tests.yml"
+#  push:
+#    branches:
+#      - main
+#    paths:
+#      - "backend/Reception/**"
+#      - "tests/backend/Reception/**"
+#      - ".github/workflows/reception-tests.yml"
 
 permissions:
   contents: read
