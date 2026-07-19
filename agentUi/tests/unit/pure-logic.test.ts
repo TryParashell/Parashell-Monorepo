@@ -107,11 +107,11 @@ describe("createReasoningFetch", () => {
     });
   });
 
-  it("wraps streamed reasoning deltas in think tags and reports final cost", async () => {
+  it("wraps streamed reasoning deltas in think tags", async () => {
     const encoder = new TextEncoder();
     const chunks = [
       'data: {"choices":[{"index":0,"delta":{"reasoning":"hidden"}}]}\n',
-      'data: {"choices":[{"index":0,"delta":{"content":"visible"}}],"usage":{"cost":0.0123}}\n',
+      'data: {"choices":[{"index":0,"delta":{"content":"visible"}}]}\n',
       'data: [DONE]\n',
     ];
     const body = new ReadableStream<Uint8Array>({
@@ -120,16 +120,13 @@ describe("createReasoningFetch", () => {
         controller.close();
       },
     });
-    let reportedCost: number | undefined;
 
     globalThis.fetch = (async () =>
       new Response(body, {
         headers: { "content-type": "text/event-stream" },
       })) as typeof fetch;
 
-    const fetchWithReasoning = createReasoningFetch(true, "medium", (usd) => {
-      reportedCost = usd;
-    });
+    const fetchWithReasoning = createReasoningFetch(true, "medium");
     const response = await fetchWithReasoning("https://example.test/stream", {
       method: "POST",
       body: JSON.stringify({ model: "x" }),
@@ -138,7 +135,6 @@ describe("createReasoningFetch", () => {
     const text = await response.text();
     assert.match(text, /<think>hidden/);
     assert.match(text, /<\/think>visible/);
-    assert.equal(reportedCost, 0.0123);
   });
 
   it("does not rewrite non-SSE responses", async () => {
