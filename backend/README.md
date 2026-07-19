@@ -16,6 +16,13 @@ pushes to `main` that touch service files under `backend/**`. The workflow only
 deploys services whose directories changed, and `workflow_dispatch` can deploy
 one service or all services manually.
 
+Old container images are pruned from Vercel Container Registry by
+`.github/workflows/prune-vercel-container-registry.yml`. It runs daily at
+00:00 UTC and keeps the three most recent images per repository for every
+service, using each service's own `<PREFIX>_CD_VERCEL_*` secrets. It can also be
+run manually with `workflow_dispatch`, which requires typing `DELETE` in the
+confirmation box before it will delete anything.
+
 ## GitHub Actions Secrets
 
 Doppler should sync these values to GitHub Actions repository secrets:
