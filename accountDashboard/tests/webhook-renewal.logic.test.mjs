@@ -19,6 +19,8 @@ const calls = {
   ensureOverageItem: [],
   recordOverageSettlement: [],
   markSettlement: [],
+  meterIdentifiers: [],
+  canceledMeterEvents: [],
 };
 
 const eventState = { event: null };
@@ -68,6 +70,12 @@ const route = loadTsModule("accountDashboard/app/api/stripe/webhook/route.ts", {
       calls.recordOverageSettlement.push(p);
       return { inserted: true };
     },
+    getMeteredOverageIdentifiers: async () => calls.meterIdentifiers,
+  },
+  "@/lib/billing-meter": {
+    cancelMeterEvents: async (ids) => {
+      calls.canceledMeterEvents.push(ids);
+    },
   },
   "@/lib/user": {
     linkStripeCustomer: async () => {},
@@ -111,6 +119,8 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
     calls.ensureOverageItem = [];
     calls.recordOverageSettlement = [];
     calls.markSettlement = [];
+    calls.meterIdentifiers = ["led1", "led2"];
+    calls.canceledMeterEvents = [];
     process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
   });
 
@@ -222,6 +232,7 @@ describe("stripe webhook invoice.paid renewal wiring", () => {
       "overage_settle_in_settle_1",
     );
     assert.deepEqual(calls.markSettlement, [["in_settle_1", "paid"]]);
+    assert.deepEqual(calls.canceledMeterEvents, [["led1", "led2"]]);
     assert.equal(calls.renewCycle.length, 0);
     assert.equal(calls.grantPlanCredits.length, 0);
   });

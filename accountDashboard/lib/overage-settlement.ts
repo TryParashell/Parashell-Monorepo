@@ -23,19 +23,6 @@ export type SettlementResult =
   | { status: "nothing_to_settle" }
   | { status: "unavailable"; reason: string };
 
-function isNothingToInvoiceError(err: unknown): boolean {
-  if (typeof err !== "object" || err === null) {
-    return false;
-  }
-  const message = (err as { message?: unknown }).message;
-  const code = (err as { code?: unknown }).code;
-  return (
-    (typeof message === "string" &&
-      message.toLowerCase().includes("nothing to invoice")) ||
-    code === "invoice_no_subscription_line_items"
-  );
-}
-
 async function discardInvoice(
   stripe: Stripe,
   invoice: Stripe.Invoice,
@@ -90,45 +77,56 @@ export async function createOverageSettlement(params: {
     return { status: "nothing_to_settle" };
   }
 
-  const stripe = await getStripe();
-
-  let draft: Stripe.Invoice;
-  try {
-    draft = await stripe.invoices.create(
-      {
-        customer: stripeCustomerId,
-        subscription: subscription.subscriptionId,
-        auto_advance: false,
-        collection_method: "charge_automatically",
-        metadata: {
-          [OVERAGE_SETTLEMENT_FLAG]: "true",
-          settle_overage_micros: unsettledMicros.toString(),
-          cycle_id: cycleId ?? "",
-          workos_id: params.workosId,
-        },
-      },
-      {
-        idempotencyKey: `overage_settle_${stripeCustomerId}_${cycleId ?? "none"}_${unsettledMicros.toString()}`,
-      },
-    );
-  } catch (err) {
-    if (isNothingToInvoiceError(err)) {
-      return { status: "nothing_to_settle" };
-    }
-    throw err;
+  const amountCents = Math.round(Number(unsettledMicros) / 10_000);
+  if (amountCents <= 0) {
+    return { status: "nothing_to_settle" };
   }
 
-  let finalized: Stripe.Invoice;
+  const stripe = await getStripe();
+
+  const draft = await stripe.invoices.create(
+    {
+      customer: stripeCustomerId,
+      auto_advance: false,
+      collection_method: "charge_automatically",
+      metadata: {
+        [OVERAGE_SETTLEMENT_FLAG]: "true",
+        settle_overage_micros: unsettledMicros.toString(),
+        cycle_id: cycleId ?? "",
+        workos_id: params.workosId,
+      },
+    },
+    {
+      idempotencyKey: `overage_settle_inv_${stripeCustomerId}_${cycleId ?? "none"}_${unsettledMicros.toString()}`,
+    },
+  );
+
+  const draftId = draft.id as string;
+
   try {
-    finalized = await stripe.invoices.finalizeInvoice(draft.id as string);
+    await stripe.invoiceItems.create(
+      {
+        customer: stripeCustomerId,
+        invoice: draftId,
+        amount: amountCents,
+        currency: "usd",
+        description: "On-demand usage settlement",
+      },
+      {
+        idempotencyKey: `overage_settle_item_${draftId}`,
+      },
+    );
   } catch (err) {
     await discardInvoice(stripe, draft);
     throw err;
   }
 
-  if ((finalized.amount_due ?? 0) <= 0) {
-    await discardInvoice(stripe, finalized);
-    return { status: "nothing_to_settle" };
+  let finalized: Stripe.Invoice;
+  try {
+    finalized = await stripe.invoices.finalizeInvoice(draftId);
+  } catch (err) {
+    await discardInvoice(stripe, draft);
+    throw err;
   }
 
   const invoiceId = finalized.id as string;

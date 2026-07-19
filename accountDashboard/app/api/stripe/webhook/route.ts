@@ -16,7 +16,11 @@ import {
   markWebhookEventProcessed,
 } from "@/lib/stripe-webhook-events";
 import { ensureOverageItem } from "@/lib/overage-item";
-import { recordOverageSettlement } from "@/lib/ledger";
+import {
+  recordOverageSettlement,
+  getMeteredOverageIdentifiers,
+} from "@/lib/ledger";
+import { cancelMeterEvents } from "@/lib/billing-meter";
 import { OVERAGE_SETTLEMENT_FLAG } from "@/lib/overage-settlement";
 import {
   markSettlementStatus,
@@ -236,6 +240,12 @@ async function handleOverageSettlementPaid(
       metadata: { source: "manual_settlement", invoice_id: invoice.id },
     });
   }
+
+  const meterIdentifiers = await getMeteredOverageIdentifiers(
+    customerId,
+    cycleId,
+  );
+  await cancelMeterEvents(meterIdentifiers);
 
   await markSettlementStatus(invoice.id, "paid");
 }

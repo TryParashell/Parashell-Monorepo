@@ -599,6 +599,28 @@ export async function getOverageTotalMicros(
   return -BigInt(rows[0]?.total ?? "0");
 }
 
+export async function getMeteredOverageIdentifiers(
+  stripeCustomerId: string,
+  cycleId?: string | null,
+): Promise<string[]> {
+  if (!stripeCustomerId) {
+    return [];
+  }
+  const db = await getDb();
+  const where = cycleId
+    ? sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.entryType} = 'overage_debit' AND ${creditLedger.cycleId} = ${cycleId} AND ${creditLedger.metadata} ->> 'metered' = 'true'`
+    : sql`${creditLedger.stripeCustomerId} = ${stripeCustomerId} AND ${creditLedger.entryType} = 'overage_debit' AND ${creditLedger.metadata} ->> 'metered' = 'true'`;
+
+  const rows = await db
+    .select({ key: creditLedger.idempotencyKey })
+    .from(creditLedger)
+    .where(where);
+
+  return rows.map((row) =>
+    row.key.startsWith("overage_") ? row.key.slice("overage_".length) : row.key,
+  );
+}
+
 export async function getUnsettledOverageMicros(
   stripeCustomerId: string,
   cycleId?: string | null,

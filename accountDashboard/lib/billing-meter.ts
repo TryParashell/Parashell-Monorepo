@@ -96,3 +96,31 @@ export async function reportUsage(params: {
 
   return { reported: true, units };
 }
+
+export async function cancelMeterEvents(identifiers: string[]): Promise<void> {
+  if (identifiers.length === 0) {
+    return;
+  }
+
+  const [stripe, eventName] = await Promise.all([
+    getStripe(),
+    resolveOverageMeterEventName(),
+  ]);
+
+  await Promise.all(
+    identifiers.map(async (identifier) => {
+      try {
+        await stripe.billing.meterEventAdjustments.create({
+          event_name: eventName,
+          type: "cancel",
+          cancel: { identifier },
+        });
+      } catch (err) {
+        console.error(
+          `[billing-meter] Failed to cancel meter event ${identifier}:`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }),
+  );
+}
