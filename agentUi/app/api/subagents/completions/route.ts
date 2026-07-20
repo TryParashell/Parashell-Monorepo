@@ -9,6 +9,7 @@ import {
 } from "ai";
 import type { UIMessage } from "ai";
 import { frontendTools } from "@assistant-ui/react-ai-sdk";
+import * as Sentry from "@sentry/nextjs";
 
 import {
   createReasoningFetch,
@@ -49,7 +50,19 @@ function composeSystem(subagentSystem: string): string {
   return subagentSystem.trim();
 }
 
-export async function POST(req: Request) {
+export async function POST(req: Request): Promise<Response> {
+  try {
+    return await handleSubagentCompletion(req);
+  } catch (error) {
+    Sentry.captureException(error);
+    return new Response(
+      JSON.stringify({ error: extractReadableError(error) }),
+      { status: 500, headers: { "content-type": "application/json" } },
+    );
+  }
+}
+
+async function handleSubagentCompletion(req: Request): Promise<Response> {
   const auth = await authenticateRequest(req);
   if (!auth.ok) {
     return auth.response;
@@ -190,10 +203,13 @@ export async function POST(req: Request) {
 
   return result.toUIMessageStreamResponse({
     sendReasoning: true,
-    onError: (error) =>
-      isInsufficientCreditsError(error)
-        ? extractCreditMessage(error)
-        : extractReadableError(error),
+    onError: (error) => {
+      if (isInsufficientCreditsError(error)) {
+        return extractCreditMessage(error);
+      }
+      Sentry.captureException(error);
+      return extractReadableError(error);
+    },
     originalMessages: uiMessages,
     generateMessageId: generateId,
     onFinish: async ({ responseMessage }) => {

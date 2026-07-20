@@ -9,6 +9,7 @@ import {
 } from "ai";
 import type { UIMessage } from "ai";
 import { frontendTools } from "@assistant-ui/react-ai-sdk";
+import * as Sentry from "@sentry/nextjs";
 
 import {
   createReasoningFetch,
@@ -34,6 +35,7 @@ import {
   toUiBranchInputs,
 } from "@/lib/chat-store.server";
 import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
+import { resolveStreamingStatus } from "@/lib/http-response";
 import { computeCompletionCostUsd } from "@/lib/model-pricing.server";
 import {
   createOwnedStreamId,
@@ -91,7 +93,19 @@ function toTokenCount(value: number | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export async function POST(req: Request) {
+export async function POST(req: Request): Promise<Response> {
+  try {
+    return await handleChat(req);
+  } catch (error) {
+    Sentry.captureException(error);
+    return new Response(
+      JSON.stringify({ error: extractReadableError(error) }),
+      { status: 500, headers: { "content-type": "application/json" } },
+    );
+  }
+}
+
+async function handleChat(req: Request): Promise<Response> {
   const auth = await authenticateRequest(req);
   if (!auth.ok) {
     return auth.response;
@@ -253,10 +267,13 @@ export async function POST(req: Request) {
 
   const uiResponse = result.toUIMessageStreamResponse({
     sendReasoning: true,
-    onError: (error) =>
-      isInsufficientCreditsError(error)
-        ? extractCreditMessage(error)
-        : extractReadableError(error),
+    onError: (error) => {
+      if (isInsufficientCreditsError(error)) {
+        return extractCreditMessage(error);
+      }
+      Sentry.captureException(error);
+      return extractReadableError(error);
+    },
     originalMessages: uiMessages,
     generateMessageId: generateId,
     onFinish: async ({ responseMessage }) => {
@@ -368,8 +385,7 @@ export async function POST(req: Request) {
   headers.set(RESUMABLE_STREAM_ID_HEADER, streamId);
 
   return new Response(resumableStream, {
-    status: uiResponse.status,
-    statusText: uiResponse.statusText,
+    status: resolveStreamingStatus(uiResponse.status),
     headers,
   });
 }
