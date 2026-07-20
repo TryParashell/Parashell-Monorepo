@@ -17,6 +17,7 @@ import {
 import { applyImageContextWindow, isOpenAiModel } from "@/lib/image-context";
 import { offloadImagesInMessages } from "@/lib/ephemeral-offload";
 import { reconcileDanglingToolCalls } from "@/lib/reconcile-tool-parts";
+import { sanitizeModelMessages } from "@/lib/sanitize-model-messages";
 import { buildToolModelOutputConverters } from "@/lib/tool-model-output";
 
 import { extractReadableError } from "@/lib/error-message";
@@ -186,7 +187,7 @@ async function handleSubagentCompletion(req: Request): Promise<Response> {
   const previousMessageId =
     uiMessages.length >= 2 ? uiMessages[uiMessages.length - 2].id : null;
 
-  const modelMessages = await offloadImagesInMessages(
+  const rawModelMessages = await offloadImagesInMessages(
     applyImageContextWindow(
       await convertToModelMessages(reconcileDanglingToolCalls(uiMessages), {
         tools: buildToolModelOutputConverters(uiMessages),
@@ -195,6 +196,13 @@ async function handleSubagentCompletion(req: Request): Promise<Response> {
     ),
     { sub: userId, accessToken: auth.token },
   );
+  const modelMessages = sanitizeModelMessages(rawModelMessages);
+  if (modelMessages !== rawModelMessages) {
+    captureError(
+      new Error("Sanitized malformed model messages before streaming"),
+      { route: "subagents/completions", op: "sanitize-messages", subagentId },
+    );
+  }
 
   const result = streamText({
     model: languageModel,

@@ -36,6 +36,7 @@ import {
 import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
 import { resolveStreamingStatus } from "@/lib/http-response";
 import { captureError } from "@/lib/observability";
+import { sanitizeModelMessages } from "@/lib/sanitize-model-messages";
 import { computeCompletionCostUsd } from "@/lib/model-pricing.server";
 import {
   createOwnedStreamId,
@@ -225,7 +226,7 @@ async function handleChat(req: Request): Promise<Response> {
       })
     : baseModel;
 
-  const modelMessages = await offloadImagesInMessages(
+  const rawModelMessages = await offloadImagesInMessages(
     applyImageContextWindow(
       await convertToModelMessages(reconcileDanglingToolCalls(uiMessages), {
         tools: buildToolModelOutputConverters(uiMessages),
@@ -236,6 +237,13 @@ async function handleChat(req: Request): Promise<Response> {
     ),
     { sub: userId, accessToken: auth.token },
   );
+  const modelMessages = sanitizeModelMessages(rawModelMessages);
+  if (modelMessages !== rawModelMessages) {
+    captureError(
+      new Error("Sanitized malformed model messages before streaming"),
+      { route: "chat", op: "sanitize-messages", chatId },
+    );
+  }
 
   const startTime = Date.now();
   const timingId = generateId();

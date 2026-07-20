@@ -57,6 +57,14 @@ export function toModelContentOutput(parts: ModelContentPart[]) {
   };
 }
 
+function toJsonSafe(value: unknown): unknown {
+  try {
+    return JSON.parse(JSON.stringify(value ?? null));
+  } catch {
+    return null;
+  }
+}
+
 export function genericEnvelopeToModelOutput({ output }: { output: unknown }) {
   const { result, modelContent } = unwrapModelContentEnvelope(output);
   if (modelContent) {
@@ -64,5 +72,5 @@ export function genericEnvelopeToModelOutput({ output }: { output: unknown }) {
   }
   return typeof result === "string"
     ? { type: "text" as const, value: result }
-    : { type: "json" as const, value: result ?? null };
+    : { type: "json" as const, value: toJsonSafe(result) };
 }
