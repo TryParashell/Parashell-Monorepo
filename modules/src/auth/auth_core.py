@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import secrets
+import signal
 import ssl
 import threading
 import time
@@ -63,6 +64,16 @@ def _verifying_ssl_context() -> ssl.SSLContext:
         return ssl.create_default_context(cafile=certifi.where())
     except ImportError:
         return ssl.create_default_context()
+
+
+def _ignore_sigpipe() -> None:
+    handler = getattr(signal, "SIGPIPE", None)
+    if handler is None:
+        return
+    try:
+        signal.signal(handler, signal.SIG_IGN)
+    except (ValueError, OSError):
+        pass
 
 
 _SUCCESS_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Authentication Successful</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inclusive+Sans:wght@300;700&display=swap" rel="stylesheet"><script type="importmap">{"imports": {"react": "https://esm.sh/react@19.1.0","react/jsx-runtime": "https://esm.sh/react@19.1.0/jsx-runtime","react-dom/client": "https://esm.sh/react-dom@19.1.0/client","@paper-design/shaders-react": "https://esm.sh/@paper-design/shaders-react@0.0.76?external=react"}}</script><style>html,body,#root {margin: 0;width: 100%;min-height: 100%;background: #1a1a1a;font-family: "Inclusive Sans", system-ui, sans-serif;}body {min-height: 100vh;overflow: hidden;}.page {position: relative;min-height: 100vh;display: grid;place-items: center;background: #1a1a1a;overflow: hidden;}.shader {position: fixed;inset: 0;z-index: 0;opacity: 0.8;pointer-events: none;}.shader canvas {width: 100%;height: 100%;display: block;}main {position: relative;z-index: 1;text-align: center;padding: 24px;}h1 {margin: 0;color: #ffffff;font-size: clamp(44px, 7vw, 96px);font-weight: 700;line-height: 1.05;letter-spacing: -0.04em;}p {margin: 18px 0 0;color: #9a9a9a;font-size: clamp(18px, 2vw, 26px);font-weight: 300;line-height: 1.4;}footer {position: fixed;left: 0;right: 0;bottom: 28px;z-index: 1;text-align: center;color: #6f6f6f;font-size: 15px;font-weight: 300;}a {color: #8a8a8a;text-decoration: none;}a:hover {color: #ffffff;}</style></head><body><div id="root"></div><script type="module">import React, { useEffect, useState } from "react";import { createRoot } from "react-dom/client";import { Waves } from "@paper-design/shaders-react";function App() {const [size, setSize] = useState({width: window.innerWidth,height: window.innerHeight});useEffect(() => {function updateSize() {setSize({width: window.innerWidth,height: window.innerHeight});}updateSize();window.addEventListener("resize", updateSize);return () => window.removeEventListener("resize", updateSize);}, []);return React.createElement("div",{ className: "page" },React.createElement("div",{ className: "shader" },React.createElement(Waves, {width: size.width,height: size.height,colorBack: "#1a1a1a",colorFront: "#12402f",frequency: 0.44,amplitude: 0.57,spacing: 1.05,proportion: 0.75,softness: 0,shape: 2.07,scale: 4})),React.createElement("main",null,React.createElement("h1", null, "Authentication Successful!"),React.createElement("p", null, "You may close this tab and return to Parashell.")),React.createElement("footer",null,React.createElement("a", { href: "https://www.parashell.cloud/legal/privacy" }, "Privacy")," | ",React.createElement("a", { href: "https://www.parashell.cloud/legal/terms" }, "Terms")));}createRoot(document.getElementById("root")).render(React.createElement(App));</script></body></html>"""
@@ -135,9 +146,7 @@ class _CallbackHandler(BaseHTTPRequestHandler):
             self._serve_status()
             return
         if parsed.path != auth_config.callback_path():
-            self.send_response(404)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
+            self._respond(404, [])
             return
         params = urllib.parse.parse_qs(parsed.query)
         result = {
@@ -156,22 +165,26 @@ class _CallbackHandler(BaseHTTPRequestHandler):
             initial_state = auth_config.STATUS_FAILURE
             message = _FAILURE_PAGE
         body = _callback_page(message, initial_state)
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        self._respond(
+            200,
+            [
+                ("Content-Type", "text/html; charset=utf-8"),
+                ("Cache-Control", "no-store"),
+            ],
+            body,
+        )
 
     def _serve_status(self):
         state = self.server.flow_state()
         body = json.dumps({"state": state}).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        self._respond(
+            200,
+            [
+                ("Content-Type", "application/json"),
+                ("Cache-Control", "no-store"),
+            ],
+            body,
+        )
 
     def _serve_favicon(self, query):
         params = urllib.parse.parse_qs(query)
@@ -182,16 +195,28 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         if body is None:
             body = _icon_bytes(auth_config.STATUS_GENERAL)
         if body is None:
-            self.send_response(404)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
+            self._respond(404, [])
             return
-        self.send_response(200)
-        self.send_header("Content-Type", "image/x-icon")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        self._respond(
+            200,
+            [
+                ("Content-Type", "image/x-icon"),
+                ("Cache-Control", "no-store"),
+            ],
+            body,
+        )
+
+    def _respond(self, status, headers, body=b""):
+        try:
+            self.send_response(status)
+            for name, value in headers:
+                self.send_header(name, value)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if body:
+                self.wfile.write(body)
+        except (BrokenPipeError, ConnectionError, OSError):
+            return
 
     def log_message(self, *args):
         return
@@ -217,6 +242,7 @@ class _CallbackServer(ThreadingHTTPServer):
 
 class LoginFlow:
     def __init__(self):
+        _ignore_sigpipe()
         self._verifier, self._challenge = generate_pkce()
         self._state = generate_state()
         loopback_host = auth_config.loopback_host()
