@@ -1,6 +1,8 @@
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 
+import { captureError } from "@/lib/observability";
+
 let cached: Ratelimit | null = null;
 let resolved = false;
 
@@ -58,6 +60,7 @@ export async function enforceUserRateLimit(
       "[rate-limit] Upstash limit check failed; allowing the request:",
       err instanceof Error ? err.message : err,
     );
+    captureError(err, { module: "rate-limit", op: "limit-check" });
     return null;
   }
 

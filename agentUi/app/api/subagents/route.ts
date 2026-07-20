@@ -1,4 +1,5 @@
 import { authenticateRequest } from "@/lib/auth/access-token";
+import { captureError } from "@/lib/observability";
 import { listSubagents, spawnSubagent } from "@/lib/subagents/store.server";
 import {
   MAX_SUBAGENT_DEPTH,
@@ -46,6 +47,7 @@ export async function GET(req: Request) {
     const subagents = await listSubagents(auth.userId, chatId);
     return Response.json({ subagents });
   } catch (err) {
+    captureError(err, { route: "subagents", op: "list", chatId });
     return Response.json(
       {
         error: err instanceof Error ? err.message : "Failed to load subagents.",

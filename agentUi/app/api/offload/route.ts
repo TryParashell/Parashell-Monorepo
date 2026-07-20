@@ -4,6 +4,7 @@ import {
   mintEphemeralServiceToken,
 } from "@/lib/auth/ephemeral-token";
 import { resolveEphemeralUrl } from "@/lib/hostcontrol";
+import { captureError } from "@/lib/observability";
 
 export const runtime = "edge";
 export const maxDuration = 30;
@@ -28,6 +29,7 @@ export async function POST(req: Request) {
   try {
     endpoint = await resolveEphemeralUrl();
   } catch (err) {
+    captureError(err, { route: "offload", op: "resolve-ephemeral-url" });
     return Response.json(
       {
         error: `Could not resolve the ephemeral service from HostControl: ${
@@ -84,7 +86,8 @@ export async function POST(req: Request) {
   let serviceToken: string;
   try {
     serviceToken = await mintEphemeralServiceToken(auth.userId);
-  } catch {
+  } catch (err) {
+    captureError(err, { route: "offload", op: "mint-service-token" });
     return Response.json(
       { error: "Offload service authentication is not configured." },
       { status: 503 },
@@ -145,6 +148,7 @@ export async function POST(req: Request) {
     }
     return Response.json({ url: parsed.url });
   } catch (err) {
+    captureError(err, { route: "offload", op: "forward" });
     return Response.json(
       {
         error: `Failed to reach ephemeral service: ${

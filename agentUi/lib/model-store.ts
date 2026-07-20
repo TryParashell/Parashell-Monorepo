@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { useAuthStore } from "@/lib/auth/auth-store";
+import { captureError } from "@/lib/observability";
 
 export type ModelInfo = {
   id: string;
@@ -358,6 +359,7 @@ export const useModelStore = create<ModelStore>((set, get) => ({
         error: null,
       });
     } catch (err) {
+      captureError(err, { module: "model-store", op: "load-models" });
       set({
         status: "error",
         error: err instanceof Error ? err.message : String(err),

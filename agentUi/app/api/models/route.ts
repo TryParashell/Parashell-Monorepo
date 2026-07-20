@@ -1,5 +1,6 @@
 import { authenticateRequest } from "@/lib/auth/access-token";
 import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
+import { captureError } from "@/lib/observability";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -78,6 +79,7 @@ export async function GET(req: Request) {
   try {
     baseURL = await resolveOpenAiBaseUrl();
   } catch (err) {
+    captureError(err, { route: "models", op: "resolve-base-url" });
     return Response.json(
       {
         error: `Could not resolve the completions API from HostControl: ${
@@ -102,6 +104,7 @@ export async function GET(req: Request) {
       cache: "no-store",
     });
   } catch (err) {
+    captureError(err, { route: "models", op: "fetch-models", modelsEndpoint });
     return Response.json(
       {
         error: `Failed to reach models endpoint at ${modelsEndpoint}: ${
@@ -114,6 +117,12 @@ export async function GET(req: Request) {
 
   if (!modelsUpstream.ok) {
     const detail = await modelsUpstream.text().catch(() => "");
+    captureError(
+      new Error(
+        `Models endpoint returned ${modelsUpstream.status} ${modelsUpstream.statusText}`,
+      ),
+      { route: "models", op: "fetch-models", status: modelsUpstream.status },
+    );
     return Response.json(
       {
         error: `Models endpoint returned ${modelsUpstream.status} ${modelsUpstream.statusText}.`,
@@ -147,7 +156,8 @@ export async function GET(req: Request) {
       }, []);
       infoByModel = new Map(infoEntries);
     }
-  } catch {
+  } catch (err) {
+    captureError(err, { route: "models", op: "fetch-model-info" });
     infoByModel = new Map();
   }
 

@@ -5,6 +5,7 @@ import {
   extractCreditMessage,
   isInsufficientCreditsError,
 } from "@/lib/billing-error";
+import { captureError } from "@/lib/observability";
 
 export const ERROR_TOAST_MESSAGE_LIMIT = 100;
 export const ERROR_TOAST_DURATION_MS = 5000;
@@ -101,6 +102,8 @@ export const useErrorToastStore = create<ErrorToastStore>((set) => ({
       set((state) => ({ toasts: [...state.toasts, toast] }));
       return id;
     }
+
+    captureError(error);
 
     const id = createId();
     const toast: ErrorToast = {

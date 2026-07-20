@@ -9,7 +9,6 @@ import {
 } from "ai";
 import type { UIMessage } from "ai";
 import { frontendTools } from "@assistant-ui/react-ai-sdk";
-import * as Sentry from "@sentry/nextjs";
 
 import {
   createReasoningFetch,
@@ -36,6 +35,7 @@ import {
 } from "@/lib/chat-store.server";
 import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
 import { resolveStreamingStatus } from "@/lib/http-response";
+import { captureError } from "@/lib/observability";
 import { computeCompletionCostUsd } from "@/lib/model-pricing.server";
 import {
   createOwnedStreamId,
@@ -97,7 +97,7 @@ export async function POST(req: Request): Promise<Response> {
   try {
     return await handleChat(req);
   } catch (error) {
-    Sentry.captureException(error);
+    captureError(error, { route: "chat", op: "handler" });
     return new Response(
       JSON.stringify({ error: extractReadableError(error) }),
       { status: 500, headers: { "content-type": "application/json" } },
@@ -195,6 +195,7 @@ async function handleChat(req: Request): Promise<Response> {
   try {
     openAiBaseUrl = await resolveOpenAiBaseUrl();
   } catch (err) {
+    captureError(err, { route: "chat", op: "resolve-base-url" });
     return new Response(
       JSON.stringify({
         error: `Could not resolve the completions API from HostControl: ${
@@ -271,7 +272,7 @@ async function handleChat(req: Request): Promise<Response> {
       if (isInsufficientCreditsError(error)) {
         return extractCreditMessage(error);
       }
-      Sentry.captureException(error);
+      captureError(error, { route: "chat", op: "stream" });
       return extractReadableError(error);
     },
     originalMessages: uiMessages,
@@ -289,6 +290,7 @@ async function handleChat(req: Request): Promise<Response> {
         ]);
       } catch (err) {
         console.error("[chat] failed to persist response message", err);
+        captureError(err, { route: "chat", op: "persist-response", chatId });
       }
 
       const usageModelId = responseModelId ?? selectedModel;
@@ -304,6 +306,7 @@ async function handleChat(req: Request): Promise<Response> {
         );
       } catch (err) {
         console.error("[chat] failed to compute completion cost", err);
+        captureError(err, { route: "chat", op: "compute-cost", chatId });
       }
 
       if (
@@ -343,6 +346,7 @@ async function handleChat(req: Request): Promise<Response> {
         });
       } catch (err) {
         console.error("[chat] failed to record authoritative usage", err);
+        captureError(err, { route: "chat", op: "record-usage", chatId });
       }
     },
     messageMetadata: ({ part }) => {

@@ -1,4 +1,5 @@
 import { authenticateRequest } from "@/lib/auth/access-token";
+import { captureError } from "@/lib/observability";
 import { deleteChat, updateChat } from "@/lib/chat-store.server";
 import type { ChatSessionPatch } from "@/lib/chat-types";
 
@@ -48,6 +49,7 @@ export async function PATCH(
     }
     return Response.json({ chat });
   } catch (err) {
+    captureError(err, { route: "chats/[id]", op: "update", chatId: id });
     return Response.json(
       { error: err instanceof Error ? err.message : "Failed to update chat." },
       { status: 500 },
@@ -70,6 +72,7 @@ export async function DELETE(
     await deleteChat(auth.userId, id);
     return new Response(null, { status: 204 });
   } catch (err) {
+    captureError(err, { route: "chats/[id]", op: "delete", chatId: id });
     return Response.json(
       { error: err instanceof Error ? err.message : "Failed to delete chat." },
       { status: 500 },

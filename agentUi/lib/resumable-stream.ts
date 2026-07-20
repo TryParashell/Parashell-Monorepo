@@ -8,6 +8,8 @@ import {
 } from "assistant-stream/resumable";
 import type { NodeRedisLike } from "assistant-stream/resumable/redis";
 
+import { captureError } from "@/lib/observability";
+
 const STREAM_TTL_MS = 60 * 60 * 1000;
 
 type ResumableGlobal = {
@@ -30,6 +32,7 @@ async function createStore(): Promise<ResumableStreamStore> {
   const client = createClient({ url: redisUrl });
   client.on("error", (error) => {
     console.error("[resumable-stream] redis client error", error);
+    captureError(error, { module: "resumable-stream", op: "redis-client" });
   });
   await client.connect();
   return createRedisResumableStreamStore(client as unknown as NodeRedisLike, {
@@ -53,6 +56,10 @@ export function getResumableStreamContext(): Promise<ResumableStreamContext> {
     resumableGlobal.__parashellResumableContext = buildContext().catch(
       (error) => {
         resumableGlobal.__parashellResumableContext = undefined;
+        captureError(error, {
+          module: "resumable-stream",
+          op: "build-context",
+        });
         throw error;
       },
     );

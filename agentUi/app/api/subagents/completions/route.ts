@@ -9,7 +9,6 @@ import {
 } from "ai";
 import type { UIMessage } from "ai";
 import { frontendTools } from "@assistant-ui/react-ai-sdk";
-import * as Sentry from "@sentry/nextjs";
 
 import {
   createReasoningFetch,
@@ -27,6 +26,7 @@ import {
 } from "@/lib/billing-error";
 import { authenticateRequest } from "@/lib/auth/access-token";
 import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
+import { captureError } from "@/lib/observability";
 import {
   claimInjections,
   getBranchTranscript,
@@ -54,7 +54,7 @@ export async function POST(req: Request): Promise<Response> {
   try {
     return await handleSubagentCompletion(req);
   } catch (error) {
-    Sentry.captureException(error);
+    captureError(error, { route: "subagents/completions", op: "handler" });
     return new Response(
       JSON.stringify({ error: extractReadableError(error) }),
       { status: 500, headers: { "content-type": "application/json" } },
@@ -150,6 +150,10 @@ async function handleSubagentCompletion(req: Request): Promise<Response> {
   try {
     openAiBaseUrl = await resolveOpenAiBaseUrl();
   } catch (err) {
+    captureError(err, {
+      route: "subagents/completions",
+      op: "resolve-base-url",
+    });
     return new Response(
       JSON.stringify({
         error: `Could not resolve the completions API from HostControl: ${
@@ -207,7 +211,7 @@ async function handleSubagentCompletion(req: Request): Promise<Response> {
       if (isInsufficientCreditsError(error)) {
         return extractCreditMessage(error);
       }
-      Sentry.captureException(error);
+      captureError(error, { route: "subagents/completions", op: "stream" });
       return extractReadableError(error);
     },
     originalMessages: uiMessages,
@@ -223,6 +227,11 @@ async function handleSubagentCompletion(req: Request): Promise<Response> {
         ]);
       } catch (err) {
         console.error("[subagent] failed to persist response message", err);
+        captureError(err, {
+          route: "subagents/completions",
+          op: "persist-response",
+          subagentId,
+        });
       }
     },
   });

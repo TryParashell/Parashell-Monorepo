@@ -1,4 +1,5 @@
 import { authenticateRequest } from "@/lib/auth/access-token";
+import { captureError } from "@/lib/observability";
 import {
   getMessages,
   updateUiMessageClientTiming,
@@ -30,6 +31,7 @@ export async function GET(
     }
     return Response.json(repository);
   } catch (err) {
+    captureError(err, { route: "chats/[id]/messages", op: "get", chatId: id });
     return Response.json(
       {
         error: err instanceof Error ? err.message : "Failed to load messages.",
@@ -94,6 +96,11 @@ export async function PATCH(
     }
     return new Response(null, { status: 204 });
   } catch (err) {
+    captureError(err, {
+      route: "chats/[id]/messages",
+      op: "update-timing",
+      chatId: id,
+    });
     return Response.json(
       {
         error:

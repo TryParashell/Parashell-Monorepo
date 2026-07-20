@@ -1,4 +1,5 @@
 import { authenticateRequest } from "@/lib/auth/access-token";
+import { captureError } from "@/lib/observability";
 import { listChats, upsertChat } from "@/lib/chat-store.server";
 import type { ChatSessionInput } from "@/lib/chat-types";
 
@@ -24,6 +25,7 @@ export async function GET(req: Request) {
     const chats = await listChats(auth.userId);
     return Response.json({ chats });
   } catch (err) {
+    captureError(err, { route: "chats", op: "list" });
     return Response.json(
       { error: err instanceof Error ? err.message : "Failed to load chats." },
       { status: 500 },
@@ -70,6 +72,7 @@ export async function POST(req: Request) {
     const chat = await upsertChat(auth.userId, input);
     return Response.json({ chat });
   } catch (err) {
+    captureError(err, { route: "chats", op: "upsert", chatId: id });
     return Response.json(
       { error: err instanceof Error ? err.message : "Failed to save chat." },
       { status: 409 },
