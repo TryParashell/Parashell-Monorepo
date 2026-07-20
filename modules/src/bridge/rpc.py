@@ -171,21 +171,54 @@ _viewport_lock_state: dict[str, Any] = {
 }
 
 
-def _resolve_screenshot_view():
-    adoc = getattr(FreeCADGui, "ActiveDocument", None)
-    if adoc is None:
-        return None
-    view = getattr(adoc, "ActiveView", None)
-    if view is not None and hasattr(view, "saveImage"):
-        return view
-    mdi_of_type = getattr(adoc, "mdiViewsOfType", None)
+def _is_screenshot_view(candidate):
+    return candidate is not None and hasattr(candidate, "saveImage")
+
+
+def _views_of_gui_document(gdoc):
+    if gdoc is None:
+        return
+    active = getattr(gdoc, "ActiveView", None)
+    if _is_screenshot_view(active):
+        yield active
+    mdi_of_type = getattr(gdoc, "mdiViewsOfType", None)
     if callable(mdi_of_type):
         try:
-            for candidate in mdi_of_type("Gui::View3DInventor"):
-                if candidate is not None and hasattr(candidate, "saveImage"):
-                    return candidate
+            candidates = list(mdi_of_type("Gui::View3DInventor"))
         except Exception:
-            return None
+            candidates = []
+        for candidate in candidates:
+            if _is_screenshot_view(candidate):
+                yield candidate
+
+
+def _resolve_screenshot_view():
+    for view in _views_of_gui_document(getattr(FreeCADGui, "ActiveDocument", None)):
+        return view
+
+    active_view_fn = getattr(FreeCADGui, "activeView", None)
+    if callable(active_view_fn):
+        try:
+            global_view = active_view_fn()
+        except Exception:
+            global_view = None
+        if _is_screenshot_view(global_view):
+            return global_view
+
+    get_document = getattr(FreeCADGui, "getDocument", None)
+    try:
+        doc_names = list(FreeCAD.listDocuments().keys())
+    except Exception:
+        doc_names = []
+    for name in doc_names:
+        gdoc = None
+        if callable(get_document):
+            try:
+                gdoc = get_document(name)
+            except Exception:
+                gdoc = None
+        for view in _views_of_gui_document(gdoc):
+            return view
     return None
 
 
@@ -1833,11 +1866,10 @@ def _object_health(obj) -> dict[str, Any]:
             and solid_count == 0
         ):
             issues.append("shape:empty")
-        if (
-            shape_type in ("Solid", "Compound")
-            and (volume is not None)
-            and volume <= 0.0
-        ):
+        expects_volume = shape_type == "Solid" or (
+            shape_type == "Compound" and solid_count is not None and solid_count > 0
+        )
+        if expects_volume and (volume is not None) and volume <= 0.0:
             issues.append("shape:zero_volume")
     else:
         info["shape"] = None
