@@ -7,17 +7,7 @@ from rpc import *
 def check_screenshot_support(self) -> dict[str, Any]:
     def task():
         try:
-            adoc = getattr(FreeCADGui, "ActiveDocument", None)
-            view = getattr(adoc, "ActiveView", None) if adoc else None
-            if not adoc or view is None:
-                return {"__ok__": {"supported": False}}
-            view_type = type(view).__name__
-            unsupported = (
-                "SpreadsheetGui::SheetView",
-                "DrawingGui::DrawingView",
-                "TechDrawGui::MDIViewPage",
-            )
-            supported = view_type not in unsupported and hasattr(view, "saveImage")
+            supported = _resolve_screenshot_view() is not None
             return {"__ok__": {"supported": bool(supported)}}
         except Exception as e:
             return {"__error__": str(e)}

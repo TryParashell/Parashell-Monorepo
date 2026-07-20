@@ -2,8 +2,15 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { modelMessageSchema, type ModelMessage } from "ai";
 
-import { genericEnvelopeToModelOutput } from "../../lib/model-content-envelope";
+import {
+  genericEnvelopeToModelOutput,
+  type ModelContentPart,
+} from "../../lib/model-content-envelope";
 import { sanitizeModelMessages } from "../../lib/sanitize-model-messages";
+
+function envelope(parts: ModelContentPart[]): unknown {
+  return { __aui_modelContent: parts, value: null };
+}
 
 const FREECAD_PAD_OUTPUT = {
   Name: "CubePad",
@@ -137,5 +144,92 @@ describe("genericEnvelopeToModelOutput with FreeCAD tool results", () => {
     assert.equal("Missing" in value.Properties, false);
     assert.equal(value.Properties.NotANumber, null);
     assert.equal(value.Properties.Infinite, null);
+  });
+});
+
+describe("toModelContentOutput image/file handling (get_ortho / get_view)", () => {
+  function toolMessageWithOutput(output: unknown): ModelMessage {
+    return {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call_ortho",
+          toolName: "get_ortho",
+          output,
+        },
+      ],
+    } as ModelMessage;
+  }
+
+  it("renders a PNG screenshot as a schema-valid media part", () => {
+    const output = genericEnvelopeToModelOutput({
+      output: envelope([
+        { type: "file", data: "aGVsbG8=", mediaType: "image/png" },
+      ]),
+    });
+    assert.equal(output.type, "content");
+    const item = (output.value as Array<Record<string, unknown>>)[0];
+    assert.deepEqual(item, {
+      type: "media",
+      data: "aGVsbG8=",
+      mediaType: "image/png",
+    });
+    assert.equal(
+      modelMessageSchema.safeParse(toolMessageWithOutput(output)).success,
+      true,
+    );
+  });
+
+  it("renders an image content part as media with a default mediaType", () => {
+    const output = genericEnvelopeToModelOutput({
+      output: envelope([{ type: "image", data: "aGVsbG8=" }]),
+    });
+    const item = (output.value as Array<Record<string, unknown>>)[0];
+    assert.deepEqual(item, {
+      type: "media",
+      data: "aGVsbG8=",
+      mediaType: "image/png",
+    });
+    assert.equal(
+      modelMessageSchema.safeParse(toolMessageWithOutput(output)).success,
+      true,
+    );
+  });
+
+  it("renders a non-image file as a schema-valid file-data part with filename", () => {
+    const output = genericEnvelopeToModelOutput({
+      output: envelope([
+        {
+          type: "file",
+          data: "aGVsbG8=",
+          mediaType: "application/pdf",
+          filename: "report.pdf",
+        },
+      ]),
+    });
+    const item = (output.value as Array<Record<string, unknown>>)[0];
+    assert.deepEqual(item, {
+      type: "file-data",
+      data: "aGVsbG8=",
+      mediaType: "application/pdf",
+      filename: "report.pdf",
+    });
+    assert.equal(
+      modelMessageSchema.safeParse(toolMessageWithOutput(output)).success,
+      true,
+    );
+  });
+
+  it("produces a mixed text+image result that survives sanitization unchanged", () => {
+    const output = genericEnvelopeToModelOutput({
+      output: envelope([
+        { type: "text", text: "Composited 7 views" },
+        { type: "file", data: "aGVsbG8=", mediaType: "image/png" },
+      ]),
+    });
+    const message = toolMessageWithOutput(output);
+    assert.equal(modelMessageSchema.safeParse(message).success, true);
+    assert.equal(sanitizeModelMessages([message])[0], message);
   });
 });

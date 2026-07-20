@@ -171,6 +171,24 @@ _viewport_lock_state: dict[str, Any] = {
 }
 
 
+def _resolve_screenshot_view():
+    adoc = getattr(FreeCADGui, "ActiveDocument", None)
+    if adoc is None:
+        return None
+    view = getattr(adoc, "ActiveView", None)
+    if view is not None and hasattr(view, "saveImage"):
+        return view
+    mdi_of_type = getattr(adoc, "mdiViewsOfType", None)
+    if callable(mdi_of_type):
+        try:
+            for candidate in mdi_of_type("Gui::View3DInventor"):
+                if candidate is not None and hasattr(candidate, "saveImage"):
+                    return candidate
+        except Exception:
+            return None
+    return None
+
+
 def _find_active_3d_widget():
     try:
         main_window = FreeCADGui.getMainWindow()

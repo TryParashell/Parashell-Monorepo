@@ -22,8 +22,7 @@ def get_ortho_views(
 
     def check_view():
         try:
-            active_view = FreeCADGui.ActiveDocument.ActiveView
-            return active_view is not None and hasattr(active_view, "saveImage")
+            return _resolve_screenshot_view() is not None
         except Exception:
             return False
 

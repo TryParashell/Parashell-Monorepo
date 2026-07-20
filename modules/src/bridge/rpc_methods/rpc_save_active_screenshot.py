@@ -25,9 +25,13 @@ def _save_active_screenshot(
     previous_camera_type: str | None = None
     requested_camera: str | None = None
     try:
-        view = FreeCADGui.ActiveDocument.ActiveView
-        if not hasattr(view, "saveImage"):
+        view = _resolve_screenshot_view()
+        if view is None or not hasattr(view, "saveImage"):
             return "Current view does not support screenshots"
+        active_view = getattr(
+            getattr(FreeCADGui, "ActiveDocument", None), "ActiveView", None
+        )
+        view_is_active = view is active_view
 
         previous_animation = _disable_view_animation(view)
         previous_navi_cube = _disable_navi_cube(view)
@@ -64,7 +68,7 @@ def _save_active_screenshot(
 
         if focus_object:
             ref, _ = _resolve_target(doc, focus_object) if doc else (None, None)
-            if ref is not None:
+            if ref is not None and view_is_active:
                 FreeCADGui.Selection.clearSelection()
                 FreeCADGui.Selection.addSelection(ref)
                 FreeCADGui.SendMsgToActiveView("ViewSelection")

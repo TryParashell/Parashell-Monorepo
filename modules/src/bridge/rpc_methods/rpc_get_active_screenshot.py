@@ -19,13 +19,9 @@ def get_active_screenshot(
 ) -> str | None:
     def check_view():
         try:
-            active_view = FreeCADGui.ActiveDocument.ActiveView
-            if active_view is None:
-                return False
-            has_save = hasattr(active_view, "saveImage")
-            FreeCAD.Console.PrintMessage(
-                f"View type: {type(active_view).__name__}, Has saveImage: {has_save}\n"
-            )
+            view = _resolve_screenshot_view()
+            has_save = view is not None
+            FreeCAD.Console.PrintMessage(f"Screenshot view resolved: {has_save}\n")
             return has_save
         except Exception as e:
             FreeCAD.Console.PrintError(f"Error checking view: {e}\n")

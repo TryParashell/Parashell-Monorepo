@@ -40,18 +40,20 @@ export function toModelContentOutput(parts: ModelContentPart[]) {
       if (part.type === "text") {
         return { type: "text" as const, text: part.text };
       }
-      if (part.type === "image") {
-        return {
-          type: "image" as const,
-          image: part.data,
-          ...(part.mediaType ? { mediaType: part.mediaType } : {}),
-        };
+      const mediaType =
+        part.type === "image"
+          ? (part.mediaType ?? "image/png")
+          : part.mediaType;
+      if (mediaType.startsWith("image/")) {
+        return { type: "media" as const, data: part.data, mediaType };
       }
       return {
-        type: "file" as const,
+        type: "file-data" as const,
         data: part.data,
-        mediaType: part.mediaType,
-        ...(part.filename ? { filename: part.filename } : {}),
+        mediaType,
+        ...(part.type === "file" && part.filename
+          ? { filename: part.filename }
+          : {}),
       };
     }),
   };
