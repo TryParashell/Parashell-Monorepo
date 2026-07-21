@@ -44,7 +44,7 @@ def test_openrouter_model_conversion_preserves_merge_critical_metadata(
     info = entry["model_info"]
     params = entry["litellm_params"]
 
-    assert entry["model_name"] == f"openrouter/{model['id']}"
+    assert entry["model_name"] == model["id"]
     assert params["model"] == f"openrouter/{model['id']}"
     assert params["api_key"] == "os.environ/OPENROUTER_API_KEY"
     assert params["extra_headers"] == {"X-OpenRouter-Cache": "true"}

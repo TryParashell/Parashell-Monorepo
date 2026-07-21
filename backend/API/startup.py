@@ -121,7 +121,7 @@ def fetch_openrouter_models():
 
         model_list.append(
             {
-                "model_name": f"openrouter/{model_id}",
+                "model_name": model_id,
                 "litellm_params": litellm_params,
                 "model_info": model_info,
             }

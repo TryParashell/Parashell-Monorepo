@@ -147,7 +147,8 @@ def test_fetch_openrouter_models_builds_litellm_entry(monkeypatch, tmp_path, mod
         ],
     )
     entry = module.model_list[0]
-    assert entry["model_name"] == f"openrouter/{model_id}"
+    assert entry["model_name"] == model_id
+    assert entry["litellm_params"]["model"] == f"openrouter/{model_id}"
     assert entry["litellm_params"]["input_cost_per_token"] == 0.1
     assert entry["model_info"]["supports_reasoning"] is True
     assert written["path"] == "/app/generated_config.yaml"
