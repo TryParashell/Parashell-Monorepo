@@ -192,7 +192,7 @@ def _views_of_gui_document(gdoc):
                 yield candidate
 
 
-def _resolve_screenshot_view():
+def _first_screenshot_view():
     for view in _views_of_gui_document(getattr(FreeCADGui, "ActiveDocument", None)):
         return view
 
@@ -220,6 +220,28 @@ def _resolve_screenshot_view():
         for view in _views_of_gui_document(gdoc):
             return view
     return None
+
+
+def _ensure_3d_view() -> None:
+    if FreeCAD.ActiveDocument is None:
+        return
+    if getattr(FreeCADGui, "ActiveDocument", None) is None:
+        return
+    run_command = getattr(FreeCADGui, "runCommand", None)
+    if not callable(run_command):
+        return
+    try:
+        run_command("Std_ViewCreate", 0)
+    except Exception:
+        pass
+
+
+def _resolve_screenshot_view():
+    view = _first_screenshot_view()
+    if view is not None:
+        return view
+    _ensure_3d_view()
+    return _first_screenshot_view()
 
 
 def _find_active_3d_widget():
@@ -3469,6 +3491,25 @@ def _make_sub_uid(doc_name: str, obj_name: str, sub_kind: str, sub_index: int) -
     return "sub_" + hashlib.sha1(raw, usedforsecurity=False).hexdigest()[:12]
 
 
+def _resolve_object_ref(doc, identifier: str):
+    if doc is None or not identifier:
+        return None
+    ref = doc.getObject(identifier)
+    if ref is not None:
+        return ref
+    if identifier.startswith("obj_"):
+        for o in doc.Objects:
+            if _make_object_uid(doc.Name, o.Name) == identifier:
+                return o
+    try:
+        matches = doc.getObjectsByLabel(identifier)
+    except Exception:
+        matches = []
+    if matches:
+        return matches[0]
+    return None
+
+
 def _resolve_target(doc, identifier: str):
     if not identifier:
         return None, None
@@ -3497,10 +3538,11 @@ def _resolve_target(doc, identifier: str):
 
     if "#" in identifier:
         obj_part, sub_part = identifier.split("#", 1)
-        ref = doc.getObject(obj_part)
-        return ref, sub_part if ref else (None, None)
-    ref = doc.getObject(identifier)
-    return ref, None
+        ref = _resolve_object_ref(doc, obj_part)
+        if ref is None:
+            return None, None
+        return ref, sub_part
+    return _resolve_object_ref(doc, identifier), None
 
 
 def _capture_view_object_state(view_obj) -> dict[str, Any]:
@@ -3568,6 +3610,29 @@ def _apply_display_mode(view_obj, mode: str) -> None:
                 continue
 
 
+def _visibility_ancestors(obj) -> list:
+    chain: list = []
+    seen: set[str] = set()
+    current = obj
+    for _ in range(64):
+        parent = None
+        getter = getattr(current, "getParentGeoFeatureGroup", None)
+        if callable(getter):
+            try:
+                parent = getter()
+            except Exception:
+                parent = None
+        if parent is None:
+            break
+        parent_name = getattr(parent, "Name", None)
+        if parent_name is None or parent_name in seen:
+            break
+        seen.add(parent_name)
+        chain.append(parent)
+        current = parent
+    return chain
+
+
 def _apply_view_overrides(
     doc,
     display_mode: str | None,
@@ -3588,11 +3653,15 @@ def _apply_view_overrides(
         saved[o.Name] = _capture_view_object_state(o.ViewObject)
 
     show_only_targets: set[str] = set()
+    show_only_keep: set[str] = set()
     if show_only:
         for ident in show_only:
             ref, _ = _resolve_target(doc, ident)
             if ref is not None:
                 show_only_targets.add(ref.Name)
+                show_only_keep.add(ref.Name)
+                for ancestor in _visibility_ancestors(ref):
+                    show_only_keep.add(ancestor.Name)
 
     if show_only_targets:
         for o in doc.Objects:
@@ -3600,7 +3669,7 @@ def _apply_view_overrides(
                 continue
             _save(o)
             try:
-                o.ViewObject.Visibility = o.Name in show_only_targets
+                o.ViewObject.Visibility = o.Name in show_only_keep
             except Exception:
                 pass
 
@@ -5269,33 +5338,28 @@ def _record_txn_operation(
         )
 
 
-def _rollback_open_transaction(transaction_id: str) -> bool:
-    record = _transactions.get(transaction_id)
-    if record is None or record.get("status") != "open":
-        return False
-    doc_name = record["document"]
-    doc = FreeCAD.getDocument(doc_name)
+def _revert_added_objects(doc, pre_names: set[str]) -> list[str]:
     if doc is None:
-        return False
+        return []
     try:
-        doc.abortTransaction()
+        current = [o.Name for o in doc.Objects]
     except Exception:
-        return False
-    try:
-        doc.recompute()
-    except Exception:
-        pass
-    diff = _diff_snapshots(record["_before"], _snapshot_doc(doc))
-    retained = bool(diff["add"] or diff["change"] or diff["destroy"])
-    with _txn_lock:
-        if retained:
-            record["plan"] = diff
-            return False
-        record["status"] = "cancelled"
-        record["cancelled_at"] = _now_iso()
-        if _active_txn_by_doc.get(doc_name) == transaction_id:
-            _active_txn_by_doc.pop(doc_name, None)
-    return True
+        return []
+    added = [name for name in current if name not in pre_names]
+    removed: list[str] = []
+    for name in added:
+        try:
+            if doc.getObject(name) is not None:
+                doc.removeObject(name)
+                removed.append(name)
+        except Exception:
+            continue
+    if removed:
+        try:
+            doc.recompute()
+        except Exception:
+            pass
+    return removed
 
 
 def _txn_result(res: Any) -> dict[str, Any]:

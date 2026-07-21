@@ -432,6 +432,20 @@ def docs_markdown_url(article: str, docs_base: str) -> str:
     return target
 
 
+def docs_markdown_url_candidates(article: str, docs_base: str) -> list[str]:
+    primary = docs_markdown_url(article, docs_base)
+    stem = primary
+    for suffix in (".md", ".mdx"):
+        if stem.endswith(suffix):
+            stem = stem[: -len(suffix)]
+            break
+    ordered: list[str] = []
+    for candidate in (primary, stem + ".mdx", stem + ".md"):
+        if candidate not in ordered:
+            ordered.append(candidate)
+    return ordered
+
+
 def wiki_search_url(keywords: list[str], offset: int) -> str:
     query = quote_plus(" ".join(keywords))
     url = (

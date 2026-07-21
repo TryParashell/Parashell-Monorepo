@@ -20,6 +20,13 @@ def execute_code(self, code: str, transaction_id: str) -> dict[str, Any]:
 
     def task():
         _engage_viewport_lock()
+        record = _transactions.get(transaction_id)
+        doc_name = record["document"] if record else None
+        doc = FreeCAD.getDocument(doc_name) if doc_name else None
+        try:
+            pre_names = {o.Name for o in doc.Objects} if doc is not None else set()
+        except Exception:
+            pre_names = set()
         try:
             with contextlib.redirect_stdout(output_buffer):
                 exec(code, globals())
@@ -30,15 +37,20 @@ def execute_code(self, code: str, transaction_id: str) -> dict[str, Any]:
             detail = "Error executing Python code:\n" + traceback.format_exc()
             if captured:
                 detail += "\nCaptured output before error:\n" + captured
-            if _rollback_open_transaction(transaction_id):
+            removed = _revert_added_objects(doc, pre_names)
+            if removed:
                 detail += (
-                    "\nThe open transaction was rolled back: every edit from this "
-                    "execute_code call was discarded."
+                    "\nReverted this call's partial edits ("
+                    + ", ".join(removed)
+                    + "). Earlier successful edits in this open transaction were "
+                    "preserved; cancel the transaction explicitly to discard them."
                 )
             else:
                 detail += (
-                    "\DANGER: the transaction could not be rolled back "
-                    "automatically, so partial edits may remain in the document."
+                    "\nNo objects were added by this failed call, so nothing was "
+                    "discarded. Earlier successful edits in this open transaction "
+                    "were preserved; cancel the transaction explicitly to discard "
+                    "them."
                 )
             return detail
         finally:

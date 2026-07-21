@@ -10,7 +10,7 @@ from urllib.request import Request as UrlRequest, urlopen
 from core import (
     ArticleSummary,
     HubbleError,
-    docs_markdown_url,
+    docs_markdown_url_candidates,
     parse_docs_index,
     rank_summaries,
 )
@@ -185,8 +185,24 @@ def search_docs(keywords: list[str], limit: int) -> list[ArticleSummary]:
 
 
 def fetch_doc(article: str) -> tuple[str, str, str]:
-    url = docs_markdown_url(article, docs_base())
-    content = _get(url)
+    candidates = docs_markdown_url_candidates(article, docs_base())
+    content: str | None = None
+    url = candidates[0]
+    not_found: HubbleError | None = None
+    for candidate in candidates:
+        try:
+            content = _get(candidate)
+            url = candidate
+            break
+        except HubbleError as exc:
+            if exc.status_code == 404:
+                not_found = exc
+                continue
+            raise
+    if content is None:
+        raise not_found or HubbleError(
+            404, "the requested Parashell docs page was not found"
+        )
     title = ""
     for line in content.splitlines():
         stripped = line.strip()
