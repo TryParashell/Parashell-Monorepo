@@ -84,9 +84,10 @@ def get_view(
                 "available. Try a different view or verify that geometry exists."
             )
         return text_response(
-            "Cannot get screenshot in the current view type (such as TechDraw or "
-            "Spreadsheet). For TechDraw drawing pages, use get_techdraw_page to render "
-            "the page to an image, or list_techdraw_pages to discover available pages."
+            "Could not obtain a 3D viewport to capture. The active document may have "
+            "no open 3D view, or the active window is a TechDraw page or Spreadsheet. "
+            "For TechDraw drawing pages, use get_techdraw_page to render the page to an "
+            "image, or list_techdraw_pages to discover available pages."
         )
     except Exception as e:
         logger.error(f"Failed to get view: {e}")
