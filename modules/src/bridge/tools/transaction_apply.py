@@ -22,14 +22,22 @@ def transaction_apply(
         res = parashell.transaction_apply(transaction_id)
         screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
-            response = text_response(f"transaction_apply failed: {res.get('error')}")
+            response = json_response(
+                {
+                    "ok": False,
+                    "status": res.get("status", "error"),
+                    "error": res.get("error"),
+                }
+            )
         else:
             transaction = res["transaction"]
             response = json_response(
                 {
-                    "success": True,
+                    "ok": True,
+                    "status": res.get("status"),
                     "applied": True,
-                    "status": transaction.get("status"),
+                    "idempotent": res.get("idempotent", False),
+                    "transaction_status": transaction.get("status"),
                     "transaction": transaction,
                     "changes": res["applied"],
                     "summary": res["summary"],

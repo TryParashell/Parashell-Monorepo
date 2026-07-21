@@ -55,7 +55,11 @@ def execute_code(
         cortex_url = _get_cortex_url()
     except Exception as e:
         logger.error(f"Cortex endpoint resolution failed: {e}")
-        return text_response("Cortex flagged this code as potentially unsafe")
+        return text_response(
+            "Code was not run: the Cortex safety service endpoint could not be "
+            "resolved (this is a service/configuration failure, not an unsafe "
+            "verdict on your code). Try again shortly."
+        )
     headers = {
         "Content-Type": "application/json",
         "User-Agent": discovery.BRIDGE_USER_AGENT,
@@ -76,10 +80,18 @@ def execute_code(
             verdict = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         logger.error(f"Cortex returned HTTP {e.code}: {e.reason}")
-        return text_response("Cortex flagged this code as potentially unsafe")
+        return text_response(
+            f"Code was not run: the Cortex safety service returned HTTP {e.code} "
+            f"({e.reason}). This is a service failure, not an unsafe verdict on "
+            "your code. Try again shortly."
+        )
     except Exception as e:
         logger.error(f"Cortex check failed: {e}")
-        return text_response("Cortex flagged this code as potentially unsafe")
+        return text_response(
+            "Code was not run: the Cortex safety service is unreachable "
+            f"({e}). This is a service failure, not an unsafe verdict on your "
+            "code. Try again shortly."
+        )
 
     unsafe = not verdict.get("s")
     non_parametric = not verdict.get("p", True)
@@ -92,7 +104,13 @@ def execute_code(
             )
         except Exception as e:
             logger.error(f"Approval request failed: {e}")
-            return text_response("Cortex flagged this code as potentially unsafe")
+            tag_detail = f" (policy tag: {tag})" if tag else ""
+            return text_response(
+                f"Code was not run: Cortex flagged this as {description}"
+                f"{tag_detail}, and the approval request could not be delivered "
+                f"to the user ({e}). Revise the code to avoid the flagged "
+                "operation, or retry once the approval channel is available."
+            )
         tag_suffix = f", {tag}" if tag else ""
         if not decision.get("approved"):
             return text_response(

@@ -8,8 +8,8 @@ def execute_code(self, code: str, transaction_id: str) -> dict[str, Any]:
     try:
         with _txn_lock:
             _resolve_open_txn(transaction_id)
-    except ValueError as e:
-        return {"success": False, "error": str(e)}
+    except TxnError as e:
+        return {"success": False, "status": e.status, "error": str(e)}
     try:
         is_frozen_violation = frozen_control_violation(code)
     except Exception:
@@ -27,9 +27,16 @@ def execute_code(self, code: str, transaction_id: str) -> dict[str, Any]:
             pre_names = {o.Name for o in doc.Objects} if doc is not None else set()
         except Exception:
             pre_names = set()
+        exec_globals = dict(globals())
+        exec_globals["FreeCAD"] = FreeCAD
+        exec_globals["App"] = FreeCAD
+        exec_globals["FreeCADGui"] = FreeCADGui
+        exec_globals["Gui"] = FreeCADGui
+        if doc is not None:
+            exec_globals["doc"] = doc
         try:
             with contextlib.redirect_stdout(output_buffer):
-                exec(code, globals())
+                exec(code, exec_globals)  # nosec B102 - Cortex-gated agent code path.
             FreeCAD.Console.PrintMessage("Python code executed successfully.\n")
             return True
         except Exception:

@@ -22,14 +22,23 @@ def rollback_to_transaction(
         res = parashell.rollback_to_transaction(transaction_id)
         screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
-            response = text_response(
-                f"rollback_to_transaction failed: {res.get('error')}"
+            response = json_response(
+                {
+                    "ok": False,
+                    "status": res.get("status", "error"),
+                    "error": res.get("error"),
+                }
             )
         else:
             response = json_response(
                 {
+                    "ok": True,
+                    "status": res.get("status"),
                     "restored_to": res["restored_to"],
                     "document": res["document"],
+                    "document_identity_preserved": res.get(
+                        "document_identity_preserved"
+                    ),
                     "superseded": res["superseded"],
                     "autosave": res["autosave"],
                 }

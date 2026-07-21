@@ -14,8 +14,8 @@ def edit_object(
     try:
         with _txn_lock:
             _resolve_open_txn(transaction_id, doc_name)
-    except ValueError as e:
-        return {"success": False, "error": str(e)}
+    except TxnError as e:
+        return {"success": False, "status": e.status, "error": str(e)}
     obj = _Object(name=obj_name, properties=properties.get("Properties", {}))
     rpc_request_queue.put(lambda: self._edit_object_gui(doc_name, obj))
     res = rpc_response_queue.get(timeout=self.TIMEOUT)

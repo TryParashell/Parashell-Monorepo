@@ -15,6 +15,7 @@ import pkgutil
 import queue
 import re
 import secrets
+import shutil
 import sys
 import tempfile
 import threading
@@ -5096,7 +5097,34 @@ def _serialize_spreadsheet_cell(sheet, address: str) -> dict[str, Any]:
 
 _transactions: dict[str, dict[str, Any]] = {}
 _active_txn_by_doc: dict[str, str] = {}
-_txn_lock = threading.Lock()
+_txn_lock = threading.RLock()
+
+TXN_OPEN = "open"
+TXN_APPLIED = "applied"
+TXN_CANCELLED = "cancelled"
+TXN_TERMINAL_STATES = frozenset({TXN_APPLIED, TXN_CANCELLED})
+
+TXN_RESULT_OK = "ok"
+TXN_RESULT_NOT_FOUND = "not_found"
+TXN_RESULT_CONTENTION = "contention"
+TXN_RESULT_INVALID_STATE = "invalid_state"
+TXN_RESULT_ALREADY_CANCELLED = "already_cancelled"
+TXN_RESULT_NO_CHECKPOINT = "no_checkpoint"
+TXN_RESULT_ERROR = "error"
+
+
+class TxnError(ValueError):
+    def __init__(self, message: str, status: str = TXN_RESULT_ERROR) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def _txn_ok(**payload: Any) -> dict[str, Any]:
+    return {"__ok__": payload}
+
+
+def _txn_error(message: str, status: str = TXN_RESULT_ERROR) -> dict[str, Any]:
+    return {"__error__": message, "__status__": status}
 
 
 def _now_iso() -> str:
@@ -5304,23 +5332,44 @@ def _txn_summary_counts(diff: dict[str, list[dict[str, str]]]) -> str:
     )
 
 
+def _require_txn(transaction_id: str) -> dict[str, Any]:
+    record = _transactions.get(transaction_id)
+    if record is None:
+        raise TxnError(
+            f"Transaction '{transaction_id}' not found.", TXN_RESULT_NOT_FOUND
+        )
+    return record
+
+
 def _resolve_open_txn(
     transaction_id: str, doc_name: str | None = None
 ) -> dict[str, Any]:
-    record = _transactions.get(transaction_id)
-    if record is None:
-        raise ValueError(f"Transaction '{transaction_id}' not found.")
-    if record["status"] != "open":
-        raise ValueError(
-            f"Transaction '{transaction_id}' is '{record['status']}', not open; "
-            "edits can only be staged on an open transaction."
-        )
-    if doc_name is not None and record["document"] != doc_name:
-        raise ValueError(
-            f"Transaction '{transaction_id}' belongs to document "
-            f"'{record['document']}', not '{doc_name}'."
-        )
-    return record
+    with _txn_lock:
+        record = _require_txn(transaction_id)
+        if record["status"] != TXN_OPEN:
+            raise TxnError(
+                f"Transaction '{transaction_id}' is '{record['status']}', not "
+                "open; edits can only be staged on an open transaction.",
+                TXN_RESULT_INVALID_STATE,
+            )
+        if doc_name is not None and record["document"] != doc_name:
+            raise TxnError(
+                f"Transaction '{transaction_id}' belongs to document "
+                f"'{record['document']}', not '{doc_name}'.",
+                TXN_RESULT_INVALID_STATE,
+            )
+        return record
+
+
+def _finalize_txn(record: dict[str, Any], status: str) -> None:
+    with _txn_lock:
+        record["status"] = status
+        if status == TXN_APPLIED:
+            record["applied_at"] = _now_iso()
+        elif status == TXN_CANCELLED:
+            record["cancelled_at"] = _now_iso()
+        if _active_txn_by_doc.get(record["document"]) == record["id"]:
+            _active_txn_by_doc.pop(record["document"], None)
 
 
 def _record_txn_operation(
@@ -5364,10 +5413,14 @@ def _revert_added_objects(doc, pre_names: set[str]) -> list[str]:
 
 def _txn_result(res: Any) -> dict[str, Any]:
     if isinstance(res, dict) and "__ok__" in res:
-        return {"success": True, **res["__ok__"]}
+        return {"success": True, "status": TXN_RESULT_OK, **res["__ok__"]}
     if isinstance(res, dict) and "__error__" in res:
-        return {"success": False, "error": res["__error__"]}
-    return {"success": False, "error": str(res)}
+        return {
+            "success": False,
+            "status": res.get("__status__", TXN_RESULT_ERROR),
+            "error": res["__error__"],
+        }
+    return {"success": False, "status": TXN_RESULT_ERROR, "error": str(res)}
 
 
 def _default_autosave_dir() -> str:
@@ -5420,16 +5473,37 @@ def _write_doc_backup(doc, tag: str) -> str | None:
 
 def _restore_doc_from_backup(doc_name: str, backup_path: str):
     if not backup_path or not os.path.isfile(backup_path):
-        raise ValueError("Checkpoint file is missing; cannot roll back.")
-    existing = FreeCAD.getDocument(doc_name)
+        raise TxnError(
+            "Checkpoint file is missing; cannot roll back.", TXN_RESULT_NO_CHECKPOINT
+        )
     original_file = ""
+    try:
+        existing = FreeCAD.getDocument(doc_name)
+    except Exception:
+        existing = None
     if existing is not None:
         original_file = getattr(existing, "FileName", "") or ""
         FreeCAD.closeDocument(doc_name)
-    restored = FreeCAD.openDocument(backup_path)
-    if original_file:
-        restored.saveAs(original_file)
+    restore_dir = tempfile.mkdtemp(prefix="parashell_restore_")
+    restore_path = os.path.join(restore_dir, f"{doc_name}.FCStd")
+    shutil.copyfile(backup_path, restore_path)
+    restored = FreeCAD.openDocument(restore_path)
+    if restored.Name != doc_name:
+        FreeCAD.closeDocument(restored.Name)
+        raise TxnError(
+            f"Rollback could not restore document identity '{doc_name}' "
+            f"(got '{restored.Name}'); the saved file was left untouched.",
+            TXN_RESULT_ERROR,
+        )
+    target_file = original_file or os.path.join(
+        _default_autosave_dir(), f"{doc_name}.FCStd"
+    )
+    restored.saveAs(target_file)
     restored.recompute()
+    try:
+        shutil.rmtree(restore_dir, ignore_errors=True)
+    except Exception:
+        pass
     return restored
 
 

@@ -22,9 +22,22 @@ def transaction_cancel(
         res = parashell.transaction_cancel(transaction_id)
         screenshot = parashell.get_active_screenshot()
         if not res.get("success"):
-            response = text_response(f"transaction_cancel failed: {res.get('error')}")
+            response = json_response(
+                {
+                    "ok": False,
+                    "status": res.get("status", "error"),
+                    "error": res.get("error"),
+                }
+            )
         else:
-            response = json_response(res["transaction"])
+            response = json_response(
+                {
+                    "ok": True,
+                    "status": res.get("status"),
+                    "idempotent": res.get("idempotent", False),
+                    "transaction": res["transaction"],
+                }
+            )
         return add_screenshot_if_available(
             response, screenshot, state.only_text_feedback
         )

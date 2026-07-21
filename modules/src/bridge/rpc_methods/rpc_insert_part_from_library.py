@@ -8,8 +8,8 @@ def insert_part_from_library(self, relative_path, transaction_id: str):
     try:
         with _txn_lock:
             _resolve_open_txn(transaction_id)
-    except ValueError as e:
-        return {"success": False, "error": str(e)}
+    except TxnError as e:
+        return {"success": False, "status": e.status, "error": str(e)}
     rpc_request_queue.put(lambda: self._insert_part_from_library_gui(relative_path))
     res = rpc_response_queue.get(timeout=self.TIMEOUT)
     if res is True:

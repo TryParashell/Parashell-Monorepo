@@ -12,4 +12,4 @@ def transaction_list(self, doc_name: str | None = None) -> dict[str, Any]:
             if doc_name is None or r["document"] == doc_name
         ]
     records.sort(key=lambda r: r["created_at"])
-    return {"success": True, "transactions": records}
+    return {"success": True, "status": TXN_RESULT_OK, "transactions": records}

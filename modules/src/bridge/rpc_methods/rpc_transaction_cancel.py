@@ -7,45 +7,44 @@ from rpc import *
 def transaction_cancel(self, transaction_id: str) -> dict[str, Any]:
     def task():
         try:
-            record = _transactions.get(transaction_id)
-            if record is None:
-                return {"__error__": f"Transaction '{transaction_id}' not found."}
-            if record["status"] == "cancelled":
-                return {
-                    "__error__": (
-                        f"Transaction '{transaction_id}' is already cancelled."
+            with _txn_lock:
+                record = _require_txn(transaction_id)
+                status = record["status"]
+                if status == TXN_CANCELLED:
+                    return _txn_ok(
+                        transaction=_txn_public(record),
+                        idempotent=True,
+                        status=TXN_RESULT_ALREADY_CANCELLED,
                     )
-                }
-            doc = FreeCAD.getDocument(record["document"])
+                if status == TXN_APPLIED:
+                    return _txn_error(
+                        f"Transaction '{transaction_id}' is already applied and "
+                        "is a terminal, immutable record. To reverse it, use "
+                        "rollback_to_transaction on an earlier checkpoint.",
+                        TXN_RESULT_INVALID_STATE,
+                    )
+            try:
+                doc = FreeCAD.getDocument(record["document"])
+            except Exception:
+                doc = None
             if not doc:
-                return {"__error__": f"Document '{record['document']}' not found."}
-            if record["status"] == "open":
+                _finalize_txn(record, TXN_CANCELLED)
+                return _txn_error(
+                    f"Document '{record['document']}' not found; the "
+                    "transaction was marked cancelled.",
+                    TXN_RESULT_NOT_FOUND,
+                )
+            try:
                 doc.abortTransaction()
                 doc.recompute()
-            elif record["status"] == "applied":
-                plan = record.get("plan") or {}
-                has_changes = any(plan.get(k) for k in ("add", "change", "destroy"))
-                if has_changes:
-                    undo_names = list(getattr(doc, "UndoNames", []) or [])
-                    if not undo_names or undo_names[0] != transaction_id:
-                        return {
-                            "__error__": (
-                                f"Transaction '{transaction_id}' cannot be "
-                                "rolled back because newer changes sit on top "
-                                "of it in the undo stack. Cancel the newer "
-                                "transactions first."
-                            )
-                        }
-                    doc.undo()
-                    doc.recompute()
-            with _txn_lock:
-                record["status"] = "cancelled"
-                record["cancelled_at"] = _now_iso()
-                if _active_txn_by_doc.get(record["document"]) == transaction_id:
-                    _active_txn_by_doc.pop(record["document"], None)
-            return {"__ok__": {"transaction": _txn_public(record)}}
+            except Exception:
+                pass
+            _finalize_txn(record, TXN_CANCELLED)
+            return _txn_ok(transaction=_txn_public(record), idempotent=False)
+        except TxnError as e:
+            return _txn_error(str(e), e.status)
         except Exception as e:
-            return {"__error__": f"transaction_cancel error: {e}"}
+            return _txn_error(f"transaction_cancel error: {e}", TXN_RESULT_ERROR)
 
     rpc_request_queue.put(task)
     res = rpc_response_queue.get(timeout=self.TIMEOUT)

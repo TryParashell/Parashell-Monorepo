@@ -1,6 +1,6 @@
 from mcp.server.fastmcp import Context
 from mcp.types import TextContent
-from bridge import get_parashell_connection, logger, mcp, text_response
+from bridge import get_parashell_connection, json_response, logger, mcp, text_response
 
 
 @mcp.tool()
@@ -12,9 +12,21 @@ def transaction_delete(
     try:
         res = get_parashell_connection().transaction_delete(transaction_id)
         if not res.get("success"):
-            return text_response(f"transaction_delete failed: {res.get('error')}")
-        return text_response(
-            f"Transaction '{res['deleted']}' deleted from '{res['document']}'."
+            return json_response(
+                {
+                    "ok": False,
+                    "status": res.get("status", "error"),
+                    "transaction_id": transaction_id,
+                    "error": res.get("error"),
+                }
+            )
+        return json_response(
+            {
+                "ok": True,
+                "status": res.get("status"),
+                "deleted": res["deleted"],
+                "document": res["document"],
+            }
         )
     except Exception as e:
         logger.error(f"transaction_delete failed: {e}")
