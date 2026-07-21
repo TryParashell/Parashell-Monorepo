@@ -56,6 +56,18 @@ type PageData = CompletionsData | ChatsData;
 
 const tokenFormatter = new Intl.NumberFormat("en-US");
 
+function isBlankRow(row: {
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+}): boolean {
+  return (
+    row.inputTokens === null &&
+    row.outputTokens === null &&
+    row.costUsd === null
+  );
+}
+
 function formatTokens(value: number | null): string {
   if (value === null || value === undefined) {
     return "—";
@@ -141,6 +153,10 @@ export function CompletionsTable() {
   }, [view, page, pageSize]);
 
   const columnCount = 6;
+  const visibleRows = React.useMemo(
+    () => (data ? data.rows.filter((row) => !isBlankRow(row)) : []),
+    [data],
+  );
   const currentPage = data?.page ?? page;
   const pageCount = data?.pageCount ?? 1;
   const total = data?.total ?? 0;
@@ -215,7 +231,7 @@ export function CompletionsTable() {
                     ))}
                   </TableRow>
                 ))
-              ) : !data || data.rows.length === 0 ? (
+              ) : !data || visibleRows.length === 0 ? (
                 <TableRow>
                   <TableCell
                     colSpan={columnCount}
@@ -225,7 +241,7 @@ export function CompletionsTable() {
                   </TableCell>
                 </TableRow>
               ) : data.view === "completions" ? (
-                data.rows.map((row) => (
+                (visibleRows as CompletionRow[]).map((row) => (
                   <TableRow key={`${row.chatId}:${row.id}`}>
                     <TableCell className="whitespace-nowrap text-muted-foreground">
                       {formatTime(row.createdAt)}
@@ -248,7 +264,7 @@ export function CompletionsTable() {
                   </TableRow>
                 ))
               ) : (
-                data.rows.map((row) => (
+                (visibleRows as ChatRow[]).map((row) => (
                   <TableRow key={row.chatId}>
                     <TableCell className="whitespace-nowrap text-muted-foreground">
                       {formatTime(row.createdAt)}
