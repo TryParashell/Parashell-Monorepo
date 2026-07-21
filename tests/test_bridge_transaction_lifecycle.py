@@ -191,9 +191,7 @@ class _TxnHarness:
         return self._run("rpc_transaction_list", "transaction_list", doc_name)
 
     def rollback(self, tid):
-        return self._run(
-            "rpc_rollback_to_transaction", "rollback_to_transaction", tid
-        )
+        return self._run("rpc_rollback_to_transaction", "rollback_to_transaction", tid)
 
 
 @pytest.fixture()
@@ -240,7 +238,9 @@ def txn(monkeypatch, tmp_path):
 
 
 def _build_baseline_document(registry, tmp_path):
-    doc = _FakeDoc("Complex_Assembly", file_name=str(tmp_path / "Complex_Assembly.FCStd"))
+    doc = _FakeDoc(
+        "Complex_Assembly", file_name=str(tmp_path / "Complex_Assembly.FCStd")
+    )
     doc.add(
         _FakeObject(
             "Sketch",
