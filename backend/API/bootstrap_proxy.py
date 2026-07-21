@@ -6,6 +6,7 @@ from typing import Iterable
 
 import httpx
 import startup  # noqa: F401 - generates /app/generated_config.yaml on import
+from error_sanitizer import sanitize_error_body
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
@@ -178,6 +179,18 @@ async def proxy(path: str, request: Request) -> Response:
             {"error": "LiteLLM is still starting"},
             status_code=503,
             headers={"Retry-After": "2"},
+        )
+
+    if upstream_response.status_code >= 400:
+        raw_body = await upstream_response.aread()
+        retry_after = upstream_response.headers.get("retry-after")
+        await upstream_response.aclose()
+        await client.aclose()
+        headers = {"Retry-After": retry_after} if retry_after else None
+        return JSONResponse(
+            sanitize_error_body(upstream_response.status_code, raw_body),
+            status_code=upstream_response.status_code,
+            headers=headers,
         )
 
     async def close_upstream() -> None:
