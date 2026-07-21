@@ -55,7 +55,7 @@ export function SubagentCard({ subagentId }: { subagentId: string }) {
         <CollapsibleTrigger asChild>
           <button
             type="button"
-            className="mt-0.5 flex flex-1 items-start gap-2 text-left"
+            className="mt-0.5 flex min-w-0 flex-1 items-start gap-2 text-left"
             aria-label={open ? "Collapse subagent" : "Expand subagent"}
           >
             <CaretDownIcon
@@ -66,8 +66,8 @@ export function SubagentCard({ subagentId }: { subagentId: string }) {
                 open ? "" : "-rotate-90",
               )}
             />
-            <span className="flex flex-1 flex-col gap-1">
-              <span className="text-sm font-medium text-foreground">
+            <span className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="truncate text-sm font-medium text-foreground">
                 {subagent.label}
               </span>
               <span className="flex flex-wrap items-center gap-1.5">
@@ -95,8 +95,10 @@ export function SubagentCard({ subagentId }: { subagentId: string }) {
               {subagent.error}
             </p>
           )}
-          <ScrollArea className="max-h-72">
-            <SubagentThoughts transcript={subagent.transcript} />
+          <ScrollArea className="max-h-72 w-full">
+            <div className="min-w-0">
+              <SubagentThoughts transcript={subagent.transcript} />
+            </div>
           </ScrollArea>
         </div>
       </CollapsibleContent>

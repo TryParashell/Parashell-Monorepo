@@ -1,9 +1,12 @@
 "use client";
 
-import { BrainIcon, WrenchIcon } from "@phosphor-icons/react";
+import { WrenchIcon } from "@phosphor-icons/react";
 
 import { cn } from "@/lib/utils";
-import type { SubagentTranscriptEntry } from "@/lib/subagents/store";
+import type {
+  SubagentThoughtPart,
+  SubagentTranscriptEntry,
+} from "@/lib/subagents/store";
 
 function RoleLabel({ role }: { role: SubagentTranscriptEntry["role"] }) {
   const label =
@@ -15,6 +18,12 @@ function RoleLabel({ role }: { role: SubagentTranscriptEntry["role"] }) {
   );
 }
 
+function isVisiblePart(part: SubagentThoughtPart): boolean {
+  if (part.kind === "reasoning") return false;
+  if (part.kind === "text") return part.text.trim().length > 0;
+  return true;
+}
+
 export function SubagentThoughts({
   transcript,
   className,
@@ -22,7 +31,15 @@ export function SubagentThoughts({
   transcript: SubagentTranscriptEntry[];
   className?: string;
 }) {
-  if (transcript.length === 0) {
+  const entries = transcript.reduce<
+    { role: SubagentTranscriptEntry["role"]; parts: SubagentThoughtPart[] }[]
+  >((acc, entry) => {
+    const parts = entry.parts.filter(isVisiblePart);
+    if (parts.length > 0) acc.push({ role: entry.role, parts });
+    return acc;
+  }, []);
+
+  if (entries.length === 0) {
     return (
       <p className={cn("text-xs text-muted-foreground", className)}>
         No activity yet.
@@ -31,39 +48,24 @@ export function SubagentThoughts({
   }
 
   return (
-    <div className={cn("flex flex-col gap-3", className)}>
-      {transcript.map((entry, entryIndex) => (
+    <div className={cn("flex w-full min-w-0 flex-col gap-3", className)}>
+      {entries.map((entry, entryIndex) => (
         <div
           key={entryIndex}
-          className="flex flex-col gap-1.5 border-l-2 border-border pl-3"
+          className="flex min-w-0 flex-col gap-1.5 border-l-2 border-border pl-3"
         >
           <RoleLabel role={entry.role} />
           {entry.parts.map((part, partIndex) => {
-            if (part.kind === "reasoning") {
-              return (
-                <div
-                  key={partIndex}
-                  className="flex items-start gap-1.5 text-xs text-muted-foreground italic"
-                >
-                  <BrainIcon
-                    size={13}
-                    className="mt-0.5 shrink-0"
-                    weight="duotone"
-                  />
-                  <span className="whitespace-pre-wrap">{part.text}</span>
-                </div>
-              );
-            }
             if (part.kind === "tool") {
               return (
                 <div
                   key={partIndex}
-                  className="flex items-center gap-1.5 text-xs text-foreground/70"
+                  className="flex min-w-0 items-center gap-1.5 text-xs text-foreground/70"
                 >
                   <WrenchIcon size={13} className="shrink-0" weight="duotone" />
-                  <span className="font-medium">{part.toolName}</span>
+                  <span className="truncate font-medium">{part.toolName}</span>
                   {part.tooltip && (
-                    <span className="text-muted-foreground">
+                    <span className="truncate text-muted-foreground">
                       — {part.tooltip}
                     </span>
                   )}
@@ -73,7 +75,7 @@ export function SubagentThoughts({
             return (
               <p
                 key={partIndex}
-                className="text-xs leading-relaxed whitespace-pre-wrap text-foreground"
+                className="line-clamp-3 min-w-0 text-xs leading-relaxed break-words text-foreground"
               >
                 {part.text}
               </p>
