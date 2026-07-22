@@ -134,7 +134,7 @@ function ChatRow({
           aria-label="Delete chat"
           onClick={(event) => {
             event.stopPropagation();
-            deleteChatSession(runtime, session.id);
+            void deleteChatSession(runtime, session.id);
           }}
           onPointerDown={(event) => event.stopPropagation()}
           className="flex size-7 cursor-pointer items-center justify-center rounded-md hover:bg-destructive/10"

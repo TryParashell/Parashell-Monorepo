@@ -262,7 +262,7 @@ export function ChatTitle({ className }: { className?: string }) {
             <DropdownMenuGroup>
               <DropdownMenuItem
                 variant="destructive"
-                onSelect={() => deleteChatSession(runtime, activeId!)}
+                onSelect={() => void deleteChatSession(runtime, activeId!)}
               >
                 <TrashIcon />
                 Delete Chat

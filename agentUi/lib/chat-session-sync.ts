@@ -50,6 +50,10 @@ export function useChatSessionHydration(): void {
   }, []);
 }
 
+async function freshThread(runtime: AssistantRuntime): Promise<void> {
+  await runtime.threads.switchToNewThread();
+}
+
 export async function openChatSession(
   runtime: AssistantRuntime,
   id: string,
@@ -65,47 +69,44 @@ export async function openChatSession(
     reportError(err);
   }
 
-  withRestore(() => {
-    store.setArchived(id, false);
-    store.setActiveId(id);
-    if (repository) {
-      runtime.thread.import(repository);
-    } else {
-      runtime.thread.reset();
-    }
-  });
-}
-
-export function startNewChat(runtime: AssistantRuntime): void {
-  const store = useChatSessionStore.getState();
-  clearPendingResumableStream();
-  withRestore(() => {
-    store.setActiveId(null);
-    runtime.thread.reset();
-  });
-}
-
-export function deleteChatSession(runtime: AssistantRuntime, id: string): void {
-  const store = useChatSessionStore.getState();
-  const wasActive = store.activeId === id;
-  store.deleteSession(id);
-  if (wasActive) {
+  store.setArchived(id, false);
+  store.setActiveId(id);
+  await freshThread(runtime);
+  if (repository) {
     withRestore(() => {
-      runtime.thread.reset();
+      runtime.thread.import(repository);
     });
   }
 }
 
-export function archiveChatSession(
+export async function startNewChat(runtime: AssistantRuntime): Promise<void> {
+  const store = useChatSessionStore.getState();
+  clearPendingResumableStream();
+  useErrorToastStore.getState().clear();
+  store.setActiveId(null);
+  await freshThread(runtime);
+}
+
+export async function deleteChatSession(
   runtime: AssistantRuntime,
   id: string,
-): void {
+): Promise<void> {
+  const store = useChatSessionStore.getState();
+  const wasActive = store.activeId === id;
+  store.deleteSession(id);
+  if (wasActive) {
+    await freshThread(runtime);
+  }
+}
+
+export async function archiveChatSession(
+  runtime: AssistantRuntime,
+  id: string,
+): Promise<void> {
   const store = useChatSessionStore.getState();
   const wasActive = store.activeId === id;
   store.setArchived(id, true);
   if (wasActive) {
-    withRestore(() => {
-      runtime.thread.reset();
-    });
+    await freshThread(runtime);
   }
 }
