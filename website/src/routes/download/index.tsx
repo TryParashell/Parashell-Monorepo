@@ -240,6 +240,9 @@ export default function Download() {
                   {i18n.t("download.action.download")}
                 </a>
               </div>
+              <p data-slot="platform-note">
+                {i18n.t("download.platform.note")}
+              </p>
             </div>
           </section>
         </div>

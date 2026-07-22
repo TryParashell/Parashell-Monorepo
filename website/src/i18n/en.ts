@@ -94,6 +94,8 @@ export const dict = {
   "download.platform.windowsX64": "Windows (x64)",
   "download.platform.linuxDeb": "Linux (x64)",
   "download.platform.linuxRpm": "Linux (aarch64)",
+  "download.platform.note":
+    "* Due to certain constraints, only these platforms are supported",
 
   "enterprise.title": "Parashell :: Enterprise solutions for your organisation",
   "enterprise.meta.description": "Contact Parashell for enterprise solutions",
