@@ -112,6 +112,176 @@ def _install_exception_hooks(sentry_sdk) -> None:
         threading.excepthook = _thread_excepthook
 
 
+class _SentryTransportNoiseFilter(logging.Filter):
+    def __init__(self, host: str) -> None:
+        super().__init__()
+        self.sentry_host = host
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:
+            return True
+        return self.sentry_host not in message
+
+
+def _silence_transport_noise() -> None:
+    from urllib.parse import urlparse
+
+    host = urlparse(SENTRY_DSN).hostname
+    if not host:
+        return
+    transport_logger = logging.getLogger("urllib3.connectionpool")
+    for existing in transport_logger.filters:
+        if getattr(existing, "sentry_host", None) == host:
+            return
+    transport_logger.addFilter(_SentryTransportNoiseFilter(host))
+
+
+def _spool_directory() -> str:
+    import os
+
+    base = (
+        os.environ.get("PARASHELL_TELEMETRY_SPOOL")
+        or os.environ.get("LOCALAPPDATA")
+        or os.environ.get("XDG_CACHE_HOME")
+        or os.path.join(os.path.expanduser("~"), ".cache")
+    )
+    path = os.path.join(base, "parashell", "sentry-spool")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+try:
+    from sentry_sdk.envelope import Envelope as _Envelope
+    from sentry_sdk.transport import HttpTransport as _HttpTransport
+except Exception:
+    _Envelope = None
+    _HttpTransport = None
+
+
+if _HttpTransport is not None and _Envelope is not None:
+
+    class _SpoolingHttpTransport(_HttpTransport):
+        MAX_SPOOLED_ENVELOPES = 256
+
+        def __init__(self, options):
+            super().__init__(options)
+            self._spool_lock = threading.Lock()
+            try:
+                self._spool_dir = _spool_directory()
+            except Exception:
+                self._spool_dir = None
+            if self._spool_dir is not None:
+                try:
+                    self._worker.submit(self._flush_spool)
+                except Exception:
+                    pass
+
+        def _send_envelope(self, envelope):
+            try:
+                super()._send_envelope(envelope)
+            except Exception:
+                self._spool_envelope(envelope)
+                return None
+            self._flush_spool()
+            return None
+
+        def _contains_event(self, envelope) -> bool:
+            for item in envelope.items:
+                if item.type == "event":
+                    return True
+            return False
+
+        def _spooled_files(self):
+            import os
+
+            if not self._spool_dir:
+                return []
+            try:
+                names = [
+                    name
+                    for name in os.listdir(self._spool_dir)
+                    if name.endswith(".envelope")
+                ]
+            except OSError:
+                return []
+            names.sort()
+            return [os.path.join(self._spool_dir, name) for name in names]
+
+        def _spool_envelope(self, envelope) -> None:
+            import io
+            import os
+            import time
+            import uuid
+
+            if not self._spool_dir or not self._contains_event(envelope):
+                return
+
+            existing = self._spooled_files()
+            overflow = len(existing) - (self.MAX_SPOOLED_ENVELOPES - 1)
+            for stale in existing[: max(overflow, 0)]:
+                try:
+                    os.unlink(stale)
+                except OSError:
+                    pass
+
+            buffer = io.BytesIO()
+            try:
+                envelope.serialize_into(buffer)
+            except Exception:
+                return
+
+            name = "%d-%s.envelope" % (time.time_ns(), uuid.uuid4().hex)
+            final_path = os.path.join(self._spool_dir, name)
+            temp_path = final_path + ".tmp"
+            try:
+                with open(temp_path, "wb") as handle:
+                    handle.write(buffer.getvalue())
+                os.replace(temp_path, final_path)
+            except OSError:
+                try:
+                    os.unlink(temp_path)
+                except OSError:
+                    pass
+
+        def _flush_spool(self) -> None:
+            import os
+
+            if not self._spool_dir:
+                return
+            if not self._spool_lock.acquire(blocking=False):
+                return
+            try:
+                for path in self._spooled_files():
+                    try:
+                        with open(path, "rb") as handle:
+                            data = handle.read()
+                    except OSError:
+                        continue
+                    try:
+                        envelope = _Envelope.deserialize(data)
+                    except Exception:
+                        try:
+                            os.unlink(path)
+                        except OSError:
+                            pass
+                        continue
+                    try:
+                        _HttpTransport._send_envelope(self, envelope)
+                    except Exception:
+                        return
+                    try:
+                        os.unlink(path)
+                    except OSError:
+                        pass
+            finally:
+                self._spool_lock.release()
+
+else:
+    _SpoolingHttpTransport = None
+
+
 def install(component: str) -> bool:
     global _initialized, _enabled
 
@@ -145,29 +315,34 @@ def install(component: str) -> bool:
             _enabled = False
             return False
 
+        init_kwargs = dict(
+            dsn=SENTRY_DSN,
+            release=_release_name(),
+            environment=_environment_name(),
+            integrations=[
+                LoggingIntegration(
+                    level=logging.INFO,
+                    event_level=logging.ERROR,
+                )
+            ],
+            traces_sample_rate=TRACES_SAMPLE_RATE,
+            max_breadcrumbs=MAX_BREADCRUMBS,
+            attach_stacktrace=True,
+            send_default_pii=False,
+            auto_enabling_integrations=False,
+        )
+        if _SpoolingHttpTransport is not None:
+            init_kwargs["transport"] = _SpoolingHttpTransport
+
         try:
-            sentry_sdk.init(
-                dsn=SENTRY_DSN,
-                release=_release_name(),
-                environment=_environment_name(),
-                integrations=[
-                    LoggingIntegration(
-                        level=logging.INFO,
-                        event_level=logging.ERROR,
-                    )
-                ],
-                traces_sample_rate=TRACES_SAMPLE_RATE,
-                max_breadcrumbs=MAX_BREADCRUMBS,
-                attach_stacktrace=True,
-                send_default_pii=False,
-                auto_enabling_integrations=False,
-            )
+            sentry_sdk.init(**init_kwargs)
         except Exception:
             _enabled = False
             return False
 
         _apply_component_tags(sentry_sdk)
         _install_exception_hooks(sentry_sdk)
+        _silence_transport_noise()
         sentry_sdk.add_breadcrumb(
             category="parashell.module",
             message="%s initialised" % component,
