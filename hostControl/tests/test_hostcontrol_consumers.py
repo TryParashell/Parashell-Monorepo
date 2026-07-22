@@ -43,6 +43,13 @@ MODULE_SERVICE_CALLERS = {
     "auth_config": REPO_ROOT / "modules" / "src" / "auth" / "auth_config.py",
     "agent_init_gui": REPO_ROOT / "modules" / "src" / "agent" / "InitGui.py",
 }
+MODULE_POLICY_ENGINES = {
+    "bridge_frozen_control": REPO_ROOT
+    / "modules"
+    / "src"
+    / "bridge"
+    / "frozen_control.py",
+}
 PREINIT_GATES = {
     "bridge_init": REPO_ROOT / "modules" / "src" / "bridge" / "Init.py",
     "bridge_init_gui": REPO_ROOT / "modules" / "src" / "bridge" / "InitGui.py",
@@ -297,6 +304,10 @@ class DownstreamServiceCallerTests(unittest.TestCase):
             *(
                 path.relative_to(REPO_ROOT).as_posix()
                 for path in PREINIT_GATES.values()
+            ),
+            *(
+                path.relative_to(REPO_ROOT).as_posix()
+                for path in MODULE_POLICY_ENGINES.values()
             ),
             AGENT_UI_CONSUMER.relative_to(REPO_ROOT).as_posix(),
         }
