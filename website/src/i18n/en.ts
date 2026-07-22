@@ -87,6 +87,7 @@ export const dict = {
     "Available in Beta for macOS, Windows, and Linux",
   "download.hero.title": "Download Parashell",
   "download.hero.button": "Download for {{os}}",
+  "download.version": "Latest version {{version}}",
   "download.section.desktop": "Parashell Desktop",
   "download.action.download": "Download",
   "download.platform.macosAppleSilicon": "macOS (Apple Silicon)",

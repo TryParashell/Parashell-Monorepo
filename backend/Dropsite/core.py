@@ -43,6 +43,13 @@ class ReleaseVersion(BaseModel):
         return f"{self.major}.{self.minor}.{self.patch}"
 
 
+class ReleaseAsset(BaseModel):
+    name: str
+    download_url: str
+    size: int | None
+    content_type: str | None
+
+
 class ReleaseInfo(BaseModel):
     version: str
     major: int
@@ -57,6 +64,7 @@ class ReleaseInfo(BaseModel):
     download_url: str
     asset_name: str | None
     asset_size: int | None
+    assets: list[ReleaseAsset]
 
 
 class UpdateDecision(BaseModel):
@@ -121,6 +129,37 @@ def _select_download_url(document: dict) -> tuple[str, str | None, int | None]:
     return fallback, None, None
 
 
+def _collect_assets(document: dict) -> list[ReleaseAsset]:
+    assets = document.get("assets")
+    if not isinstance(assets, list):
+        return []
+    collected: list[ReleaseAsset] = []
+    for asset in assets:
+        if not isinstance(asset, dict):
+            continue
+        name = asset.get("name")
+        url = asset.get("browser_download_url")
+        if not isinstance(name, str) or not name:
+            continue
+        if not isinstance(url, str) or not url:
+            continue
+        size = asset.get("size")
+        content_type = asset.get("content_type")
+        collected.append(
+            ReleaseAsset(
+                name=name,
+                download_url=url,
+                size=size if isinstance(size, int) else None,
+                content_type=(
+                    content_type
+                    if isinstance(content_type, str) and content_type
+                    else None
+                ),
+            )
+        )
+    return collected
+
+
 def build_release_info(document: dict) -> ReleaseInfo:
     if not isinstance(document, dict):
         raise DropsiteError(502, "GitHub returned an unexpected response")
@@ -152,6 +191,7 @@ def build_release_info(document: dict) -> ReleaseInfo:
         download_url=download_url,
         asset_name=asset_name,
         asset_size=asset_size,
+        assets=_collect_assets(document),
     )
 
 

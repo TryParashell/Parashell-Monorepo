@@ -9,6 +9,15 @@ import { useI18n } from "~/context/i18n";
 import { useLanguage } from "~/context/language";
 import type { DownloadPlatform } from "./types";
 
+interface LatestRelease {
+  available: boolean;
+  version?: string;
+  tag?: string;
+  htmlUrl?: string;
+  publishedAt?: string | null;
+  downloads?: Record<DownloadPlatform, string | null>;
+}
+
 type OS = "macOS" | "Windows" | "Linux" | null;
 
 function detectOS(): OS {
@@ -120,10 +129,23 @@ export default function Download() {
   const i18n = useI18n();
   const language = useLanguage();
   const [detectedOS, setDetectedOS] = createSignal<OS>(null);
+  const [release, setRelease] = createSignal<LatestRelease | null>(null);
 
   onMount(() => {
     setDetectedOS(detectOS());
+    fetch("/api/latest-release")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: LatestRelease | null) => {
+        if (data?.available) setRelease(data);
+      })
+      .catch(() => {});
   });
+
+  function hrefForPlatform(platform: DownloadPlatform) {
+    const direct = release()?.downloads?.[platform];
+    if (direct) return direct;
+    return language.route(getDownloadHref(platform));
+  }
 
   return (
     <main data-page="download">
@@ -138,11 +160,16 @@ export default function Download() {
             <div data-component="hero-text">
               <h1>{i18n.t("download.hero.title")}</h1>
               <p>{i18n.t("download.meta.description")}</p>
+              <Show when={release()?.version}>
+                {(version) => (
+                  <p data-slot="version">
+                    {i18n.t("download.version", { version: version() })}
+                  </p>
+                )}
+              </Show>
               <Show when={detectedOS()}>
                 <a
-                  href={language.route(
-                    getDownloadHref(getDownloadPlatform(detectedOS())),
-                  )}
+                  href={hrefForPlatform(getDownloadPlatform(detectedOS()))}
                   data-component="download-button"
                 >
                   <IconDownload />
@@ -165,7 +192,7 @@ export default function Download() {
                   <span>{i18n.t("download.platform.macosAppleSilicon")}</span>
                 </div>
                 <a
-                  href={language.route(getDownloadHref("darwin-aarch64"))}
+                  href={hrefForPlatform("darwin-aarch64")}
                   data-component="action-button"
                 >
                   {i18n.t("download.action.download")}
@@ -179,7 +206,7 @@ export default function Download() {
                   <span>{i18n.t("download.platform.windowsX64")}</span>
                 </div>
                 <a
-                  href={language.route(getDownloadHref("windows-x64"))}
+                  href={hrefForPlatform("windows-x64")}
                   data-component="action-button"
                 >
                   {i18n.t("download.action.download")}
@@ -193,7 +220,7 @@ export default function Download() {
                   <span>{i18n.t("download.platform.linuxDeb")}</span>
                 </div>
                 <a
-                  href={language.route(getDownloadHref("linux-x64"))}
+                  href={hrefForPlatform("linux-x64")}
                   data-component="action-button"
                 >
                   {i18n.t("download.action.download")}
@@ -207,7 +234,7 @@ export default function Download() {
                   <span>{i18n.t("download.platform.linuxRpm")}</span>
                 </div>
                 <a
-                  href={language.route(getDownloadHref("linux-aarch64"))}
+                  href={hrefForPlatform("linux-aarch64")}
                   data-component="action-button"
                 >
                   {i18n.t("download.action.download")}

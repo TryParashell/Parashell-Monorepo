@@ -1,5 +1,6 @@
 import type { APIEvent } from "@solidjs/start/server";
 import type { DownloadPlatform } from "../types";
+import { assetUrlForPlatform, fetchLatestRelease } from "~/lib/dropsite";
 
 const assetNames: Record<string, string> = {
   "darwin-aarch64": "parashell-desktop-mac-arm64.dmg",
@@ -23,6 +24,19 @@ function releaseBase(channel: string) {
 export async function GET({ params: { platform, channel } }: APIEvent) {
   const assetName = assetNames[platform];
   if (!assetName) return new Response(null, { status: 404 });
+
+  if (channel === "stable") {
+    const release = await fetchLatestRelease();
+    if (release) {
+      const assetUrl = assetUrlForPlatform(
+        release,
+        platform as DownloadPlatform,
+      );
+      if (assetUrl) {
+        return Response.redirect(assetUrl, 302);
+      }
+    }
+  }
 
   const resp = await fetch(`${releaseBase(channel)}/${assetName}`);
 

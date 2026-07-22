@@ -105,6 +105,70 @@ def test_build_release_info_prefers_windows_installer_asset():
     assert info.prerelease is False
 
 
+def test_build_release_info_exposes_all_binary_and_non_binary_assets():
+    info = core.build_release_info(release_document())
+    names = [asset.name for asset in info.assets]
+    assert names == [
+        "Parashell_2.3.4-Windows-x86_64-installer-1.exe",
+        "Parashell-2.3.4-Linux.AppImage",
+    ]
+    windows = info.assets[0]
+    assert windows.download_url == "https://github.test/download/installer.exe"
+    assert windows.size == 123456
+
+
+def test_build_release_info_assets_skip_malformed_entries():
+    document = release_document(
+        assets=[
+            {"name": "good.exe", "browser_download_url": "https://x/good.exe"},
+            {"name": "", "browser_download_url": "https://x/blank.exe"},
+            {"name": "nourl.dmg"},
+            "not-a-dict",
+        ]
+    )
+    info = core.build_release_info(document)
+    assert [asset.name for asset in info.assets] == ["good.exe"]
+    assert info.assets[0].size is None
+    assert info.assets[0].content_type is None
+
+
+def test_build_release_info_assets_empty_without_assets():
+    info = core.build_release_info(release_document(assets=[]))
+    assert info.assets == []
+
+
+def _real_release_assets(tag: str = "1.0.0") -> list[dict]:
+    base = "https://github.test/download"
+    names = [
+        f"parashell_source_{tag}.tar.gz",
+        f"parashell_source_{tag}.tar.gz-SHA256.txt",
+        f"Parashell_{tag}-Windows-x86_64.7z",
+        f"Parashell_{tag}-Windows-x86_64.7z-SHA256.txt",
+        f"Parashell_{tag}-Windows-x86_64-installer.exe",
+        f"Parashell_{tag}-Windows-x86_64-installer.exe-SHA256.txt",
+        f"Parashell_{tag}-macOS11-arm64.dmg",
+        f"Parashell_{tag}-macOS11-arm64.dmg-SHA256.txt",
+        f"Parashell_{tag}-macOS15-arm64.dmg",
+        f"Parashell_{tag}-macOS15-arm64.dmg-SHA256.txt",
+        f"Parashell_{tag}-Linux-x86_64.AppImage",
+        f"Parashell_{tag}-Linux-x86_64.AppImage.zsync",
+        f"Parashell_{tag}-Linux-x86_64.AppImage-SHA256.txt",
+    ]
+    return [{"name": name, "browser_download_url": f"{base}/{name}"} for name in names]
+
+
+def test_real_release_naming_selects_windows_installer_as_download_url():
+    document = release_document(tag_name="1.0.0", assets=_real_release_assets())
+    info = core.build_release_info(document)
+    assert info.download_url.endswith("Parashell_1.0.0-Windows-x86_64-installer.exe")
+    assert info.asset_name == "Parashell_1.0.0-Windows-x86_64-installer.exe"
+    exposed = {asset.name for asset in info.assets}
+    assert "Parashell_1.0.0-Windows-x86_64-installer.exe" in exposed
+    assert "Parashell_1.0.0-macOS11-arm64.dmg" in exposed
+    assert "Parashell_1.0.0-Linux-x86_64.AppImage" in exposed
+    assert "parashell_source_1.0.0.tar.gz" in exposed
+
+
 def test_build_release_info_falls_back_to_non_installer_binary():
     document = release_document(
         assets=[
