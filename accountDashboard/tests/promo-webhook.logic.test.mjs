@@ -243,4 +243,38 @@ describe("stripe webhook billing.credit_grant wiring", () => {
     assert.equal(res.status, 200);
     assert.equal(calls.voidPromoGrant.length, 0);
   });
+
+  it("expires the lot when a promotional grant reaches its expiry", async () => {
+    eventState.event = creditGrantEvent("billing.credit_grant.updated", {
+      id: "credgr_EXP01",
+      customer: "cus_promoCUSTOMER1",
+      category: "promotional",
+      amount: { type: "monetary", monetary: { value: 1000, currency: "usd" } },
+      expires_at: 1000,
+      voided_at: null,
+    });
+    const res = await route.POST(request());
+    assert.equal(res.status, 200);
+    assert.equal(calls.voidPromoGrant.length, 1);
+    assert.equal(calls.voidPromoGrant[0].creditGrantId, "credgr_EXP01");
+    assert.equal(calls.voidPromoGrant[0].metadata.reason, "expired");
+    assert.equal(calls.grantPromoCredits.length, 0);
+  });
+
+  it("expires the lot when a paid grant is expired via the api", async () => {
+    eventState.event = creditGrantEvent("billing.credit_grant.updated", {
+      id: "credgr_PAIDEXP",
+      customer: "cus_promoCUSTOMER1",
+      category: "paid",
+      amount: { type: "monetary", monetary: { value: 1000, currency: "usd" } },
+      expires_at: 1000,
+      voided_at: null,
+    });
+    const res = await route.POST(request());
+    assert.equal(res.status, 200);
+    assert.equal(calls.voidPaidGrant.length, 1);
+    assert.equal(calls.voidPaidGrant[0].creditGrantId, "credgr_PAIDEXP");
+    assert.equal(calls.voidPaidGrant[0].metadata.reason, "expired");
+    assert.equal(calls.voidPromoGrant.length, 0);
+  });
 });

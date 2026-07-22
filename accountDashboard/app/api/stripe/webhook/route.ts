@@ -305,13 +305,24 @@ async function handleCreditGrantCreated(
   await grantPromoCredits(grantParams);
 }
 
+function grantHasExpired(grant: Stripe.Billing.CreditGrant): boolean {
+  return (
+    typeof grant.expires_at === "number" &&
+    grant.expires_at > 0 &&
+    grant.expires_at * 1000 <= Date.now()
+  );
+}
+
 async function handleCreditGrantUpdated(
   grant: Stripe.Billing.CreditGrant,
 ): Promise<void> {
-  if (!grant.voided_at) {
+  if (grant.category !== "promotional" && grant.category !== "paid") {
     return;
   }
-  if (grant.category !== "promotional" && grant.category !== "paid") {
+
+  const voided = Boolean(grant.voided_at);
+  const expired = grantHasExpired(grant);
+  if (!voided && !expired) {
     return;
   }
 
@@ -323,7 +334,10 @@ async function handleCreditGrantUpdated(
   const voidParams = {
     stripeCustomerId: customerId,
     creditGrantId: grant.id,
-    metadata: { name: grant.name ?? null },
+    metadata: {
+      name: grant.name ?? null,
+      reason: voided ? "voided" : "expired",
+    },
   };
 
   if (grant.category === "paid") {
