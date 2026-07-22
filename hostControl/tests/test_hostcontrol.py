@@ -36,6 +36,7 @@ EXPECTED_SERVICES = (
     "rec",
     "hub",
     "obs",
+    "drp",
     "bdg",
 )
 EXPECTED_SERVICE_FIELDS = {
@@ -44,6 +45,7 @@ EXPECTED_SERVICE_FIELDS = {
     "elo": ("name", "desc", "host", "ver"),
     "img": ("name", "desc", "host", "ver"),
     "obs": ("name", "desc", "host", "ver", "extra_data"),
+    "drp": ("name", "desc", "host", "ver", "extra_data"),
     "api": ("name", "desc", "host", "ver", "extra_data"),
     "rec": ("name", "desc", "host", "ver", "extra_data"),
     "wos": ("name", "desc", "host", "ver", "extra_data"),
@@ -56,6 +58,7 @@ EXPECTED_EXTRA_FIELDS = {
     "rec": ("report_path",),
     "hub": ("gather_path", "article_path", "fetch_path", "search_path"),
     "obs": ("toolWhitelist",),
+    "drp": ("latest_path", "check_path"),
     "wos": (
         "client_id",
         "api_base",
@@ -150,6 +153,8 @@ class HostControlTestCase(unittest.TestCase):
                     "callback_path",
                     "mecontrol_path",
                     "setup_path",
+                    "latest_path",
+                    "check_path",
                 } & set(extra):
                     if not isinstance(extra.get(path_field), str) or not PATH_RE.match(
                         extra[path_field]
@@ -552,6 +557,8 @@ for svc, field in (
     ("wos", "callback_path"),
     ("app", "mecontrol_path"),
     ("app", "setup_path"),
+    ("drp", "latest_path"),
+    ("drp", "check_path"),
 ):
     add_test(
         UrlAndHostSafetyTests,
@@ -627,6 +634,11 @@ class SchemaFileContractTests(HostControlTestCase):
         extra = self.schema["$defs"]["observerService"]["properties"]["extra_data"]
         self.assertIs(extra["additionalProperties"], False)
         self.assertEqual(list(EXPECTED_EXTRA_FIELDS["obs"]), extra["required"])
+
+    def test_schema_dropsite_extra_data_contract_is_closed(self) -> None:
+        extra = self.schema["$defs"]["dropsiteService"]["properties"]["extra_data"]
+        self.assertIs(extra["additionalProperties"], False)
+        self.assertEqual(list(EXPECTED_EXTRA_FIELDS["drp"]), extra["required"])
 
     def test_schema_observer_tool_whitelist_is_unique_non_empty_string_array(
         self,

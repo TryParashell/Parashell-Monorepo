@@ -1,0 +1,46 @@
+name: Dropsite Tests
+
+on:
+#  pull_request:
+#    branches:
+#      - main
+#    paths:
+#      - "backend/Dropsite/**"
+#      - "tests/backend/Dropsite/**"
+#      - ".github/workflows/dropsite-tests.yml"
+#  push:
+#    branches:
+#      - main
+#    paths:
+#      - "backend/Dropsite/**"
+#      - "tests/backend/Dropsite/**"
+#      - ".github/workflows/dropsite-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  dropsite-test-suite:
+    name: Dropsite test suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install dependencies
+        working-directory: backend/Dropsite
+        run: uv sync --frozen
+
+      - name: Compile Dropsite sources and tests
+        run: python -m compileall -q backend/Dropsite tests/backend/Dropsite
+
+      - name: Run Dropsite tests
+        run: uv run --project backend/Dropsite pytest tests/backend/Dropsite -q --strict-markers --strict-config

@@ -60,6 +60,16 @@
         "toolWhitelist": ["report_issue", "suggest_feature"]
       }
     },
+    "drp": {
+      "name": "dropsite",
+      "desc": "GitHub release autoupdate feed for the desktop installers",
+      "host": "api8.parashell.cloud",
+      "ver": 0,
+      "extra_data": {
+        "latest_path": "/latest",
+        "check_path": "/check"
+      }
+    },
     "wos": {
       "name": "oauth",
       "desc": "WorkOS Auth",

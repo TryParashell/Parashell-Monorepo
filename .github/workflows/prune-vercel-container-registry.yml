@@ -54,6 +54,8 @@ jobs:
             secret_prefix: HUBBLE_CD
           - service: Observer
             secret_prefix: OBSERVER_CD
+          - service: Dropsite
+            secret_prefix: DROPSITE_CD
     env:
       API_CD_VERCEL_TOKEN: ${{ secrets.API_CD_VERCEL_TOKEN }}
       API_CD_VERCEL_ORG_ID: ${{ secrets.API_CD_VERCEL_ORG_ID }}
@@ -73,6 +75,9 @@ jobs:
       OBSERVER_CD_VERCEL_TOKEN: ${{ secrets.OBSERVER_CD_VERCEL_TOKEN }}
       OBSERVER_CD_VERCEL_ORG_ID: ${{ secrets.OBSERVER_CD_VERCEL_ORG_ID }}
       OBSERVER_CD_VERCEL_PROJECT_ID: ${{ secrets.OBSERVER_CD_VERCEL_PROJECT_ID }}
+      DROPSITE_CD_VERCEL_TOKEN: ${{ secrets.DROPSITE_CD_VERCEL_TOKEN }}
+      DROPSITE_CD_VERCEL_ORG_ID: ${{ secrets.DROPSITE_CD_VERCEL_ORG_ID }}
+      DROPSITE_CD_VERCEL_PROJECT_ID: ${{ secrets.DROPSITE_CD_VERCEL_PROJECT_ID }}
     steps:
       - name: Set up Node
         uses: actions/setup-node@v5
@@ -121,6 +126,11 @@ jobs:
               VERCEL_TOKEN="${OBSERVER_CD_VERCEL_TOKEN:-}"
               VERCEL_ORG_ID="${OBSERVER_CD_VERCEL_ORG_ID:-}"
               VERCEL_PROJECT_ID="${OBSERVER_CD_VERCEL_PROJECT_ID:-}"
+              ;;
+            DROPSITE_CD)
+              VERCEL_TOKEN="${DROPSITE_CD_VERCEL_TOKEN:-}"
+              VERCEL_ORG_ID="${DROPSITE_CD_VERCEL_ORG_ID:-}"
+              VERCEL_PROJECT_ID="${DROPSITE_CD_VERCEL_PROJECT_ID:-}"
               ;;
             *)
               echo "Unknown backend service '$SERVICE'" >&2

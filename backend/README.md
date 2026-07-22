@@ -42,6 +42,9 @@ Doppler should sync these values to GitHub Actions repository secrets:
 - `OBSERVER_CD_VERCEL_TOKEN`
 - `OBSERVER_CD_VERCEL_ORG_ID`
 - `OBSERVER_CD_VERCEL_PROJECT_ID`
+- `DROPSITE_CD_VERCEL_TOKEN`
+- `DROPSITE_CD_VERCEL_ORG_ID`
+- `DROPSITE_CD_VERCEL_PROJECT_ID`
 
 Use project-scoped Vercel tokens when possible. The org ID is usually the same
 for all three services if they live under the same Vercel team.
@@ -115,6 +118,22 @@ project must set `PORT=8080`.
   `OR_SITE_URL`, `OR_APP_NAME`, `OPENROUTER_TIMEOUT_SECONDS`
 
 Observer runs as a non-root user, so its Vercel project must set `PORT=8080`.
+
+`backend/Dropsite`:
+
+- `PORT=8080`
+- `GITHUB_REPO` (required, as `owner/name`; the repository whose GitHub
+  releases are published as the desktop autoupdate feed)
+- Optional: `GITHUB_TOKEN` (raises the GitHub release-lookup rate limit),
+  `DROPSITE_CACHE_TTL_SECONDS` (release cache lifetime, defaults to `300`),
+  `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (enable per-IP rate
+  limiting when both are set)
+
+Dropsite serves the public `api8.parashell.cloud` autoupdate feed for the
+desktop installers. Its `GET /latest` and `GET /check` endpoints are
+unauthenticated because the installer has no user session, so they are rate
+limited per client IP instead. Dropsite runs as a non-root user, so its Vercel
+project must set `PORT=8080`.
 
 The WorkOS client id is resolved from HostControl service `wos` extra data
 (`client_id`) for all backend services and must not be configured separately in
