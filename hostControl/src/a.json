@@ -90,6 +90,12 @@
       "host": "3c5180c9d06be2a2a3c035251c3acd1e.r2.cloudflarestorage.com",
       "ver": 0
     },
+    "phw": {
+      "name": "posthog-website",
+      "desc": "POSTHOG (landing page)",
+      "host": "api9.parashell.cloud",
+      "ver": 0
+    },
     "app": {
       "name": "webapp",
       "desc": "Parashell web platform",

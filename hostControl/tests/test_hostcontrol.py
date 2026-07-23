@@ -38,12 +38,14 @@ EXPECTED_SERVICES = (
     "obs",
     "drp",
     "bdg",
+    "phw",
 )
 EXPECTED_SERVICE_FIELDS = {
     "ctx": ("name", "desc", "host", "ver"),
     "eph": ("name", "desc", "host", "ver"),
     "elo": ("name", "desc", "host", "ver"),
     "img": ("name", "desc", "host", "ver"),
+    "phw": ("name", "desc", "host", "ver"),
     "obs": ("name", "desc", "host", "ver", "extra_data"),
     "drp": ("name", "desc", "host", "ver", "extra_data"),
     "api": ("name", "desc", "host", "ver", "extra_data"),

@@ -30,7 +30,8 @@
         "hub",
         "obs",
         "drp",
-        "bdg"
+        "bdg",
+        "phw"
       ],
       "properties": {
         "ctx": {
@@ -68,6 +69,9 @@
         },
         "bdg": {
           "$ref": "#/$defs/bridgeService"
+        },
+        "phw": {
+          "$ref": "#/$defs/plainService"
         }
       }
     }
