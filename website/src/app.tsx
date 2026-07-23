@@ -6,6 +6,7 @@ import "@ibm/plex/css/ibm-plex.css";
 import "./app.css";
 import { LanguageProvider } from "~/context/language";
 import { I18nProvider, useI18n } from "~/context/i18n";
+import { Analytics } from "~/component/analytics";
 import { strip } from "~/lib/language";
 
 function AppMeta() {
@@ -31,6 +32,7 @@ export default function App() {
           <I18nProvider>
             <MetaProvider>
               <AppMeta />
+              <Analytics />
               <Suspense>{props.children}</Suspense>
             </MetaProvider>
           </I18nProvider>
