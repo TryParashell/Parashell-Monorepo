@@ -58,6 +58,33 @@ export default function Home() {
             <img src={mockup} alt={i18n.t("home.hero.title")} />
           </section>
 
+          <section data-component="feature-demo">
+            <div data-slot="section-title">
+              <h3>{i18n.t("home.demo.speedup.title")}</h3>
+              <p>{i18n.t("home.demo.speedup.body")}</p>
+            </div>
+            <img src={demoSpeedup} alt={i18n.t("home.demo.speedup.title")} />
+          </section>
+
+          <section data-component="feature-demo">
+            <div data-slot="section-title">
+              <h3>{i18n.t("home.demo.parametric.title")}</h3>
+              <p>{i18n.t("home.demo.parametric.body")}</p>
+            </div>
+            <img
+              src={demoParametric}
+              alt={i18n.t("home.demo.parametric.title")}
+            />
+          </section>
+
+          <section data-component="feature-demo">
+            <div data-slot="section-title">
+              <h3>{i18n.t("home.demo.suite.title")}</h3>
+              <p>{i18n.t("home.demo.suite.body")}</p>
+            </div>
+            <img src={demoSuite} alt={i18n.t("home.demo.suite.title")} />
+          </section>
+
           <section data-component="what">
             <div data-slot="section-title">
               <h3>{i18n.t("home.what.title")}</h3>
@@ -117,33 +144,6 @@ export default function Home() {
                 />
               </svg>
             </A>
-          </section>
-
-          <section data-component="feature-demo">
-            <div data-slot="section-title">
-              <h3>{i18n.t("home.demo.speedup.title")}</h3>
-              <p>{i18n.t("home.demo.speedup.body")}</p>
-            </div>
-            <img src={demoSpeedup} alt={i18n.t("home.demo.speedup.title")} />
-          </section>
-
-          <section data-component="feature-demo">
-            <div data-slot="section-title">
-              <h3>{i18n.t("home.demo.parametric.title")}</h3>
-              <p>{i18n.t("home.demo.parametric.body")}</p>
-            </div>
-            <img
-              src={demoParametric}
-              alt={i18n.t("home.demo.parametric.title")}
-            />
-          </section>
-
-          <section data-component="feature-demo">
-            <div data-slot="section-title">
-              <h3>{i18n.t("home.demo.suite.title")}</h3>
-              <p>{i18n.t("home.demo.suite.body")}</p>
-            </div>
-            <img src={demoSuite} alt={i18n.t("home.demo.suite.title")} />
           </section>
         </div>
         <Footer />
