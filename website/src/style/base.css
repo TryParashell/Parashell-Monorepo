@@ -2,10 +2,12 @@ html {
   line-height: 1;
   background-color: var(--color-bg);
   color: var(--color-text);
+  overscroll-behavior: none;
 }
 
 body {
   font-family: var(--font-sans);
+  overscroll-behavior: none;
 }
 
 .sr-only {
