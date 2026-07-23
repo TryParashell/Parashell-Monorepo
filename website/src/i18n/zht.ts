@@ -61,15 +61,13 @@ export const dict = {
 
   "home.what.title": "太長不看",
   "home.what.body": "這是 AI 驅動的 CAD，做對了。",
-  "home.what.lsp.title": "大型組合件、零件、物料清單，應有盡有",
-  "home.what.lsp.body": "建立並管理大型組合件、複雜零件、冗長的物料清單等",
-  "home.what.multiSession.title": "模擬",
-  "home.what.multiSession.body": "執行模擬並對結果進行迭代，無需離開你的模型",
+  "home.what.assemblies.title": "大型組合件、零件、物料清單，應有盡有",
+  "home.what.assemblies.body":
+    "建立並管理大型組合件、複雜零件、冗長的物料清單等",
+  "home.what.simulations.title": "模擬",
+  "home.what.simulations.body": "執行模擬並對結果進行迭代，無需離開你的模型",
   "home.what.anyModel.title": "前沿模型",
   "home.what.anyModel.body": "由 Claude 和 ChatGPT 等前沿 AI 模型驅動",
-  "home.what.anyEditor.title": "與你共建",
-  "home.what.anyEditor.body":
-    "Parashell 立志成為你專屬的設計工程師，而不是副駕駛",
   "home.what.parametric.title": "完全參數化",
   "home.what.parametric.body":
     "所有草圖、基本體、變數等都會被保留。我們也討厭啞實體",

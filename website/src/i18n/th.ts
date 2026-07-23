@@ -62,18 +62,16 @@ export const dict = {
 
   "home.what.title": "สรุปสั้น ๆ",
   "home.what.body": "มันคือ CAD ที่ขับเคลื่อนด้วย AI ที่ทำได้อย่างถูกต้อง",
-  "home.what.lsp.title": "ชุดประกอบขนาดใหญ่ ชิ้นส่วน BOM และอื่น ๆ อีกมากมาย",
-  "home.what.lsp.body":
+  "home.what.assemblies.title":
+    "ชุดประกอบขนาดใหญ่ ชิ้นส่วน BOM และอื่น ๆ อีกมากมาย",
+  "home.what.assemblies.body":
     "สร้างและจัดการชุดประกอบขนาดใหญ่ ชิ้นส่วนที่ซับซ้อน BOM ที่ยาว และอื่น ๆ",
-  "home.what.multiSession.title": "การจำลอง",
-  "home.what.multiSession.body":
+  "home.what.simulations.title": "การจำลอง",
+  "home.what.simulations.body":
     "เรียกใช้การจำลองและทำซ้ำกับผลลัพธ์โดยไม่ต้องออกจากโมเดลของคุณ",
   "home.what.anyModel.title": "โมเดลล้ำสมัย",
   "home.what.anyModel.body":
     "ขับเคลื่อนด้วยโมเดล AI ล้ำสมัยอย่าง Claude และ ChatGPT",
-  "home.what.anyEditor.title": "สร้างไปพร้อมกับคุณ",
-  "home.what.anyEditor.body":
-    "Parashell มุ่งเป็นวิศวกรออกแบบส่วนตัวของคุณ ไม่ใช่ผู้ช่วยนักบิน",
   "home.what.parametric.title": "พาราเมตริกเต็มรูปแบบ",
   "home.what.parametric.body":
     "สเก็ตช์ พรีมิทีฟ ตัวแปร ฯลฯ ทั้งหมดจะถูกเก็บไว้ เราก็เกลียดโซลิดโง่ ๆ เหมือนกัน",

@@ -59,18 +59,15 @@ export const dict = {
 
   "home.what.title": "TL;DR",
   "home.what.body": "It's AI driven CAD, done right.",
-  "home.what.lsp.title": "Large assemblies, parts, BOM, you name it",
-  "home.what.lsp.body":
+  "home.what.assemblies.title": "Large assemblies, parts, BOM, you name it",
+  "home.what.assemblies.body":
     "Create and manage large assemblies, complex parts, lengthy BOMs, and more",
-  "home.what.multiSession.title": "Simulations",
-  "home.what.multiSession.body":
+  "home.what.simulations.title": "Simulations",
+  "home.what.simulations.body":
     "Run simulations and iterate on the results without leaving your model",
   "home.what.anyModel.title": "Frontier models",
   "home.what.anyModel.body":
     "Powered by frontier AI models like Claude and ChatGPT",
-  "home.what.anyEditor.title": "Builds with you",
-  "home.what.anyEditor.body":
-    "Parashell aims to be your very own design engineer, not a copilot",
   "home.what.parametric.title": "Fully parametric",
   "home.what.parametric.body":
     "All of the sketches, primitives, variables, etc are retained. We hate dumb solids too",

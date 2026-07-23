@@ -64,19 +64,16 @@ export const dict = {
 
   "home.what.title": "Kısacası",
   "home.what.body": "Doğru şekilde yapılmış, yapay zeka destekli CAD.",
-  "home.what.lsp.title":
+  "home.what.assemblies.title":
     "Büyük montajlar, parçalar, malzeme listeleri, aklınıza ne gelirse",
-  "home.what.lsp.body":
+  "home.what.assemblies.body":
     "Büyük montajlar, karmaşık parçalar, uzun malzeme listeleri ve daha fazlasını oluşturun ve yönetin",
-  "home.what.multiSession.title": "Simülasyonlar",
-  "home.what.multiSession.body":
+  "home.what.simulations.title": "Simülasyonlar",
+  "home.what.simulations.body":
     "Modelinizden çıkmadan simülasyonlar çalıştırın ve sonuçlar üzerinde yineleme yapın",
   "home.what.anyModel.title": "Öncü modeller",
   "home.what.anyModel.body":
     "Claude ve ChatGPT gibi öncü yapay zeka modelleriyle desteklenir",
-  "home.what.anyEditor.title": "Sizinle birlikte inşa eder",
-  "home.what.anyEditor.body":
-    "Parashell, bir yardımcı pilot değil, size ait bir tasarım mühendisi olmayı hedefler",
   "home.what.parametric.title": "Tamamen parametrik",
   "home.what.parametric.body":
     "Tüm taslaklar, temel şekiller, değişkenler vb. korunur. Biz de aptal katıları sevmiyoruz",

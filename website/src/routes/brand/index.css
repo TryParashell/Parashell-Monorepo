@@ -432,7 +432,7 @@
     }
   }
 
-  a {
+  a:not([data-slot="cta-button"]) {
     color: var(--color-text-strong);
     text-decoration: underline;
     text-underline-offset: 2px;

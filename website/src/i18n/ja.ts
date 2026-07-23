@@ -61,18 +61,15 @@ export const dict = {
 
   "home.what.title": "要するに",
   "home.what.body": "きちんと作られた AI 駆動の CAD です。",
-  "home.what.lsp.title": "大規模アセンブリ、部品、BOM、なんでも",
-  "home.what.lsp.body":
+  "home.what.assemblies.title": "大規模アセンブリ、部品、BOM、なんでも",
+  "home.what.assemblies.body":
     "大規模アセンブリ、複雑な部品、長い BOM などを作成・管理できます",
-  "home.what.multiSession.title": "シミュレーション",
-  "home.what.multiSession.body":
+  "home.what.simulations.title": "シミュレーション",
+  "home.what.simulations.body":
     "モデルを離れることなくシミュレーションを実行し、結果を反復できます",
   "home.what.anyModel.title": "フロンティアモデル",
   "home.what.anyModel.body":
     "Claude や ChatGPT などのフロンティア AI モデルで駆動します",
-  "home.what.anyEditor.title": "あなたと共に構築",
-  "home.what.anyEditor.body":
-    "Parashell はコパイロットではなく、あなた専属の設計エンジニアを目指します",
   "home.what.parametric.title": "完全パラメトリック",
   "home.what.parametric.body":
     "すべてのスケッチ、プリミティブ、変数などが保持されます。私たちもダムソリッドは嫌いです",

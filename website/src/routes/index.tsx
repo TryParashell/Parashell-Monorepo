@@ -92,15 +92,15 @@ export default function Home() {
               <li>
                 <span>[*]</span>
                 <div>
-                  <strong>{i18n.t("home.what.lsp.title")}</strong>{" "}
-                  {i18n.t("home.what.lsp.body")}
+                  <strong>{i18n.t("home.what.assemblies.title")}</strong>{" "}
+                  {i18n.t("home.what.assemblies.body")}
                 </div>
               </li>
               <li>
                 <span>[*]</span>
                 <div>
-                  <strong>{i18n.t("home.what.multiSession.title")}</strong>{" "}
-                  {i18n.t("home.what.multiSession.body")}
+                  <strong>{i18n.t("home.what.simulations.title")}</strong>{" "}
+                  {i18n.t("home.what.simulations.body")}
                 </div>
               </li>
               <li>
@@ -108,13 +108,6 @@ export default function Home() {
                 <div>
                   <strong>{i18n.t("home.what.anyModel.title")}</strong>{" "}
                   {i18n.t("home.what.anyModel.body")}
-                </div>
-              </li>
-              <li>
-                <span>[*]</span>
-                <div>
-                  <strong>{i18n.t("home.what.anyEditor.title")}</strong>{" "}
-                  {i18n.t("home.what.anyEditor.body")}
                 </div>
               </li>
               <li>

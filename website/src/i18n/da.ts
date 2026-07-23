@@ -62,18 +62,16 @@ export const dict = {
 
   "home.what.title": "Kort fortalt",
   "home.what.body": "Det er AI-drevet CAD, gjort rigtigt.",
-  "home.what.lsp.title": "Store samlinger, dele, styklister, you name it",
-  "home.what.lsp.body":
+  "home.what.assemblies.title":
+    "Store samlinger, dele, styklister, you name it",
+  "home.what.assemblies.body":
     "Opret og administrér store samlinger, komplekse dele, lange styklister og mere",
-  "home.what.multiSession.title": "Simuleringer",
-  "home.what.multiSession.body":
+  "home.what.simulations.title": "Simuleringer",
+  "home.what.simulations.body":
     "Kør simuleringer og itererér over resultaterne uden at forlade din model",
   "home.what.anyModel.title": "Frontier-modeller",
   "home.what.anyModel.body":
     "Drevet af frontier-AI-modeller som Claude og ChatGPT",
-  "home.what.anyEditor.title": "Bygger sammen med dig",
-  "home.what.anyEditor.body":
-    "Parashell vil være din helt egen designingeniør, ikke en copilot",
   "home.what.parametric.title": "Fuldt parametrisk",
   "home.what.parametric.body":
     "Alle skitser, primitiver, variabler osv. bevares. Vi hader også dumme solids",

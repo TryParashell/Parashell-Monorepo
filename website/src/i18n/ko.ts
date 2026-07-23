@@ -62,18 +62,15 @@ export const dict = {
 
   "home.what.title": "요약",
   "home.what.body": "제대로 만든 AI 기반 CAD입니다.",
-  "home.what.lsp.title": "대형 어셈블리, 부품, BOM 등 무엇이든",
-  "home.what.lsp.body":
+  "home.what.assemblies.title": "대형 어셈블리, 부품, BOM 등 무엇이든",
+  "home.what.assemblies.body":
     "대형 어셈블리, 복잡한 부품, 긴 BOM 등을 생성하고 관리하세요",
-  "home.what.multiSession.title": "시뮬레이션",
-  "home.what.multiSession.body":
+  "home.what.simulations.title": "시뮬레이션",
+  "home.what.simulations.body":
     "모델을 벗어나지 않고 시뮬레이션을 실행하고 결과를 반복 개선하세요",
   "home.what.anyModel.title": "프런티어 모델",
   "home.what.anyModel.body":
     "Claude와 ChatGPT 같은 프런티어 AI 모델로 구동됩니다",
-  "home.what.anyEditor.title": "당신과 함께 만듭니다",
-  "home.what.anyEditor.body":
-    "Parashell은 부조종사가 아니라 당신만의 설계 엔지니어가 되고자 합니다",
   "home.what.parametric.title": "완전 파라메트릭",
   "home.what.parametric.body":
     "모든 스케치, 프리미티브, 변수 등이 유지됩니다. 우리도 멍청한 솔리드를 싫어합니다",

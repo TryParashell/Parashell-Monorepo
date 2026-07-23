@@ -64,18 +64,16 @@ export const dict = {
 
   "home.what.title": "Кратко",
   "home.what.body": "Это CAD на основе ИИ, сделанный правильно.",
-  "home.what.lsp.title": "Большие сборки, детали, спецификации, всё что угодно",
-  "home.what.lsp.body":
+  "home.what.assemblies.title":
+    "Большие сборки, детали, спецификации, всё что угодно",
+  "home.what.assemblies.body":
     "Создавайте и управляйте большими сборками, сложными деталями, длинными спецификациями и многим другим",
-  "home.what.multiSession.title": "Симуляции",
-  "home.what.multiSession.body":
+  "home.what.simulations.title": "Симуляции",
+  "home.what.simulations.body":
     "Запускайте симуляции и дорабатывайте результаты, не покидая модель",
   "home.what.anyModel.title": "Передовые модели",
   "home.what.anyModel.body":
     "На базе передовых ИИ-моделей, таких как Claude и ChatGPT",
-  "home.what.anyEditor.title": "Строит вместе с вами",
-  "home.what.anyEditor.body":
-    "Parashell стремится быть вашим личным инженером-проектировщиком, а не вторым пилотом",
   "home.what.parametric.title": "Полностью параметрический",
   "home.what.parametric.body":
     "Все эскизы, примитивы, переменные и т. д. сохраняются. Мы тоже ненавидим глупые тела",

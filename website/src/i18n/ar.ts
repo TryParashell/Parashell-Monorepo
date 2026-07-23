@@ -66,18 +66,16 @@ export const dict = {
   "home.what.title": "باختصار",
   "home.what.body":
     "إنه تصميم بمساعدة الحاسوب مدعوم بالذكاء الاصطناعي، بشكل صحيح.",
-  "home.what.lsp.title": "تجميعات كبيرة وأجزاء وقوائم مواد وأي شيء تريده",
-  "home.what.lsp.body":
+  "home.what.assemblies.title":
+    "تجميعات كبيرة وأجزاء وقوائم مواد وأي شيء تريده",
+  "home.what.assemblies.body":
     "أنشئ وأدر تجميعات كبيرة وأجزاء معقدة وقوائم مواد طويلة والمزيد",
-  "home.what.multiSession.title": "المحاكاة",
-  "home.what.multiSession.body":
+  "home.what.simulations.title": "المحاكاة",
+  "home.what.simulations.body":
     "شغّل المحاكاة وكرّر على النتائج دون مغادرة نموذجك",
   "home.what.anyModel.title": "النماذج المتقدمة",
   "home.what.anyModel.body":
     "مدعوم بنماذج ذكاء اصطناعي متقدمة مثل Claude وChatGPT",
-  "home.what.anyEditor.title": "يبني معك",
-  "home.what.anyEditor.body":
-    "يهدف Parashell إلى أن يكون مهندس التصميم الخاص بك، وليس مساعدًا آليًا",
   "home.what.parametric.title": "بارامتري بالكامل",
   "home.what.parametric.body":
     "يتم الاحتفاظ بجميع الرسومات والأشكال الأولية والمتغيرات وغيرها. نحن أيضًا نكره المجسمات الغبية",

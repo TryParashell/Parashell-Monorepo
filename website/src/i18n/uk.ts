@@ -63,18 +63,16 @@ export const dict = {
 
   "home.what.title": "Коротко",
   "home.what.body": "Це CAD на основі ШІ, зроблений правильно.",
-  "home.what.lsp.title": "Великі складання, деталі, специфікації, будь-що",
-  "home.what.lsp.body":
+  "home.what.assemblies.title":
+    "Великі складання, деталі, специфікації, будь-що",
+  "home.what.assemblies.body":
     "Створюйте та керуйте великими складаннями, складними деталями, довгими специфікаціями тощо",
-  "home.what.multiSession.title": "Симуляції",
-  "home.what.multiSession.body":
+  "home.what.simulations.title": "Симуляції",
+  "home.what.simulations.body":
     "Запускайте симуляції та ітеруйте результати, не залишаючи модель",
   "home.what.anyModel.title": "Передові моделі",
   "home.what.anyModel.body":
     "На базі передових ШІ-моделей, таких як Claude і ChatGPT",
-  "home.what.anyEditor.title": "Будує разом із вами",
-  "home.what.anyEditor.body":
-    "Parashell прагне бути вашим власним інженером-проєктувальником, а не другим пілотом",
   "home.what.parametric.title": "Повністю параметричний",
   "home.what.parametric.body":
     "Усі ескізи, примітиви, змінні тощо зберігаються. Ми теж ненавидимо дурні тіла",

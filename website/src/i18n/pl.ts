@@ -66,19 +66,16 @@ export const dict = {
 
   "home.what.title": "W skrócie",
   "home.what.body": "To CAD napędzany przez AI, zrobiony dobrze.",
-  "home.what.lsp.title":
+  "home.what.assemblies.title":
     "Duże złożenia, części, listy materiałowe, co tylko chcesz",
-  "home.what.lsp.body":
+  "home.what.assemblies.body":
     "Twórz i zarządzaj dużymi złożeniami, złożonymi częściami, długimi listami materiałowymi i nie tylko",
-  "home.what.multiSession.title": "Symulacje",
-  "home.what.multiSession.body":
+  "home.what.simulations.title": "Symulacje",
+  "home.what.simulations.body":
     "Uruchamiaj symulacje i iteruj wyniki bez opuszczania modelu",
   "home.what.anyModel.title": "Najnowocześniejsze modele",
   "home.what.anyModel.body":
     "Napędzany przez najnowocześniejsze modele AI, takie jak Claude i ChatGPT",
-  "home.what.anyEditor.title": "Buduje razem z Tobą",
-  "home.what.anyEditor.body":
-    "Parashell chce być Twoim własnym inżynierem projektu, a nie drugim pilotem",
   "home.what.parametric.title": "W pełni parametryczny",
   "home.what.parametric.body":
     "Wszystkie szkice, prymitywy, zmienne itd. są zachowywane. My też nienawidzimy głupich brył",

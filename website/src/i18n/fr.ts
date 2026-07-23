@@ -65,19 +65,16 @@ export const dict = {
 
   "home.what.title": "En bref",
   "home.what.body": "C'est de la CAO pilotée par IA, bien faite.",
-  "home.what.lsp.title":
+  "home.what.assemblies.title":
     "Grands assemblages, pièces, nomenclatures, tout ce que vous voulez",
-  "home.what.lsp.body":
+  "home.what.assemblies.body":
     "Créez et gérez de grands assemblages, des pièces complexes, de longues nomenclatures et plus encore",
-  "home.what.multiSession.title": "Simulations",
-  "home.what.multiSession.body":
+  "home.what.simulations.title": "Simulations",
+  "home.what.simulations.body":
     "Lancez des simulations et itérez sur les résultats sans quitter votre modèle",
   "home.what.anyModel.title": "Modèles de pointe",
   "home.what.anyModel.body":
     "Propulsé par des modèles d'IA de pointe comme Claude et ChatGPT",
-  "home.what.anyEditor.title": "Construit avec vous",
-  "home.what.anyEditor.body":
-    "Parashell vise à être votre propre ingénieur de conception, pas un copilote",
   "home.what.parametric.title": "Entièrement paramétrique",
   "home.what.parametric.body":
     "Toutes les esquisses, primitives, variables, etc. sont conservées. Nous aussi, nous détestons les solides bêtes",
