@@ -100,3 +100,23 @@
     height: 1em;
   }
 }
+
+[data-slot="cta-button"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px 8px 10px;
+  border-radius: 4px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  background: var(--color-background-strong);
+  color: var(--color-text-inverted);
+  transition: all 33ms ease-in-out;
+}
+
+[data-slot="cta-button"]:hover {
+  background: color-mix(in srgb, var(--color-bg), var(--color-black) 8%);
+  color: var(--color-text);
+  text-decoration: none;
+}

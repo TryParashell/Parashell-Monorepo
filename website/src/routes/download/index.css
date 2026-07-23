@@ -108,21 +108,9 @@
             text-decoration-thickness: 1px;
           }
           [data-slot="cta-button"] {
-            background: var(--color-background-strong);
-            color: var(--color-text-inverted);
-            padding: 8px 16px;
-            border-radius: 4px;
-            font-weight: 500;
-            text-decoration: none;
-            white-space: nowrap;
-
             @media (max-width: 55rem) {
               display: none;
             }
-          }
-          [data-slot="cta-button"]:hover {
-            background: var(--color-background-strong-hover);
-            text-decoration: none;
           }
         }
       }

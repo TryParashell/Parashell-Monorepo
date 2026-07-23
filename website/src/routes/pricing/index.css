@@ -146,9 +146,11 @@
     background: var(--color-background-strong);
     color: var(--color-text-inverted);
     border-color: var(--color-background-strong);
+    transition: all 33ms ease-in-out;
 
     &:hover {
-      background: var(--color-background-strong-hover);
+      background: color-mix(in srgb, var(--color-bg), var(--color-black) 8%);
+      color: var(--color-text);
     }
   }
 
