@@ -38,17 +38,22 @@ def release_document(**overrides) -> dict:
         "name": "Parashell 2.3.4",
         "body": "Release notes for 2.3.4",
         "published_at": "2026-07-20T12:00:00Z",
-        "html_url": "https://github.test/owner/repo/releases/tag/v2.3.4",
+        "html_url": "https://github.com/owner/repo/releases/tag/v2.3.4",
         "prerelease": False,
         "assets": [
             {
                 "name": "Parashell_2.3.4-Windows-x86_64-installer-1.exe",
-                "browser_download_url": "https://github.test/download/installer.exe",
+                "browser_download_url": "https://github.com/download/Parashell_2.3.4-Windows-x86_64-installer-1.exe",
                 "size": 123456,
             },
             {
+                "name": "Parashell_2.3.4-Windows-x86_64-installer-1.exe-SHA256.txt",
+                "browser_download_url": "https://github.com/download/Parashell_2.3.4-Windows-x86_64-installer-1.exe-SHA256.txt",
+                "size": 128,
+            },
+            {
                 "name": "Parashell-2.3.4-Linux.AppImage",
-                "browser_download_url": "https://github.test/download/app.AppImage",
+                "browser_download_url": "https://github.com/download/app.AppImage",
                 "size": 222,
             },
         ],
@@ -99,9 +104,15 @@ def test_build_release_info_prefers_windows_installer_asset():
     assert info.tag == "v2.3.4"
     assert info.name == "Parashell 2.3.4"
     assert info.notes == "Release notes for 2.3.4"
-    assert info.download_url == "https://github.test/download/installer.exe"
+    assert info.download_url == (
+        "https://github.com/download/Parashell_2.3.4-Windows-x86_64-installer-1.exe"
+    )
+    assert info.checksum_url == (
+        "https://github.com/download/Parashell_2.3.4-Windows-x86_64-installer-1.exe-SHA256.txt"
+    )
     assert info.asset_name == "Parashell_2.3.4-Windows-x86_64-installer-1.exe"
     assert info.asset_size == 123456
+    assert info.installer_build == 1
     assert info.prerelease is False
 
 
@@ -110,35 +121,36 @@ def test_build_release_info_exposes_all_binary_and_non_binary_assets():
     names = [asset.name for asset in info.assets]
     assert names == [
         "Parashell_2.3.4-Windows-x86_64-installer-1.exe",
+        "Parashell_2.3.4-Windows-x86_64-installer-1.exe-SHA256.txt",
         "Parashell-2.3.4-Linux.AppImage",
     ]
     windows = info.assets[0]
-    assert windows.download_url == "https://github.test/download/installer.exe"
+    assert windows.download_url == (
+        "https://github.com/download/Parashell_2.3.4-Windows-x86_64-installer-1.exe"
+    )
     assert windows.size == 123456
 
 
 def test_build_release_info_assets_skip_malformed_entries():
-    document = release_document(
-        assets=[
-            {"name": "good.exe", "browser_download_url": "https://x/good.exe"},
-            {"name": "", "browser_download_url": "https://x/blank.exe"},
-            {"name": "nourl.dmg"},
-            "not-a-dict",
-        ]
-    )
-    info = core.build_release_info(document)
-    assert [asset.name for asset in info.assets] == ["good.exe"]
-    assert info.assets[0].size is None
-    assert info.assets[0].content_type is None
+    assets = release_document()["assets"] + [
+        {"name": "good.exe", "browser_download_url": "https://x/good.exe"},
+        {"name": "", "browser_download_url": "https://x/blank.exe"},
+        {"name": "nourl.dmg"},
+        "not-a-dict",
+    ]
+    info = core.build_release_info(release_document(assets=assets))
+    assert [asset.name for asset in info.assets][-1] == "good.exe"
+    assert info.assets[-1].size is None
+    assert info.assets[-1].content_type is None
 
 
-def test_build_release_info_assets_empty_without_assets():
-    info = core.build_release_info(release_document(assets=[]))
-    assert info.assets == []
+def test_build_release_info_rejects_release_without_assets():
+    with pytest.raises(core.DropsiteError, match="asset list"):
+        core.build_release_info(release_document(assets=None))
 
 
 def _real_release_assets(tag: str = "1.0.0") -> list[dict]:
-    base = "https://github.test/download"
+    base = "https://github.com/download"
     names = [
         f"parashell_source_{tag}.tar.gz",
         f"parashell_source_{tag}.tar.gz-SHA256.txt",
@@ -154,7 +166,14 @@ def _real_release_assets(tag: str = "1.0.0") -> list[dict]:
         f"Parashell_{tag}-Linux-x86_64.AppImage.zsync",
         f"Parashell_{tag}-Linux-x86_64.AppImage-SHA256.txt",
     ]
-    return [{"name": name, "browser_download_url": f"{base}/{name}"} for name in names]
+    return [
+        {
+            "name": name,
+            "browser_download_url": f"{base}/{name}",
+            "size": 123456,
+        }
+        for name in names
+    ]
 
 
 def test_real_release_naming_selects_windows_installer_as_download_url():
@@ -169,41 +188,33 @@ def test_real_release_naming_selects_windows_installer_as_download_url():
     assert "parashell_source_1.0.0.tar.gz" in exposed
 
 
-def test_build_release_info_falls_back_to_non_installer_binary():
+def test_build_release_info_rejects_non_installer_binary():
     document = release_document(
         assets=[
             {
                 "name": "Parashell-2.3.4.msi",
-                "browser_download_url": "https://github.test/download/plain.msi",
+                "browser_download_url": "https://github.com/download/plain.msi",
                 "size": 5,
             }
         ]
     )
-    info = core.build_release_info(document)
-    assert info.download_url == "https://github.test/download/plain.msi"
-    assert info.asset_name == "Parashell-2.3.4.msi"
+    with pytest.raises(core.DropsiteError, match="exact Windows"):
+        core.build_release_info(document)
 
 
-def test_build_release_info_falls_back_to_html_url_without_assets():
-    document = release_document(assets=[])
-    info = core.build_release_info(document)
-    assert info.download_url == document["html_url"]
-    assert info.asset_name is None
-    assert info.asset_size is None
-
-
-def test_build_release_info_ignores_non_binary_assets():
-    document = release_document(
-        assets=[
+def test_build_release_info_rejects_missing_installer_assets():
+    for assets in (
+        [],
+        [
             {
                 "name": "checksums.txt",
-                "browser_download_url": "https://github.test/download/checksums.txt",
+                "browser_download_url": "https://github.com/download/checksums.txt",
                 "size": 5,
             }
-        ]
-    )
-    info = core.build_release_info(document)
-    assert info.download_url == document["html_url"]
+        ],
+    ):
+        with pytest.raises(core.DropsiteError, match="exact Windows"):
+            core.build_release_info(release_document(assets=assets))
 
 
 @pytest.mark.parametrize(
@@ -219,8 +230,8 @@ def test_build_release_info_rejects_missing_tag(document):
         core.build_release_info(document)
 
 
-def test_build_release_info_requires_html_url_when_no_asset():
-    with pytest.raises(core.DropsiteError, match="html_url"):
+def test_build_release_info_requires_exact_installer_without_asset():
+    with pytest.raises(core.DropsiteError, match="exact Windows"):
         core.build_release_info({"tag_name": "v1.0.0", "assets": []})
 
 
@@ -235,7 +246,10 @@ def test_build_release_info_requires_html_url_when_no_asset():
     ],
 )
 def test_is_update_available(current, latest_tag, expected):
-    info = core.build_release_info(release_document(tag_name=latest_tag))
+    version = latest_tag.removeprefix("v")
+    info = core.build_release_info(
+        release_document(tag_name=latest_tag, assets=_real_release_assets(version))
+    )
     assert core.is_update_available(core.parse_version(current), info) is expected
 
 
@@ -432,7 +446,9 @@ def test_latest_endpoint_returns_release(monkeypatch):
     assert response.status_code == 200
     body = response.json()
     assert body["version"] == "2.3.4"
-    assert body["download_url"] == "https://github.test/download/installer.exe"
+    assert body["download_url"] == (
+        "https://github.com/download/Parashell_2.3.4-Windows-x86_64-installer-1.exe"
+    )
     assert body["major"] == 2 and body["minor"] == 3 and body["patch"] == 4
 
 

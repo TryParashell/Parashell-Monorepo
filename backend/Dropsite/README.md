@@ -6,6 +6,13 @@ version information (major, minor, patch, tag, notes, and the Windows installer
 download URL) so the NSIS installer and the desktop app can detect and prompt
 for updates.
 
+Dropsite accepts the current application and installer build version and returns
+only an exact Parashell Windows x86-64 installer. The release must include a
+positive asset size and a matching `<installer>.exe-SHA256.txt` sidecar. The
+response includes the checksum URL and installer build so clients can stage,
+verify, and compare rebuilt installers safely. Releases without this complete
+contract return `502` instead of falling back to another binary or an HTML page.
+
 Responses are cached in-process for a short window to avoid GitHub rate limits,
 and requests are rate limited per client IP when an Upstash Redis backend is
 configured. The endpoints are unauthenticated because they are called by the
@@ -19,7 +26,8 @@ installer, which has no user session.
   release and returns `update_available`, the normalized current version, and
   the latest `ReleaseInfo`.
 
-`current` accepts `1.2.3`, `v1.2.3`, or `1.2` (missing patch is treated as `0`).
+`current` accepts `1.2.3`, `v1.2.3`, `1.2` (missing patch is treated as
+`0`), or `1.2.3.4` where the fourth component is the installer build.
 
 ## Environment
 

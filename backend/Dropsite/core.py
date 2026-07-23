@@ -5,7 +5,7 @@ import re
 import time
 from threading import Lock
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlparse
 from urllib.request import Request as UrlRequest, urlopen
 
 from pydantic import BaseModel
@@ -15,12 +15,16 @@ _HTTP_TIMEOUT = 15
 _USER_AGENT = "PS-Dropsite/0.1.0"
 
 _SEMVER_RE = re.compile(
-    r"(?P<major>\d+)\.(?P<minor>\d+)(?:\.(?P<patch>\d+))?(?:[.\-+](?P<rest>.+))?"
+    r"\A(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)"
+    r"(?:\.(?P<patch>0|[1-9]\d*))?(?:\.(?P<build>0|[1-9]\d*))?"
+    r"(?:-(?P<prerelease>[0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?\Z"
 )
 _WINDOWS_INSTALLER_RE = re.compile(
-    r"(windows|win|x86_64|amd64).*(installer|setup)?.*\.exe$", re.IGNORECASE
+    r"\AParashell_(?P<version>\d+\.\d+\.\d+)-Windows-"
+    r"(?:x86_64|amd64)-installer(?:-(?P<build>\d+))?\.exe\Z",
+    re.IGNORECASE,
 )
-_ASSET_EXTENSIONS = (".exe", ".msi")
+_GITHUB_DOWNLOAD_HOST = "github.com"
 
 
 class DropsiteError(Exception):
@@ -34,13 +38,17 @@ class ReleaseVersion(BaseModel):
     major: int
     minor: int
     patch: int
+    build: int | None
     prerelease: str | None
 
     def as_tuple(self) -> tuple[int, int, int]:
         return (self.major, self.minor, self.patch)
 
     def normalized(self) -> str:
-        return f"{self.major}.{self.minor}.{self.patch}"
+        base = f"{self.major}.{self.minor}.{self.patch}"
+        if self.build is None:
+            return base
+        return f"{base}.{self.build}"
 
 
 class ReleaseAsset(BaseModel):
@@ -55,6 +63,7 @@ class ReleaseInfo(BaseModel):
     major: int
     minor: int
     patch: int
+    installer_build: int
     prerelease: bool
     tag: str
     name: str
@@ -62,8 +71,9 @@ class ReleaseInfo(BaseModel):
     published_at: str | None
     html_url: str
     download_url: str
-    asset_name: str | None
-    asset_size: int | None
+    checksum_url: str
+    asset_name: str
+    asset_size: int
     assets: list[ReleaseAsset]
 
 
@@ -79,54 +89,85 @@ def parse_version(value: str) -> ReleaseVersion:
     cleaned = value.strip()
     if cleaned[:1] in ("v", "V"):
         cleaned = cleaned[1:]
-    match = _SEMVER_RE.match(cleaned)
+    match = _SEMVER_RE.fullmatch(cleaned)
     if match is None:
         raise DropsiteError(422, "version is not a recognizable semantic version")
     patch = match.group("patch")
+    build = match.group("build")
     return ReleaseVersion(
         major=int(match.group("major")),
         minor=int(match.group("minor")),
         patch=int(patch) if patch is not None else 0,
-        prerelease=(match.group("rest") or None),
+        build=int(build) if build is not None else None,
+        prerelease=match.group("prerelease") or None,
     )
 
 
-def _select_download_url(document: dict) -> tuple[str, str | None, int | None]:
+def _is_github_download_url(value: str, expected_name: str) -> bool:
+    parsed = urlparse(value)
+    return (
+        parsed.scheme == "https"
+        and parsed.hostname == _GITHUB_DOWNLOAD_HOST
+        and unquote(parsed.path.rsplit("/", 1)[-1]) == expected_name
+        and not parsed.username
+        and not parsed.password
+        and not parsed.query
+        and not parsed.fragment
+    )
+
+
+def _select_download(
+    document: dict, version: ReleaseVersion
+) -> tuple[str, str, int, int, str]:
     assets = document.get("assets")
-    fallback = document.get("html_url")
-    if not isinstance(fallback, str) or not fallback:
-        raise DropsiteError(502, "GitHub returned a release without an html_url")
+    if not isinstance(assets, list):
+        raise DropsiteError(502, "GitHub release has no asset list")
 
-    if isinstance(assets, list):
-        exe_assets: list[dict] = []
-        other_assets: list[dict] = []
-        for asset in assets:
-            if not isinstance(asset, dict):
-                continue
-            name = asset.get("name")
-            url = asset.get("browser_download_url")
-            if not isinstance(name, str) or not isinstance(url, str) or not url:
-                continue
-            lowered = name.lower()
-            if not lowered.endswith(_ASSET_EXTENSIONS):
-                continue
-            if _WINDOWS_INSTALLER_RE.search(name):
-                exe_assets.append(asset)
-            else:
-                other_assets.append(asset)
+    candidates: list[tuple[int, dict]] = []
+    for asset in assets:
+        if not isinstance(asset, dict):
+            continue
+        name = asset.get("name")
+        url = asset.get("browser_download_url")
+        size = asset.get("size")
+        if not isinstance(name, str) or not isinstance(url, str):
+            continue
+        match = _WINDOWS_INSTALLER_RE.fullmatch(name)
+        if match is None or match.group("version") != version.normalized():
+            continue
+        if not _is_github_download_url(url, name):
+            raise DropsiteError(502, "Windows installer URL is not trusted")
+        if type(size) is not int or size <= 0:
+            raise DropsiteError(502, "Windows installer size is missing or invalid")
+        build_text = match.group("build")
+        candidates.append((int(build_text) if build_text else 1, asset))
 
-        chosen = (
-            exe_assets[0] if exe_assets else (other_assets[0] if other_assets else None)
-        )
-        if chosen is not None:
-            size = chosen.get("size")
-            return (
-                chosen["browser_download_url"],
-                chosen["name"],
-                size if isinstance(size, int) else None,
-            )
+    if not candidates:
+        raise DropsiteError(502, "release has no exact Windows x86-64 installer")
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    installer_build, chosen = candidates[0]
+    if len(candidates) > 1 and candidates[1][0] == installer_build:
+        raise DropsiteError(502, "release has duplicate Windows installer assets")
 
-    return fallback, None, None
+    checksum_name = chosen["name"] + "-SHA256.txt"
+    checksum_urls = [
+        asset.get("browser_download_url")
+        for asset in assets
+        if isinstance(asset, dict) and asset.get("name") == checksum_name
+    ]
+    if len(checksum_urls) != 1 or not isinstance(checksum_urls[0], str):
+        raise DropsiteError(502, "release is missing the Windows installer checksum")
+    checksum_url = checksum_urls[0]
+    if not _is_github_download_url(checksum_url, checksum_name):
+        raise DropsiteError(502, "Windows installer checksum URL is not trusted")
+
+    return (
+        chosen["browser_download_url"],
+        chosen["name"],
+        chosen["size"],
+        installer_build,
+        checksum_url,
+    )
 
 
 def _collect_assets(document: dict) -> list[ReleaseAsset]:
@@ -169,7 +210,13 @@ def build_release_info(document: dict) -> ReleaseInfo:
         raise DropsiteError(502, "GitHub release is missing a tag")
 
     version = parse_version(tag)
-    download_url, asset_name, asset_size = _select_download_url(document)
+    (
+        download_url,
+        asset_name,
+        asset_size,
+        installer_build,
+        checksum_url,
+    ) = _select_download(document, version)
 
     name = document.get("name")
     notes = document.get("body")
@@ -182,6 +229,7 @@ def build_release_info(document: dict) -> ReleaseInfo:
         major=version.major,
         minor=version.minor,
         patch=version.patch,
+        installer_build=installer_build,
         prerelease=bool(prerelease),
         tag=tag.strip(),
         name=name.strip() if isinstance(name, str) and name.strip() else tag.strip(),
@@ -189,6 +237,7 @@ def build_release_info(document: dict) -> ReleaseInfo:
         published_at=published_at if isinstance(published_at, str) else None,
         html_url=html_url if isinstance(html_url, str) and html_url else download_url,
         download_url=download_url,
+        checksum_url=checksum_url,
         asset_name=asset_name,
         asset_size=asset_size,
         assets=_collect_assets(document),
@@ -196,8 +245,12 @@ def build_release_info(document: dict) -> ReleaseInfo:
 
 
 def is_update_available(current: ReleaseVersion, latest: ReleaseInfo) -> bool:
-    latest_tuple = (latest.major, latest.minor, latest.patch)
-    return latest_tuple > current.as_tuple()
+    latest_version = (latest.major, latest.minor, latest.patch)
+    if latest_version != current.as_tuple():
+        return latest_version > current.as_tuple()
+    if current.build is None:
+        return False
+    return latest.installer_build > current.build
 
 
 def fetch_latest_release(repo: str, github_token: str | None) -> dict:
@@ -241,15 +294,14 @@ class ReleaseCache:
         self._expires_at = 0.0
 
     def get(self, loader) -> ReleaseInfo:
-        now = time.monotonic()
         with self._lock:
+            now = time.monotonic()
             if self._value is not None and now < self._expires_at:
                 return self._value
-        info = loader()
-        with self._lock:
+            info = loader()
             self._value = info
             self._expires_at = time.monotonic() + self._ttl
-        return info
+            return info
 
     def clear(self) -> None:
         with self._lock:
