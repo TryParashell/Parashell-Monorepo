@@ -9,6 +9,7 @@ export const dict = {
   "nav.openMenu": "Otwórz menu",
   "nav.getStartedFree": "Zacznij za darmo",
   "nav.account": "Przejdź do konta",
+  "nav.accountButton": "Konto",
   "nav.logoAlt": "Parashell",
 
   "footer.pricing": "Cennik",

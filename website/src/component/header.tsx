@@ -148,11 +148,14 @@ export function Header(props: { hideGetStarted?: boolean }) {
                         href={language.route("/download")}
                         data-slot="cta-button"
                       >
-                        {i18n.t("nav.getStartedFree")}
+                        {i18n.t("nav.free")}
                       </A>
                     </li>
                   </Show>
                 </ul>
+                <a href={config.dashboardUrl} data-slot="mobile-account-button">
+                  {i18n.t("nav.accountButton")}
+                </a>
               </nav>
             </div>
           </Show>

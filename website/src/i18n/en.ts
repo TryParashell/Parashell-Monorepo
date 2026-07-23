@@ -7,6 +7,7 @@ export const dict = {
   "nav.openMenu": "Open menu",
   "nav.getStartedFree": "Get started for free",
   "nav.account": "Go to account",
+  "nav.accountButton": "Account",
   "nav.logoAlt": "Parashell",
 
   "footer.pricing": "Pricing",
