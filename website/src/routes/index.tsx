@@ -1,5 +1,5 @@
 import "./index.css";
-import mockup from "../asset/applem5-mockup.png";
+import mockup from "../asset/demo-1.png";
 import { Title, Meta } from "@solidjs/meta";
 import { A } from "@solidjs/router";
 import { Header } from "~/component/header";

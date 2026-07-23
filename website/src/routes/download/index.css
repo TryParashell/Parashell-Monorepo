@@ -348,6 +348,33 @@
         line-height: 1.6;
       }
 
+      [data-slot="version"] {
+        min-height: 1.4em;
+      }
+
+      [data-component="version-skeleton"] {
+        display: inline-block;
+        width: 12rem;
+        max-width: 100%;
+        height: 1em;
+        border-radius: 4px;
+        vertical-align: middle;
+        background-image: linear-gradient(
+          90deg,
+          var(--color-background-weak) 0%,
+          var(--color-background-weak-hover) 50%,
+          var(--color-background-weak) 100%
+        );
+        background-size: 200% 100%;
+        animation: version-skeleton-shimmer 1.4s ease-in-out infinite;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        [data-component="version-skeleton"] {
+          animation: none;
+        }
+      }
+
       [data-component="download-button"] {
         white-space: nowrap;
         padding: 8px 20px 8px 16px;
@@ -702,5 +729,14 @@
       margin-bottom: 32px;
       line-height: 200%;
     }
+  }
+}
+
+@keyframes version-skeleton-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
   }
 }

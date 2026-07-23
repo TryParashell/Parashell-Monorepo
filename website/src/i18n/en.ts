@@ -15,7 +15,7 @@ export const dict = {
   "legal.terms": "Terms",
 
   "app.meta.description":
-    "Parashell — AI-driven CAD that builds with you, not for you.",
+    "Parashell — AI-driven CAD that doses’t suck.",
 
   "home.title": "Parashell :: AI-driven CAD",
 
@@ -53,9 +53,9 @@ export const dict = {
   "pricing.plan.ultra.feature2": "Fastest inference",
   "pricing.plan.ultra.feature3": "Access to frontier models",
 
-  "home.hero.title": "AI-driven CAD that builds with you, not for you.",
+  "home.hero.title": "AI-driven CAD that doses’t suck.",
   "home.hero.subtitle.a":
-    "Parashell builds large assemblies, runs simulations, and more.",
+    "Parashell is an AI-driven CAD for designing complex parts, assembling them and more.",
 
   "home.what.title": "TL;DR",
   "home.what.body": "It's AI driven CAD, done right.",
@@ -88,6 +88,7 @@ export const dict = {
   "download.hero.title": "Download Parashell",
   "download.hero.button": "Download for {{os}}",
   "download.version": "Latest version {{version}}",
+  "download.version.loading": "Loading latest version",
   "download.section.desktop": "Parashell Desktop",
   "download.action.download": "Download",
   "download.platform.macosAppleSilicon": "macOS (Apple Silicon)",
@@ -99,9 +100,9 @@ export const dict = {
 
   "enterprise.title": "Parashell :: Enterprise solutions for your organisation",
   "enterprise.meta.description": "Contact Parashell for enterprise solutions",
-  "enterprise.hero.title": "Your designs are yours",
+  "enterprise.hero.title": "Design 70x faster",
   "enterprise.hero.body1":
-    "Parashell can operate securely inside your organization with no design or context data stored and no licensing restrictions or ownership claims.",
+    "Parashell can design parts in 5 minutes that would have took a human 6 hours, all while keeping your data inside of your organisation.",
   "enterprise.hero.body2": "Let us know how we can help.",
   "enterprise.form.name.label": "Full name",
   "enterprise.form.name.placeholder": "Jeff Bezos",

@@ -130,6 +130,7 @@ export default function Download() {
   const language = useLanguage();
   const [detectedOS, setDetectedOS] = createSignal<OS>(null);
   const [release, setRelease] = createSignal<LatestRelease | null>(null);
+  const [loading, setLoading] = createSignal(true);
 
   onMount(() => {
     setDetectedOS(detectOS());
@@ -138,7 +139,8 @@ export default function Download() {
       .then((data: LatestRelease | null) => {
         if (data?.available) setRelease(data);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoading(false));
   });
 
   function hrefForPlatform(platform: DownloadPlatform) {
@@ -160,12 +162,28 @@ export default function Download() {
             <div data-component="hero-text">
               <h1>{i18n.t("download.hero.title")}</h1>
               <p>{i18n.t("download.meta.description")}</p>
-              <Show when={release()?.version}>
-                {(version) => (
-                  <p data-slot="version">
-                    {i18n.t("download.version", { version: version() })}
+              <Show
+                when={!loading()}
+                fallback={
+                  <p
+                    data-slot="version"
+                    role="status"
+                    aria-label={i18n.t("download.version.loading")}
+                  >
+                    <span
+                      data-component="version-skeleton"
+                      aria-hidden="true"
+                    />
                   </p>
-                )}
+                }
+              >
+                <Show when={release()?.version}>
+                  {(version) => (
+                    <p data-slot="version">
+                      {i18n.t("download.version", { version: version() })}
+                    </p>
+                  )}
+                </Show>
               </Show>
               <Show when={detectedOS()}>
                 <a
