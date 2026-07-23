@@ -1,9 +1,7 @@
-onlyBuiltDependencies:
-  - esbuild
-  - "@ibm/plex"
-
-ignoredBuiltDependencies:
-  - core-js
+allowBuilds:
+  esbuild: true
+  "@ibm/plex": true
+  core-js: false
 
 minimumReleaseAgeExclude:
   - "@posthog/core@1.45.0"
