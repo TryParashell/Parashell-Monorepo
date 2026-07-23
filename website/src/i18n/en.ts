@@ -14,7 +14,7 @@ export const dict = {
   "legal.privacy": "Privacy",
   "legal.terms": "Terms",
 
-  "app.meta.description": "Parashell — AI-driven CAD that doses’t suck.",
+  "app.meta.description": "Parashell — AI-driven CAD that doesn’t suck.",
 
   "home.title": "Parashell :: AI-driven CAD",
 
@@ -32,7 +32,7 @@ export const dict = {
   "pricing.cta.free": "Sign me up",
   "pricing.plan.hobby.name": "Hobby",
   "pricing.plan.hobby.tagline":
-    "It's free so you can't compain, comes with $5 in monthly credits.",
+    "It's free so you can't complain, comes with $5 in monthly credits.",
   "pricing.plan.hobby.feature1": "$5 in free AI credits per month",
   "pricing.plan.hobby.feature2": "Unlimited CAD usage",
   "pricing.plan.hobby.feature3": "Unlimited dumb & open-source exports",
@@ -52,7 +52,7 @@ export const dict = {
   "pricing.plan.ultra.feature2": "Fastest inference",
   "pricing.plan.ultra.feature3": "Access to frontier models",
 
-  "home.hero.title": "AI-driven CAD that doses’t suck.",
+  "home.hero.title": "AI-driven CAD that doesn’t suck.",
   "home.hero.subtitle.a":
     "Parashell is an AI-driven CAD for designing complex parts, assembling them and more.",
 
@@ -111,7 +111,7 @@ export const dict = {
   "enterprise.meta.description": "Contact Parashell for enterprise solutions",
   "enterprise.hero.title": "Design 70x faster",
   "enterprise.hero.body1":
-    "Parashell can design parts in 5 minutes that would have took a human 6 hours, all while keeping your data inside of your organisation.",
+    "Parashell can design parts in 5 minutes that would have taken a human 6 hours, all while keeping your data inside of your organisation.",
   "enterprise.hero.body2": "Let us know how we can help.",
   "enterprise.form.name.label": "Full name",
   "enterprise.form.name.placeholder": "Jeff Bezos",
