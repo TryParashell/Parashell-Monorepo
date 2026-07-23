@@ -1,21 +1,10 @@
 [data-page="not-found"] {
-  --color-text: hsl(224, 10%, 10%);
-  --color-text-secondary: hsl(224, 7%, 46%);
-  --color-text-dimmed: hsl(224, 6%, 63%);
-  --color-text-inverted: hsl(0, 0%, 100%);
+  --color-text: hsl(0, 0%, 100%);
+  --color-text-secondary: hsl(224, 6%, 66%);
+  --color-text-dimmed: hsl(224, 7%, 46%);
+  --color-text-inverted: hsl(224, 10%, 10%);
 
-  --color-border: hsl(224, 6%, 77%);
-}
-
-[data-page="not-found"] {
-  @media (prefers-color-scheme: dark) {
-    --color-text: hsl(0, 0%, 100%);
-    --color-text-secondary: hsl(224, 6%, 66%);
-    --color-text-dimmed: hsl(224, 7%, 46%);
-    --color-text-inverted: hsl(224, 10%, 10%);
-
-    --color-border: hsl(224, 6%, 36%);
-  }
+  --color-border: hsl(224, 6%, 36%);
 }
 
 [data-page="not-found"] {
@@ -67,17 +56,12 @@
       width: clamp(200px, 85vw, 400px);
     }
 
-    [data-slot="logo dark"] {
+    [data-slot="logo light"] {
       display: none;
     }
 
-    @media (prefers-color-scheme: dark) {
-      [data-slot="logo light"] {
-        display: none;
-      }
-      [data-slot="logo dark"] {
-        display: block;
-      }
+    [data-slot="logo dark"] {
+      display: block;
     }
 
     [data-slot="title"] {

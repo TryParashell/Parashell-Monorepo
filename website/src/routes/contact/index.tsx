@@ -185,7 +185,7 @@ export default function Contact() {
                     <button
                       type="submit"
                       disabled={isSubmitting()}
-                      data-component="submit-button"
+                      data-slot="cta-button"
                     >
                       {isSubmitting()
                         ? i18n.t("enterprise.form.sending")

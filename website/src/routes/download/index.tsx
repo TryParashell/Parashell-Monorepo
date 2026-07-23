@@ -188,7 +188,7 @@ export default function Download() {
               <Show when={detectedOS()}>
                 <a
                   href={hrefForPlatform(getDownloadPlatform(detectedOS()))}
-                  data-component="download-button"
+                  data-slot="cta-button"
                 >
                   <IconDownload />
                   {i18n.t("download.hero.button", { os: detectedOS()! })}

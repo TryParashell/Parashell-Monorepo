@@ -125,7 +125,7 @@ export default function Home() {
                 </div>
               </li>
             </ul>
-            <A href={language.route("/contact")}>
+            <A href={language.route("/contact")} data-slot="cta-button">
               <span>{i18n.t("home.what.readContact")} </span>
               <svg
                 width="24"

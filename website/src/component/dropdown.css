@@ -40,7 +40,7 @@
     border: 1px solid var(--color-border);
     border-radius: var(--border-radius-sm);
     background-color: var(--color-bg);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
     min-width: 160px;
 
     &[data-align="left"] {
@@ -49,10 +49,6 @@
 
     &[data-align="right"] {
       right: 0;
-    }
-
-    @media (prefers-color-scheme: dark) {
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
     }
   }
 

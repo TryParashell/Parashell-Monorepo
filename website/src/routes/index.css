@@ -1,61 +1,33 @@
 ::selection {
   background: var(--color-background-interactive);
-  color: var(--color-text-strong);
-
-  @media (prefers-color-scheme: dark) {
-    background: var(--color-background-interactive);
-    color: var(--color-text-inverted);
-  }
+  color: var(--color-text-inverted);
 }
 
 [data-page="home"] {
-  --color-background: hsl(0, 20%, 99%);
-  --color-background-weak: hsl(0, 8%, 97%);
-  --color-background-weak-hover: hsl(0, 8%, 94%);
-  --color-background-strong: hsl(0, 5%, 12%);
-  --color-background-strong-hover: hsl(0, 5%, 18%);
-  --color-background-interactive: hsl(62, 84%, 88%);
-  --color-background-interactive-weaker: hsl(64, 74%, 95%);
+  --color-background: hsl(0, 9%, 7%);
+  --color-background-weak: hsl(0, 6%, 10%);
+  --color-background-weak-hover: hsl(0, 6%, 15%);
+  --color-background-strong: hsl(0, 15%, 94%);
+  --color-background-strong-hover: hsl(0, 15%, 97%);
+  --color-background-interactive: hsl(62, 100%, 90%);
+  --color-background-interactive-weaker: hsl(60, 20%, 8%);
   --color-surface-raised-base: hsla(0, 100%, 3%, 0.01);
   --color-surface-raised-base-active: hsla(0, 100%, 17%, 0.06);
 
-  --color-text: hsl(0, 1%, 39%);
-  --color-text-weak: hsl(0, 1%, 60%);
-  --color-text-weaker: hsl(30, 2%, 81%);
-  --color-text-strong: hsl(0, 5%, 12%);
-  --color-text-inverted: hsl(0, 20%, 99%);
+  --color-text: hsl(0, 4%, 71%);
+  --color-text-weak: hsl(0, 2%, 49%);
+  --color-text-weaker: hsl(0, 3%, 28%);
+  --color-text-strong: hsl(0, 15%, 94%);
+  --color-text-inverted: hsl(0, 9%, 7%);
 
-  --color-border: hsl(30, 2%, 81%);
-  --color-border-weak: hsla(0, 100%, 3%, 0.12);
+  --color-border: hsl(0, 3%, 28%);
+  --color-border-weak: hsl(0, 4%, 23%);
 
-  --color-icon: hsl(0, 1%, 55%);
+  --color-icon: hsl(10, 3%, 43%);
 }
 
 body {
   background: var(--color-background);
-}
-
-[data-page="home"] {
-  @media (prefers-color-scheme: dark) {
-    --color-background: hsl(0, 9%, 7%);
-    --color-background-weak: hsl(0, 6%, 10%);
-    --color-background-weak-hover: hsl(0, 6%, 15%);
-    --color-background-strong: hsl(0, 15%, 94%);
-    --color-background-strong-hover: hsl(0, 15%, 97%);
-    --color-background-interactive: hsl(62, 100%, 90%);
-    --color-background-interactive-weaker: hsl(60, 20%, 8%);
-
-    --color-text: hsl(0, 4%, 71%);
-    --color-text-weak: hsl(0, 2%, 49%);
-    --color-text-weaker: hsl(0, 3%, 28%);
-    --color-text-strong: hsl(0, 15%, 94%);
-    --color-text-inverted: hsl(0, 9%, 7%);
-
-    --color-border: hsl(0, 3%, 28%);
-    --color-border-weak: hsl(0, 4%, 23%);
-
-    --color-icon: hsl(10, 3%, 43%);
-  }
 }
 
 @supports (background: -webkit-named-image(i)) {
@@ -90,7 +62,7 @@ body {
   color: var(--color-text);
   padding-bottom: 5rem;
 
-  a {
+  a:not([data-slot="cta-button"]) {
     color: var(--color-text-strong);
     text-decoration: underline;
     text-underline-offset: var(--space-1);
@@ -314,17 +286,12 @@ body {
       }
     }
 
-    [data-slot="logo dark"] {
+    [data-slot="logo light"] {
       display: none;
     }
 
-    @media (prefers-color-scheme: dark) {
-      [data-slot="logo light"] {
-        display: none;
-      }
-      [data-slot="logo dark"] {
-        display: block;
-      }
+    [data-slot="logo dark"] {
+      display: block;
     }
   }
 
@@ -338,13 +305,11 @@ body {
       padding: var(--vertical-padding) var(--padding);
     }
 
-    @media (prefers-color-scheme: dark) {
-      [data-slot="zen logo light"] {
-        display: none;
-      }
-      [data-slot="zen logo dark"] {
-        display: block;
-      }
+    [data-slot="zen logo light"] {
+      display: none;
+    }
+    [data-slot="zen logo dark"] {
+      display: block;
     }
   }
 
@@ -448,10 +413,7 @@ body {
           text-overflow: ellipsis;
           white-space: nowrap;
           vertical-align: middle;
-
-          @media (prefers-color-scheme: dark) {
-            color: var(--color-text-weak);
-          }
+          color: var(--color-text-weak);
 
           @media (max-width: 35rem) {
             width: calc(100% - 40px) !important;
@@ -466,11 +428,7 @@ body {
 
       [data-slot="command"]:hover {
         background: var(--color-background-weak-hover);
-
-        @media (prefers-color-scheme: dark) {
-          color: var(--color-text-weak);
-          background: var(--color-background-weak-hover);
-        }
+        color: var(--color-text-weak);
       }
     }
   }
@@ -638,12 +596,6 @@ body {
     svg {
       color: var(--color-background-strong);
     }
-
-    @media (prefers-color-scheme: dark) {
-      svg {
-        color: var(--color-background-strong);
-      }
-    }
   }
 
   [data-slot="pricing-copy"] {
@@ -748,23 +700,8 @@ body {
     padding: var(--vertical-padding) var(--padding);
     color: var(--color-text);
 
-    a {
-      background: var(--color-background-strong);
-      padding: 8px 12px 8px 20px;
-      color: var(--color-text-inverted);
-      border: none;
-      border-radius: 4px;
-      font-weight: 500;
-      cursor: pointer;
+    [data-slot="cta-button"] {
       margin-top: 40px;
-      display: flex;
-      width: fit-content;
-      gap: 12px;
-      text-decoration: none;
-    }
-
-    a:hover {
-      background: var(--color-background-strong-hover);
     }
 
     ul {
@@ -872,25 +809,6 @@ body {
         max-width: 100%;
       }
     }
-
-    a {
-      background: var(--color-background);
-      padding: 8px 12px 8px 20px;
-      color: var(--color-text-strong);
-      border: none;
-      border-radius: 4px;
-      border: 1px solid var(--color-border-weak);
-      font-weight: 500;
-      cursor: pointer;
-      display: flex;
-      width: fit-content;
-      gap: 12px;
-      text-decoration: none;
-    }
-
-    a:hover {
-      background: var(--color-background-weak);
-    }
   }
   [data-slot="model-logos"] {
     display: flex;
@@ -899,12 +817,6 @@ body {
 
     svg {
       color: var(--color-background-strong);
-    }
-
-    @media (prefers-color-scheme: dark) {
-      svg {
-        color: var(--color-background-strong);
-      }
     }
   }
 
@@ -916,7 +828,7 @@ body {
     [data-slot="dock"] {
       border-radius: 14px;
       border: 0.5px solid rgba(176, 176, 176, 0.6);
-      background: #f2f1f0;
+      background: #312d2d;
       margin-bottom: 32px;
       overflow: hidden;
       height: 64px;
@@ -932,10 +844,6 @@ body {
       img {
         width: 100%;
         height: auto;
-      }
-
-      @media (prefers-color-scheme: dark) {
-        background: #312d2d;
       }
     }
 
@@ -977,13 +885,8 @@ body {
         outline: none;
         border: none;
         color: var(--color-text-strong);
-        border: 1px solid var(--color-background-strong);
-        box-shadow: 0 0 0 3px var(--color-background-interactive);
-
-        @media (prefers-color-scheme: dark) {
-          box-shadow: none;
-          border: 1px solid var(--color-background-interactive);
-        }
+        box-shadow: none;
+        border: 1px solid var(--color-background-interactive);
       }
 
       button {
