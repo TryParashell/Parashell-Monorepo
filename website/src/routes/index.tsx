@@ -1,8 +1,8 @@
 import "./index.css";
-import mockup from "../asset/demo-1.png";
-import demoSpeedup from "../asset/demo-2.png";
-import demoParametric from "../asset/demo-3.png";
-import demoSuite from "../asset/demo-4.png";
+import mockup from "../asset/demo-1.avif";
+import demoSpeedup from "../asset/demo-2.avif";
+import demoParametric from "../asset/demo-3.avif";
+import demoSuite from "../asset/demo-4.avif";
 import { Title, Meta } from "@solidjs/meta";
 import { A } from "@solidjs/router";
 import { Header } from "~/component/header";
