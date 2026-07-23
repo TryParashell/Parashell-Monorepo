@@ -1,6 +1,6 @@
-import { defineConfig, PluginOption } from "vite"
-import { solidStart } from "@solidjs/start/config"
-import { nitro } from "nitro/vite"
+import { defineConfig, PluginOption } from "vite";
+import { solidStart } from "@solidjs/start/config";
+import { nitro } from "nitro/vite";
 
 export default defineConfig({
   plugins: [
@@ -9,10 +9,7 @@ export default defineConfig({
     }) as PluginOption,
     nitro({
       compatibilityDate: "2024-09-19",
-      preset: "cloudflare-module",
-      cloudflare: {
-        nodeCompat: true,
-      },
+      preset: "vercel",
     }),
   ],
   server: {
@@ -20,9 +17,6 @@ export default defineConfig({
     port: 3001,
   },
   build: {
-    rollupOptions: {
-      external: ["cloudflare:workers"],
-    },
     minify: false,
   },
-})
+});
