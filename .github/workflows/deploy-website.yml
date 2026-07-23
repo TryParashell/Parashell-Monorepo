@@ -1,0 +1,88 @@
+name: Deploy Website
+
+on:
+#  push:
+#    branches:
+#      - main
+#    paths:
+#      - "website/**"
+#      - ".github/workflows/deploy-website.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-website-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "true"
+
+jobs:
+  deploy:
+    name: Deploy Website
+    runs-on: ubuntu-latest
+    env:
+      WEBSITE_CD_VERCEL_TOKEN: ${{ secrets.WEBSITE_CD_VERCEL_TOKEN }}
+      WEBSITE_CD_VERCEL_ORG_ID: ${{ secrets.WEBSITE_CD_VERCEL_ORG_ID }}
+      WEBSITE_CD_VERCEL_PROJECT_ID: ${{ secrets.WEBSITE_CD_VERCEL_PROJECT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Set up pnpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.7.0 --activate
+
+      - name: Locate pnpm store
+        id: pnpm-store
+        shell: bash
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore pnpm store cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-website-${{ hashFiles('website/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-website-
+
+      - name: Install dependencies
+        working-directory: website
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Build and deploy to Vercel
+        working-directory: website
+        shell: bash
+        env:
+          NITRO_PRESET: vercel
+          SERVER_PRESET: vercel
+        run: |
+          set -euo pipefail
+          : "${WEBSITE_CD_VERCEL_TOKEN:?Missing WEBSITE_CD_VERCEL_TOKEN secret}"
+          : "${WEBSITE_CD_VERCEL_ORG_ID:?Missing WEBSITE_CD_VERCEL_ORG_ID secret}"
+          : "${WEBSITE_CD_VERCEL_PROJECT_ID:?Missing WEBSITE_CD_VERCEL_PROJECT_ID secret}"
+
+          export VERCEL_ORG_ID="$WEBSITE_CD_VERCEL_ORG_ID"
+          export VERCEL_PROJECT_ID="$WEBSITE_CD_VERCEL_PROJECT_ID"
+
+          vercel pull --yes --environment=production --token "$WEBSITE_CD_VERCEL_TOKEN"
+          vercel build --prod --token "$WEBSITE_CD_VERCEL_TOKEN"
+          vercel deploy --prebuilt --prod --archive=tgz --logs --token "$WEBSITE_CD_VERCEL_TOKEN"
