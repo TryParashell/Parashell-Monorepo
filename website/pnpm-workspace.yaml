@@ -1,3 +1,8 @@
 onlyBuiltDependencies:
   - esbuild
   - "@ibm/plex"
+
+minimumReleaseAgeExclude:
+  - "@posthog/core@1.45.0"
+  - "@posthog/types@1.398.0"
+  - "posthog-js@1.407.1"
