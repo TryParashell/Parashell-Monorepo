@@ -8,9 +8,11 @@ import { LanguageProvider } from "~/context/language";
 import { I18nProvider, useI18n } from "~/context/i18n";
 import { Analytics } from "~/component/analytics";
 import { strip } from "~/lib/language";
+import { config } from "~/config";
 
 function AppMeta() {
   const i18n = useI18n();
+  const socialImage = `${config.baseUrl}/social-share.png`;
   return (
     <>
       <Title>Parashell</Title>
@@ -18,6 +20,25 @@ function AppMeta() {
       <Link rel="icon" href="/favicon.ico" sizes="any" />
       <Link rel="icon" type="image/png" href="/favicon.png" />
       <Link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+      <Link rel="manifest" href="/site.webmanifest" />
+      <Meta property="og:type" content="website" />
+      <Meta property="og:site_name" content="Parashell" />
+      <Meta property="og:title" content="Parashell" />
+      <Meta
+        property="og:description"
+        content={i18n.t("app.meta.description")}
+      />
+      <Meta property="og:url" content={config.baseUrl} />
+      <Meta property="og:image" content={socialImage} />
+      <Meta property="og:image:width" content="1200" />
+      <Meta property="og:image:height" content="630" />
+      <Meta name="twitter:card" content="summary_large_image" />
+      <Meta name="twitter:title" content="Parashell" />
+      <Meta
+        name="twitter:description"
+        content={i18n.t("app.meta.description")}
+      />
+      <Meta name="twitter:image" content={socialImage} />
     </>
   );
 }

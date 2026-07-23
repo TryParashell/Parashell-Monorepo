@@ -3,7 +3,7 @@ import mockup from "../asset/demo-1.avif";
 import demoSpeedup from "../asset/demo-2.avif";
 import demoParametric from "../asset/demo-3.avif";
 import demoSuite from "../asset/demo-4.avif";
-import { Title, Meta } from "@solidjs/meta";
+import { Title } from "@solidjs/meta";
 import { A } from "@solidjs/router";
 import { Header } from "~/component/header";
 import { Footer } from "~/component/footer";
@@ -20,8 +20,6 @@ export default function Home() {
     <main data-page="home">
       <Title>{i18n.t("home.title")}</Title>
       <LocaleLinks path="/" />
-      <Meta property="og:image" content="/social-share.png" />
-      <Meta name="twitter:image" content="/social-share.png" />
       <div data-component="container">
         <Header />
 
