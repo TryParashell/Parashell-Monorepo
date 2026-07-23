@@ -7,6 +7,7 @@ import "./app.css";
 import { LanguageProvider } from "~/context/language";
 import { I18nProvider, useI18n } from "~/context/i18n";
 import { Analytics } from "~/component/analytics";
+import { VelocityScroll } from "~/component/velocity-scroll";
 import { strip } from "~/lib/language";
 import { config } from "~/config";
 
@@ -54,6 +55,7 @@ export default function App() {
             <MetaProvider>
               <AppMeta />
               <Analytics />
+              <VelocityScroll />
               <Suspense>{props.children}</Suspense>
             </MetaProvider>
           </I18nProvider>
