@@ -1,14 +1,19 @@
 import posthog, { type PostHog } from "posthog-js";
 
-const KEY = import.meta.env.VITE_POSTHOG_KEY;
-const HOST = import.meta.env.VITE_POSTHOG_HOST ?? "https://us.i.posthog.com";
+const RAW_KEY = import.meta.env.VITE_POSTHOG_KEY;
+const RAW_HOST = import.meta.env.VITE_POSTHOG_HOST;
+
+if (!RAW_KEY) throw new Error("VITE_POSTHOG_KEY is not set");
+if (!RAW_HOST) throw new Error("VITE_POSTHOG_HOST is not set");
+
+const KEY: string = RAW_KEY;
+const HOST: string = RAW_HOST;
 
 let client: PostHog | null = null;
 
 export function initPosthog(): PostHog | null {
   if (typeof window === "undefined") return null;
   if (client) return client;
-  if (!KEY) return null;
 
   posthog.init(KEY, {
     api_host: HOST,
