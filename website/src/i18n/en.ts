@@ -14,8 +14,7 @@ export const dict = {
   "legal.privacy": "Privacy",
   "legal.terms": "Terms",
 
-  "app.meta.description":
-    "Parashell — AI-driven CAD that doses’t suck.",
+  "app.meta.description": "Parashell — AI-driven CAD that doses’t suck.",
 
   "home.title": "Parashell :: AI-driven CAD",
 
@@ -75,6 +74,16 @@ export const dict = {
   "home.what.parametric.body":
     "All of the sketches, primitives, variables, etc are retained. We hate dumb solids too",
   "home.what.readContact": "Get in touch",
+
+  "home.demo.speedup.title": "A slight speedup.",
+  "home.demo.speedup.body":
+    "Parashell can design parts in seconds, whereas a human may take several hours.",
+  "home.demo.parametric.title": "Fully parametric.",
+  "home.demo.parametric.body":
+    "Parashell builds fully parametric designs with driving sketches. There is zero dumb-geometry.",
+  "home.demo.suite.title": "BOM, CAM, FEA, CFD and more!",
+  "home.demo.suite.body":
+    "Parashell isn’t just CAD, it's a full suite of design tools, simulation workbenches and everything else you need to go from design to production.",
 
   "notFound.title": "Not Found :: Parashell",
   "notFound.heading": "404 - Page Not Found",

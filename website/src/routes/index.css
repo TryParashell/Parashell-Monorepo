@@ -724,6 +724,23 @@ body {
     }
   }
 
+  [data-component="feature-demo"] {
+    border-top: 1px solid var(--color-border-weak);
+
+    [data-slot="section-title"] {
+      padding: var(--vertical-padding) var(--padding);
+      margin-bottom: 0;
+    }
+
+    img {
+      width: 100%;
+      height: auto;
+      max-width: none;
+      display: block;
+      border-top: 1px solid var(--color-border-weak);
+    }
+  }
+
   [data-slot="section-title"] {
     margin-bottom: 24px;
     max-width: 100%;
