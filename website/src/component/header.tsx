@@ -144,10 +144,7 @@ export function Header(props: { hideGetStarted?: boolean }) {
                   </li>
                   <Show when={!props.hideGetStarted}>
                     <li>
-                      <A
-                        href={language.route("/download")}
-                        data-slot="cta-button"
-                      >
+                      <A href={language.route("/download")}>
                         {i18n.t("nav.free")}
                       </A>
                     </li>
