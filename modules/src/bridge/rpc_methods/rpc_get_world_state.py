@@ -73,18 +73,19 @@ def get_world_state(
 
             documents: list[dict[str, Any]] = []
             for d in docs:
-                objects = list(d.Objects)
-                truncated = False
-                if max_objects > 0 and len(objects) > max_objects:
-                    objects = objects[:max_objects]
-                    truncated = True
+                all_objects = list(d.Objects)
+                if max_objects > 0:
+                    returned_objects = all_objects[:max_objects]
+                else:
+                    returned_objects = all_objects
+                truncated = len(returned_objects) < len(all_objects)
 
                 object_entries: list[dict[str, Any]] = []
                 unhealthy = 0
                 category_counts: dict[str, int] = {}
                 union_bbox: dict[str, float] | None = None
 
-                for obj in objects:
+                for index, obj in enumerate(all_objects):
                     type_id = str(getattr(obj, "TypeId", ""))
                     category = _feature_category(type_id)
                     category_counts[category] = category_counts.get(category, 0) + 1
@@ -96,6 +97,23 @@ def get_world_state(
                         issues = health.get("issues", []) or []
                     if issues:
                         unhealthy += 1
+
+                    shape_info = None
+                    bbox = None
+                    if use_geometry and health is not None:
+                        candidate = health.get("shape")
+                        if isinstance(candidate, dict):
+                            shape_info = candidate
+                            bbox = shape_info.get("bbox")
+                            if (
+                                isinstance(bbox, dict)
+                                and category != "Datum"
+                                and _is_finite_model_bbox(bbox)
+                            ):
+                                union_bbox = _merge_bbox(union_bbox, bbox)
+
+                    if index >= len(returned_objects):
+                        continue
 
                     entry: dict[str, Any] = {
                         "name": obj.Name,
@@ -126,24 +144,15 @@ def get_world_state(
                             / math.pi,
                         }
 
-                    if use_geometry and health is not None:
-                        shape_info = health.get("shape")
-                        if isinstance(shape_info, dict):
-                            bbox = shape_info.get("bbox")
-                            entry["geometry"] = {
-                                "volume": shape_info.get("volume"),
-                                "area": shape_info.get("area"),
-                                "solid_count": shape_info.get("solid_count"),
-                                "face_count": shape_info.get("face_count"),
-                                "edge_count": shape_info.get("edge_count"),
-                                "bbox": bbox,
-                            }
-                            if (
-                                isinstance(bbox, dict)
-                                and category != "Datum"
-                                and _is_finite_model_bbox(bbox)
-                            ):
-                                union_bbox = _merge_bbox(union_bbox, bbox)
+                    if shape_info is not None:
+                        entry["geometry"] = {
+                            "volume": shape_info.get("volume"),
+                            "area": shape_info.get("area"),
+                            "solid_count": shape_info.get("solid_count"),
+                            "face_count": shape_info.get("face_count"),
+                            "edge_count": shape_info.get("edge_count"),
+                            "bbox": bbox,
+                        }
 
                     object_entries.append(entry)
 
@@ -153,7 +162,7 @@ def get_world_state(
                     "file_name": getattr(d, "FileName", "") or None,
                     "is_active": d.Name == active_name,
                     "modified": bool(getattr(d, "Modified", False)),
-                    "object_count": len(list(d.Objects)),
+                    "object_count": len(all_objects),
                     "returned_object_count": len(object_entries),
                     "objects_truncated": truncated,
                     "unhealthy_count": unhealthy,

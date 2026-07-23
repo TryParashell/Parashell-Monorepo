@@ -28,10 +28,8 @@ def _save_active_screenshot(
         view = _resolve_screenshot_view()
         if view is None or not hasattr(view, "saveImage"):
             return "Current view does not support screenshots"
-        active_view = getattr(
-            getattr(FreeCADGui, "ActiveDocument", None), "ActiveView", None
-        )
-        view_is_active = view is active_view
+        active_views = tuple(_views_of_gui_document(_active_gui_document()))
+        view_is_active = any(view is candidate for candidate in active_views)
 
         previous_animation = _disable_view_animation(view)
         previous_navi_cube = _disable_navi_cube(view)

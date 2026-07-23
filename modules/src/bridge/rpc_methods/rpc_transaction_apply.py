@@ -26,7 +26,7 @@ def transaction_apply(self, transaction_id: str) -> dict[str, Any]:
                             "path": record.get("_backup"),
                             "reason": "already applied",
                         },
-                        checkpoint=bool(record.get("_backup")),
+                        checkpoint=_checkpoint_exists(record.get("_backup")),
                         idempotent=True,
                     )
                 if status != TXN_OPEN:
@@ -44,6 +44,21 @@ def transaction_apply(self, transaction_id: str) -> dict[str, Any]:
                     f"Document '{record['document']}' not found.",
                     TXN_RESULT_NOT_FOUND,
                 )
+            backup = record.get("_backup")
+            if not _checkpoint_exists(backup):
+                try:
+                    doc.abortTransaction()
+                    doc.recompute()
+                except Exception:
+                    pass
+                _remove_checkpoint(record.get("_backup"))
+                record["_backup"] = None
+                _finalize_txn(record, TXN_CANCELLED)
+                return _txn_error(
+                    f"Apply aborted: transaction '{transaction_id}' has no "
+                    "usable pre-change checkpoint.",
+                    TXN_RESULT_NO_CHECKPOINT,
+                )
             try:
                 doc.recompute()
             except Exception as e:
@@ -60,18 +75,16 @@ def transaction_apply(self, transaction_id: str) -> dict[str, Any]:
                 )
             diff = _diff_snapshots(record["_before"], _snapshot_doc(doc))
             doc.commitTransaction()
-            backup = _write_doc_backup(doc, transaction_id)
             autosave_entry = _autosave_document(doc)
             with _txn_lock:
                 record["plan"] = diff
-                record["_backup"] = backup
             _finalize_txn(record, TXN_APPLIED)
             return _txn_ok(
                 transaction=_txn_public(record),
                 applied=diff,
                 summary=_txn_summary_counts(diff),
                 autosave=autosave_entry,
-                checkpoint=bool(backup),
+                checkpoint=True,
                 idempotent=False,
             )
         except TxnError as e:

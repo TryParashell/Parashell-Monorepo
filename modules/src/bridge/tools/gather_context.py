@@ -54,6 +54,21 @@ def _format_results(payload: dict) -> str:
     return "\n".join(lines).strip()
 
 
+def _http_error_detail(error: urllib.error.HTTPError) -> str:
+    try:
+        payload = json.loads(error.read().decode("utf-8"))
+    except Exception:
+        payload = None
+    if isinstance(payload, dict):
+        detail = payload.get("detail") or payload.get("message") or payload.get("error")
+        if isinstance(detail, (dict, list)):
+            return json.dumps(detail, ensure_ascii=False)
+        if detail:
+            return str(detail)
+    reason = str(getattr(error, "reason", "") or "").strip()
+    return reason or "the service did not provide an error detail"
+
+
 @mcp.tool()
 def gather_context(
     ctx: Context,
@@ -61,10 +76,7 @@ def gather_context(
     keywords: str,
     limit: int = 20,
 ) -> list[TextContent]:
-    """USE THIS WHENEVER YOU ARE ANY BIT UNSURE ABOUT ANY FREECAD-COMPATIBLE API, OR WHEN A FREECAD/PARASHELL API CALL FAILS AND YOU NEED TO TRY AGAIN. Do not guess at APIs. This searches real Parashell documentation, the official FreeCAD wiki, and the FreeCAD community forum so you can ground your next attempt in verified information.
-
-    Provide 'source' as a comma-separated list (1-25 values) of any of: parashell-docs (the Parashell documentation), existing-freecad-docs (the official FreeCAD wiki), freecad-forum (the FreeCAD community forum). 'keywords' is a comma-separated list of search terms (for example the failing class, method, or error text). 'limit' (1-100, default 20) caps results per source. Returns ranked article/post summaries with ids; pass an id to get_article for the full text.
-    """
+    """search parashell and freecad documentation"""
     parsed_sources = [item.strip() for item in source.split(",") if item.strip()]
     if not parsed_sources:
         return text_response("Provide at least one source.")
@@ -96,7 +108,10 @@ def gather_context(
         gather_url = discovery.discover_hubble_gather_url()
     except Exception as e:
         logger.error(f"Hubble endpoint resolution failed: {e}")
-        return text_response("Could not reach the context gathering service.")
+        return text_response(
+            f"Could not resolve the context gathering service: {e}. Retry after "
+            "HostControl connectivity is restored."
+        )
 
     body = {
         "source": ",".join(parsed_sources),
@@ -120,17 +135,26 @@ def gather_context(
         ) as resp:
             result = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        detail = ""
-        try:
-            error_body = json.loads(e.read().decode("utf-8"))
-            detail = error_body.get("detail") if isinstance(error_body, dict) else ""
-        except Exception:
-            detail = ""
-        logger.error(f"Hubble returned HTTP {e.code}: {e.reason}")
-        suffix = f": {detail}" if detail else ""
-        return text_response(f"Failed to gather context (HTTP {e.code}){suffix}")
-    except Exception as e:
-        logger.error(f"Hubble request failed: {e}")
-        return text_response("Failed to gather context: the service is unreachable.")
+        detail = _http_error_detail(e)
+        selected = ", ".join(parsed_sources)
+        logger.error(f"Hubble returned HTTP {e.code}: {detail}")
+        return text_response(
+            f"Context search failed for {selected} (HTTP {e.code}): {detail}. "
+            "Retry each source separately to isolate the unavailable provider; "
+            "retry later if the same source remains unavailable."
+        )
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        reason = str(getattr(e, "reason", e))
+        logger.error(f"Hubble request failed: {reason}")
+        return text_response(
+            f"Context search could not reach the service: {reason}. Check the "
+            "network connection and retry."
+        )
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        logger.error(f"Hubble response decoding failed: {e}")
+        return text_response(
+            "Context search returned an invalid response. Retry once; if it "
+            "persists, report the Hubble response-decoding failure."
+        )
 
     return text_response(_format_results(result))

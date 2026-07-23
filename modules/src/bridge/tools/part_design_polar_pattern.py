@@ -9,7 +9,7 @@ from toolbar_tool import toolbar_failure_text, toolbar_result_text
 
 @mcp.tool()
 def part_design_polar_pattern(ctx: Context) -> list[TextContent]:
-    """run polar pattern"""
+    """run polar pattern using its axis property"""
     try:
         return toolbar_result_text(
             get_parashell_connection().server.part_design_polar_pattern()

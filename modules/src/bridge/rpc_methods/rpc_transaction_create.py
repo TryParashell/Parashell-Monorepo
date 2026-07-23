@@ -8,6 +8,7 @@ def transaction_create(
     self, doc_name: str, label: str | None = None, reason: str | None = None
 ) -> dict[str, Any]:
     def task():
+        backup = None
         try:
             try:
                 doc = FreeCAD.getDocument(doc_name)
@@ -28,6 +29,14 @@ def transaction_create(
                         TXN_RESULT_CONTENTION,
                     )
                 txn_id = _word_id()
+                before = _snapshot_doc(doc)
+                backup = _write_doc_backup(doc, txn_id)
+                if not _checkpoint_exists(backup):
+                    return _txn_error(
+                        f"Transaction '{txn_id}' could not create a pre-change "
+                        "checkpoint.",
+                        TXN_RESULT_NO_CHECKPOINT,
+                    )
                 try:
                     doc.UndoMode = 1
                 except Exception:
@@ -44,12 +53,14 @@ def transaction_create(
                     "cancelled_at": None,
                     "operations": [],
                     "plan": None,
-                    "_before": _snapshot_doc(doc),
+                    "_before": before,
+                    "_backup": backup,
                 }
                 _transactions[txn_id] = record
                 _active_txn_by_doc[doc_name] = txn_id
                 return _txn_ok(transaction=_txn_public(record))
         except Exception as e:
+            _remove_checkpoint(backup)
             return _txn_error(f"transaction_create error: {e}", TXN_RESULT_ERROR)
 
     rpc_request_queue.put(task)

@@ -934,6 +934,11 @@ class ParashellConnection:
         return self.server.insert_part_from_library(relative_path, transaction_id)
 
     def execute_code(self, code: str, transaction_id: str) -> dict[str, Any]:
+        transport = getattr(self.server, "_ServerProxy__transport", None)
+        timeout_override = getattr(transport, "timeout_override", None)
+        if callable(timeout_override):
+            with timeout_override(None):
+                return self.server.execute_code(code, transaction_id)
         return self.server.execute_code(code, transaction_id)
 
     def request_code_approval(

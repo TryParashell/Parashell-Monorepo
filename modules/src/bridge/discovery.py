@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import xmlrpc.client  # nosec B411 - XML-RPC is used only for the local authenticated bridge transport.
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -237,6 +238,18 @@ class AuthenticatedTransport(xmlrpc.client.Transport):
             try:
                 return super().request(host, handler, request_body, verbose=verbose)
             finally:
+                super().close()
+
+    @contextmanager
+    def timeout_override(self, timeout: float | None):
+        with self._request_lock:
+            previous = self._timeout
+            self._timeout = timeout
+            super().close()
+            try:
+                yield
+            finally:
+                self._timeout = previous
                 super().close()
 
     def close(self):

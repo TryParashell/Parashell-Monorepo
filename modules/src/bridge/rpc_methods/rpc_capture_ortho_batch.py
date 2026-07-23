@@ -21,7 +21,7 @@ def _capture_ortho_batch(
     _engage_viewport_lock()
     try:
         for view_name, tmp_path in targets:
-            outcomes[view_name] = self._save_active_screenshot(
+            outcome = self._save_active_screenshot(
                 tmp_path,
                 view_name,
                 tile_width,
@@ -34,6 +34,21 @@ def _capture_ortho_batch(
                 highlight_color,
                 camera_mode,
             )
+            if outcome is True:
+                outcome = self._save_active_screenshot(
+                    tmp_path,
+                    view_name,
+                    tile_width,
+                    tile_height,
+                    focus_object,
+                    display_mode,
+                    hide,
+                    show_only,
+                    highlight,
+                    highlight_color,
+                    camera_mode,
+                )
+            outcomes[view_name] = outcome
     finally:
         _release_viewport_lock()
     return outcomes

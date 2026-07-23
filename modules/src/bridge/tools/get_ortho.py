@@ -56,7 +56,8 @@ def get_ortho(
 
         if not views_data:
             return text_response(
-                "No views could be captured. Ensure a 3D view is active in Parashell."
+                "No usable views could be captured. The active document may have no "
+                "3D viewport, or the renderer returned blank frames after retrying."
             )
 
         overrides: list[str] = []

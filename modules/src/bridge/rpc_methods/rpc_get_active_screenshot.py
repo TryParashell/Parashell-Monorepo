@@ -17,21 +17,6 @@ def get_active_screenshot(
     highlight_color: tuple | None = None,
     camera_mode: str | None = None,
 ) -> str | None:
-    def check_view():
-        try:
-            view = _resolve_screenshot_view()
-            has_save = view is not None
-            FreeCAD.Console.PrintMessage(f"Screenshot view resolved: {has_save}\n")
-            return has_save
-        except Exception as e:
-            FreeCAD.Console.PrintError(f"Error checking view: {e}\n")
-            return False
-
-    rpc_request_queue.put(check_view)
-    supports = rpc_response_queue.get(timeout=self.TIMEOUT)
-    if not supports:
-        return None
-
     fd, tmp_path = tempfile.mkstemp(suffix=".png")
     os.close(fd)
 
@@ -54,21 +39,23 @@ def get_active_screenshot(
         finally:
             _release_viewport_lock()
 
-    rpc_request_queue.put(screenshot_task)
-    res = rpc_response_queue.get(timeout=self.TIMEOUT)
-    if res is True:
-        try:
-            encoded = _read_valid_screenshot(tmp_path)
-        finally:
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
-        if encoded is None:
+    try:
+        last_result = None
+        for _ in range(2):
+            rpc_request_queue.put(screenshot_task)
+            last_result = rpc_response_queue.get(timeout=self.TIMEOUT)
+            if last_result is not True:
+                break
+            encoded = _read_usable_viewport_screenshot(tmp_path)
+            if encoded is not None:
+                return encoded
+        if last_result is True:
             FreeCAD.Console.PrintWarning(
-                "Captured screenshot file was empty or corrupt; discarding.\n"
+                "Captured screenshot was blank or corrupt after retry; discarding.\n"
             )
-            return None
-        return encoded
-    if os.path.exists(tmp_path):
-        os.remove(tmp_path)
-    FreeCAD.Console.PrintWarning(f"Failed to capture screenshot: {res}\n")
-    return None
+            return ""
+        FreeCAD.Console.PrintWarning(f"Failed to capture screenshot: {last_result}\n")
+        return None
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)

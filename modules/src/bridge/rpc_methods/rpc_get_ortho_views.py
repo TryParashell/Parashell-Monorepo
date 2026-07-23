@@ -20,16 +20,6 @@ def get_ortho_views(
     if views is None:
         views = ["Front", "Right", "Top", "Back", "Left", "Bottom", "Isometric"]
 
-    def check_view():
-        try:
-            return _resolve_screenshot_view() is not None
-        except Exception:
-            return False
-
-    rpc_request_queue.put(check_view)
-    if not rpc_response_queue.get(timeout=self.TIMEOUT):
-        return {}
-
     targets: list[tuple[str, str]] = []
     for view_name in views:
         if view_name not in _VIEW_PRESETS and view_name != "current":
@@ -67,7 +57,7 @@ def get_ortho_views(
             for view_name, tmp_path in targets:
                 res = outcomes.get(view_name)
                 if res is True:
-                    encoded = _read_valid_screenshot(tmp_path)
+                    encoded = _read_usable_viewport_screenshot(tmp_path)
                     if encoded is not None:
                         results[view_name] = encoded
                     else:

@@ -42,7 +42,7 @@ def rollback_to_transaction(self, transaction_id: str) -> dict[str, Any]:
                     except Exception:
                         pass
 
-            restored = _restore_doc_from_backup(doc_name, backup)
+            restored = _restore_doc_from_backup(doc_name, backup, record.get("_before"))
             target_created = record["created_at"]
             superseded = []
             with _txn_lock:

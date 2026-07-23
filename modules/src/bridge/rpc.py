@@ -179,9 +179,19 @@ def _is_screenshot_view(candidate):
 def _views_of_gui_document(gdoc):
     if gdoc is None:
         return
-    active = getattr(gdoc, "ActiveView", None)
-    if _is_screenshot_view(active):
-        yield active
+    seen: set[int] = set()
+    active_candidates = [getattr(gdoc, "ActiveView", None)]
+    active_view = getattr(gdoc, "activeView", None)
+    if callable(active_view):
+        try:
+            active_candidates.append(active_view())
+        except Exception:
+            pass
+    for candidate in active_candidates:
+        identity = id(candidate)
+        if _is_screenshot_view(candidate) and identity not in seen:
+            seen.add(identity)
+            yield candidate
     mdi_of_type = getattr(gdoc, "mdiViewsOfType", None)
     if callable(mdi_of_type):
         try:
@@ -189,44 +199,59 @@ def _views_of_gui_document(gdoc):
         except Exception:
             candidates = []
         for candidate in candidates:
-            if _is_screenshot_view(candidate):
+            identity = id(candidate)
+            if _is_screenshot_view(candidate) and identity not in seen:
+                seen.add(identity)
                 yield candidate
 
 
-def _first_screenshot_view():
-    for view in _views_of_gui_document(getattr(FreeCADGui, "ActiveDocument", None)):
-        return view
-
-    active_view_fn = getattr(FreeCADGui, "activeView", None)
-    if callable(active_view_fn):
-        try:
-            global_view = active_view_fn()
-        except Exception:
-            global_view = None
-        if _is_screenshot_view(global_view):
-            return global_view
-
+def _active_gui_document():
+    active_doc = getattr(FreeCAD, "ActiveDocument", None)
+    active_name = getattr(active_doc, "Name", None)
     get_document = getattr(FreeCADGui, "getDocument", None)
-    try:
-        doc_names = list(FreeCAD.listDocuments().keys())
-    except Exception:
-        doc_names = []
-    for name in doc_names:
-        gdoc = None
-        if callable(get_document):
-            try:
-                gdoc = get_document(name)
-            except Exception:
-                gdoc = None
-        for view in _views_of_gui_document(gdoc):
-            return view
+    if active_name and callable(get_document):
+        try:
+            gdoc = get_document(active_name)
+        except Exception:
+            gdoc = None
+        if gdoc is not None:
+            return gdoc
+    if active_doc is None:
+        return getattr(FreeCADGui, "ActiveDocument", None)
+    active_gdoc = getattr(FreeCADGui, "ActiveDocument", None)
+    gui_doc = getattr(active_gdoc, "Document", None)
+    if gui_doc is active_doc or getattr(gui_doc, "Name", None) == active_name:
+        return active_gdoc
     return None
+
+
+def _first_screenshot_view():
+    for view in _views_of_gui_document(_active_gui_document()):
+        return view
+    return None
+
+
+def _pump_gui_once() -> None:
+    try:
+        FreeCADGui.updateGui()
+    except Exception:
+        pass
+    try:
+        qtcore = _resolve_qtcore()
+        qtwidgets = _resolve_qtwidgets()
+        app = qtwidgets.QApplication.instance()
+        if app is not None:
+            app.processEvents(
+                qtcore.QEventLoop.ProcessEventsFlag.ExcludeSocketNotifiers, 50
+            )
+            return
+    except Exception:
+        pass
+    time.sleep(0.05)
 
 
 def _ensure_3d_view() -> None:
     if FreeCAD.ActiveDocument is None:
-        return
-    if getattr(FreeCADGui, "ActiveDocument", None) is None:
         return
     run_command = getattr(FreeCADGui, "runCommand", None)
     if not callable(run_command):
@@ -234,15 +259,20 @@ def _ensure_3d_view() -> None:
     try:
         run_command("Std_ViewCreate", 0)
     except Exception:
-        pass
+        return
+    _pump_gui_once()
 
 
 def _resolve_screenshot_view():
-    view = _first_screenshot_view()
-    if view is not None:
-        return view
-    _ensure_3d_view()
-    return _first_screenshot_view()
+    for attempt in range(3):
+        view = _first_screenshot_view()
+        if view is not None:
+            return view
+        if attempt == 0:
+            _ensure_3d_view()
+        else:
+            _pump_gui_once()
+    return None
 
 
 def _find_active_3d_widget():
@@ -1720,19 +1750,25 @@ def _bbox_to_dict(bbox):
     if bbox is None:
         return None
     try:
-        return {
-            "x_min": float(bbox.XMin),
-            "y_min": float(bbox.YMin),
-            "z_min": float(bbox.ZMin),
-            "x_max": float(bbox.XMax),
-            "y_max": float(bbox.YMax),
-            "z_max": float(bbox.ZMax),
-            "x_length": float(bbox.XLength),
-            "y_length": float(bbox.YLength),
-            "z_length": float(bbox.ZLength),
-        }
+        x_min = float(bbox.XMin)
+        y_min = float(bbox.YMin)
+        z_min = float(bbox.ZMin)
+        x_max = float(bbox.XMax)
+        y_max = float(bbox.YMax)
+        z_max = float(bbox.ZMax)
     except Exception:
         return None
+    return {
+        "x_min": x_min,
+        "y_min": y_min,
+        "z_min": z_min,
+        "x_max": x_max,
+        "y_max": y_max,
+        "z_max": z_max,
+        "x_length": x_max - x_min,
+        "y_length": y_max - y_min,
+        "z_length": z_max - z_min,
+    }
 
 
 _MODEL_BBOX_FINITE_LIMIT = 1e12
@@ -3235,6 +3271,28 @@ def _read_valid_screenshot(tmp_path: str) -> str | None:
     if not data.rstrip().endswith(b"IEND\xaeB`\x82"):
         return None
     return base64.b64encode(data).decode("utf-8")
+
+
+def _read_usable_viewport_screenshot(tmp_path: str) -> str | None:
+    encoded = _read_valid_screenshot(tmp_path)
+    if encoded is None:
+        return None
+    try:
+        from PIL import Image
+
+        with Image.open(tmp_path) as source:
+            source.load()
+            rgba = source.convert("RGBA")
+            flattened = Image.new("RGBA", rgba.size, (0, 0, 0, 255))
+            flattened.alpha_composite(rgba)
+            sample = flattened.convert("RGB")
+            sample.thumbnail((64, 64))
+            extrema = sample.getextrema()
+    except Exception:
+        return None
+    if not extrema or max(channel[1] for channel in extrema) <= 8:
+        return None
+    return encoded
 
 
 _TECHDRAW_PAGE_TYPE = "TechDraw::DrawPage"
@@ -5471,8 +5529,25 @@ def _write_doc_backup(doc, tag: str) -> str | None:
         return None
 
 
-def _restore_doc_from_backup(doc_name: str, backup_path: str):
-    if not backup_path or not os.path.isfile(backup_path):
+def _checkpoint_exists(path: str | None) -> bool:
+    return bool(path and os.path.isfile(path))
+
+
+def _remove_checkpoint(path: str | None) -> None:
+    if not path:
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _restore_doc_from_backup(
+    doc_name: str,
+    backup_path: str,
+    expected_snapshot: dict[str, dict[str, str]] | None = None,
+):
+    if not _checkpoint_exists(backup_path):
         raise TxnError(
             "Checkpoint file is missing; cannot roll back.", TXN_RESULT_NO_CHECKPOINT
         )
@@ -5495,11 +5570,27 @@ def _restore_doc_from_backup(doc_name: str, backup_path: str):
             f"(got '{restored.Name}'); the saved file was left untouched.",
             TXN_RESULT_ERROR,
         )
+    restored.recompute()
+    if expected_snapshot is not None:
+        restored_snapshot = _snapshot_doc(restored)
+        expected_objects = {
+            name: (entry.get("label"), entry.get("type"))
+            for name, entry in expected_snapshot.items()
+        }
+        restored_objects = {
+            name: (entry.get("label"), entry.get("type"))
+            for name, entry in restored_snapshot.items()
+        }
+        if restored_objects != expected_objects:
+            raise TxnError(
+                "Checkpoint verification failed; restored objects do not match "
+                "the transaction's pre-change state.",
+                TXN_RESULT_ERROR,
+            )
     target_file = original_file or os.path.join(
         _default_autosave_dir(), f"{doc_name}.FCStd"
     )
     restored.saveAs(target_file)
-    restored.recompute()
     try:
         shutil.rmtree(restore_dir, ignore_errors=True)
     except Exception:

@@ -30,6 +30,7 @@ def transaction_delete(self, transaction_id: str) -> dict[str, Any]:
                     "first, or use rollback_to_transaction for applied ones."
                 ),
             }
+        _remove_checkpoint(record.get("_backup"))
         _transactions.pop(transaction_id, None)
         if _active_txn_by_doc.get(record["document"]) == transaction_id:
             _active_txn_by_doc.pop(record["document"], None)
