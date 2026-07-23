@@ -3,6 +3,12 @@ html {
   background-color: var(--color-bg);
   color: var(--color-text);
   overscroll-behavior: none;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
 }
 
 body {

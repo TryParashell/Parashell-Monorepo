@@ -1,0 +1,17 @@
+[data-component="scroll-progress"] {
+  position: fixed;
+  inset-inline: 0;
+  top: 0;
+  height: 3px;
+  z-index: 11;
+  pointer-events: none;
+  background: transparent;
+}
+
+[data-component="scroll-progress"] [data-slot="scroll-progress-bar"] {
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  background: var(--color-text-strong);
+  will-change: transform;
+}
