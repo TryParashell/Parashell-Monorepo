@@ -196,7 +196,6 @@ class AgentSidebar:
         self._host_widget = None
         self._host_layout = None
         self._widget = None
-        self._toolbar = None
         self._retry_timer = None
         self._shutting_down = False
         self._logging = False
@@ -286,32 +285,6 @@ class AgentSidebar:
         except Exception as exc:
             parashell_telemetry.capture_exception(exc)
             dock.resize(agent_config.DEFAULT_SIDEBAR_WIDTH, dock.height())
-
-        self._build_toolbar()
-
-    def _build_toolbar(self) -> None:
-        main_window = self._main_window()
-        if main_window is None or self._dock is None:
-            return
-
-        toolbar = main_window.findChild(
-            QtWidgets.QToolBar, agent_config.TOOLBAR_OBJECT_NAME
-        )
-        if toolbar is None:
-            toolbar = QtWidgets.QToolBar("Agent", main_window)
-            toolbar.setObjectName(agent_config.TOOLBAR_OBJECT_NAME)
-            main_window.addToolBar(QtCore.Qt.ToolBarArea.TopToolBarArea, toolbar)
-
-        action = self._dock.toggleViewAction()
-        action.setText("Agent")
-        action.setToolTip("Show or hide the Parashell Agent sidebar")
-        action.setIcon(
-            main_window.style().standardIcon(
-                QtWidgets.QStyle.StandardPixmap.SP_MessageBoxInformation
-            )
-        )
-        toolbar.addAction(action)
-        self._toolbar = toolbar
 
     def _set_status(self, message: str) -> None:
         if self._status_label is not None:
@@ -411,12 +384,6 @@ class AgentSidebar:
             self._widget = None
         main_window = self._main_window()
         if main_window is not None:
-            toolbar = main_window.findChild(
-                QtWidgets.QToolBar, agent_config.TOOLBAR_OBJECT_NAME
-            )
-            if toolbar is not None:
-                main_window.removeToolBar(toolbar)
-                toolbar.deleteLater()
             dock = main_window.findChild(
                 QtWidgets.QDockWidget, agent_config.DOCK_OBJECT_NAME
             )
@@ -424,7 +391,6 @@ class AgentSidebar:
                 main_window.removeDockWidget(dock)
                 dock.deleteLater()
         self._dock = None
-        self._toolbar = None
         self._stack = None
         self._status_label = None
         self._host_widget = None

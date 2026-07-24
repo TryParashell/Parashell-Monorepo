@@ -18,7 +18,6 @@ MIN_SIDEBAR_WIDTH = 460
 DEFAULT_SIDEBAR_WIDTH = 440
 
 DOCK_OBJECT_NAME = "ParashellAgentDock"
-TOOLBAR_OBJECT_NAME = "ParashellAgentToolbar"
 
 _eloader_url: str | None = None
 _webapp_url: str | None = None
