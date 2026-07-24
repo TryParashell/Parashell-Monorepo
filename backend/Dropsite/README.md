@@ -25,6 +25,13 @@ installer, which has no user session.
 - `GET /check?current=<version>` — compares `current` against the latest
   release and returns `update_available`, the normalized current version, and
   the latest `ReleaseInfo`.
+- `GET /appcast.xml` — a Sparkle appcast feed for the macOS app. It selects the
+  latest release's signed macOS disk images (`Parashell_<tag>-macOS<major>-<arch>.dmg`)
+  and emits one `<item>` per image, carrying `sparkle:version`,
+  `sparkle:minimumSystemVersion`, and an `<enclosure>` with the download URL,
+  `length`, and the EdDSA `sparkle:edSignature` read from the image's
+  `<image>.sparkle.json` sidecar asset. A release must publish both the disk
+  image and its signature sidecar, otherwise the feed returns `502`.
 
 `current` accepts `1.2.3`, `v1.2.3`, `1.2` (missing patch is treated as
 `0`), or `1.2.3.4` where the fourth component is the installer build.

@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
+from xml.etree import ElementTree
 
 import pytest
 from fastapi.testclient import TestClient
@@ -510,3 +511,131 @@ def test_endpoints_enforce_rate_limit(monkeypatch):
     response = TestClient(main.app).get("/latest")
     assert response.status_code == 429
     main.app.state.rate_limiter = None
+
+
+def _macos_release_document() -> dict:
+    return release_document(
+        assets=[
+            {
+                "name": "Parashell_2.3.4-Windows-x86_64-installer-1.exe",
+                "browser_download_url": "https://github.com/download/Parashell_2.3.4-Windows-x86_64-installer-1.exe",
+                "size": 123456,
+            },
+            {
+                "name": "Parashell_2.3.4-Windows-x86_64-installer-1.exe-SHA256.txt",
+                "browser_download_url": "https://github.com/download/Parashell_2.3.4-Windows-x86_64-installer-1.exe-SHA256.txt",
+                "size": 128,
+            },
+            {
+                "name": "Parashell_2.3.4-macOS11-arm64.dmg",
+                "browser_download_url": "https://github.com/download/Parashell_2.3.4-macOS11-arm64.dmg",
+                "size": 900001,
+            },
+            {
+                "name": "Parashell_2.3.4-macOS11-arm64.dmg.sparkle.json",
+                "browser_download_url": "https://github.com/download/Parashell_2.3.4-macOS11-arm64.dmg.sparkle.json",
+                "size": 90,
+            },
+            {
+                "name": "Parashell_2.3.4-macOS15-arm64.dmg",
+                "browser_download_url": "https://github.com/download/Parashell_2.3.4-macOS15-arm64.dmg",
+                "size": 900002,
+            },
+            {
+                "name": "Parashell_2.3.4-macOS15-arm64.dmg.sparkle.json",
+                "browser_download_url": "https://github.com/download/Parashell_2.3.4-macOS15-arm64.dmg.sparkle.json",
+                "size": 92,
+            },
+        ]
+    )
+
+
+_SIDECAR_PAYLOADS = {
+    "https://github.com/download/Parashell_2.3.4-macOS11-arm64.dmg.sparkle.json": {
+        "edSignature": "AAAAsig11==",
+        "length": 900001,
+    },
+    "https://github.com/download/Parashell_2.3.4-macOS15-arm64.dmg.sparkle.json": {
+        "edSignature": "BBBBsig15==",
+        "length": 900002,
+    },
+}
+
+
+def _install_sidecar_fetch(monkeypatch):
+    def fake_fetch(url):
+        payload = _SIDECAR_PAYLOADS.get(url)
+        if payload is None:
+            raise core.DropsiteError(502, "failed to fetch a release asset")
+        return json.dumps(payload).encode("utf-8")
+
+    monkeypatch.setattr(core, "_fetch_url_bytes", fake_fetch)
+
+
+def test_select_macos_updates_builds_entries(monkeypatch):
+    _install_sidecar_fetch(monkeypatch)
+    release = core.build_release_info(_macos_release_document())
+    entries = core.select_macos_updates(release)
+    assert [entry.minimum_system_version for entry in entries] == ["11.0", "15.0"]
+    assert entries[0].url.endswith("macOS11-arm64.dmg")
+    assert entries[0].ed_signature == "AAAAsig11=="
+    assert entries[0].length == 900001
+    assert entries[1].ed_signature == "BBBBsig15=="
+
+
+def test_select_macos_updates_skips_dmg_without_sidecar(monkeypatch):
+    _install_sidecar_fetch(monkeypatch)
+    document = _macos_release_document()
+    document["assets"] = [
+        asset
+        for asset in document["assets"]
+        if asset["name"] != "Parashell_2.3.4-macOS15-arm64.dmg.sparkle.json"
+    ]
+    release = core.build_release_info(document)
+    entries = core.select_macos_updates(release)
+    assert [entry.minimum_system_version for entry in entries] == ["11.0"]
+
+
+def test_select_macos_updates_requires_signature(monkeypatch):
+    def bad_fetch(url):
+        return json.dumps({"length": 900001}).encode("utf-8")
+
+    monkeypatch.setattr(core, "_fetch_url_bytes", bad_fetch)
+    release = core.build_release_info(_macos_release_document())
+    with pytest.raises(core.DropsiteError) as exc:
+        core.select_macos_updates(release)
+    assert exc.value.status_code == 502
+
+
+def test_build_appcast_emits_enclosures(monkeypatch):
+    _install_sidecar_fetch(monkeypatch)
+    release = core.build_release_info(_macos_release_document())
+    entries = core.select_macos_updates(release)
+    xml = core.build_appcast(release, entries)
+    assert xml.startswith("<?xml")
+    assert 'sparkle:edSignature="AAAAsig11=="' in xml
+    assert "<sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>" in xml
+    root = ElementTree.fromstring(xml)
+    items = root.findall("./channel/item")
+    assert len(items) == 2
+    enclosure = items[0].find("enclosure")
+    assert enclosure is not None
+    assert enclosure.attrib["length"] == "900001"
+    assert enclosure.attrib["url"].endswith("macOS11-arm64.dmg")
+
+
+def test_appcast_endpoint_returns_feed(monkeypatch):
+    _install_endpoint_state(monkeypatch, document=_macos_release_document())
+    _install_sidecar_fetch(monkeypatch)
+    response = TestClient(main.app).get("/appcast.xml")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/rss+xml")
+    root = ElementTree.fromstring(response.text)
+    assert len(root.findall("./channel/item")) == 2
+
+
+def test_appcast_endpoint_502_without_signed_dmg(monkeypatch):
+    _install_endpoint_state(monkeypatch)
+    response = TestClient(main.app).get("/appcast.xml")
+    assert response.status_code == 502
+    assert response.json()["detail"] == "release has no signed macOS disk image"

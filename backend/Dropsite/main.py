@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response
 
 from favicon import register_favicon_routes
 from rate_limit import build_rate_limiter
@@ -11,10 +12,12 @@ from core import (
     ReleaseCache,
     ReleaseInfo,
     UpdateDecision,
+    build_appcast,
     build_release_info,
     fetch_latest_release,
     is_update_available,
     parse_version,
+    select_macos_updates,
 )
 
 _DEFAULT_CACHE_TTL_SECONDS = 300.0
@@ -111,6 +114,22 @@ async def healthz():
 async def latest(request: Request):
     await _enforce_rate_limit(request)
     return await _resolve_latest(request)
+
+
+@app.get("/appcast.xml")
+async def appcast(request: Request):
+    await _enforce_rate_limit(request)
+    release = await _resolve_latest(request)
+    try:
+        entries = await run_in_threadpool(select_macos_updates, release)
+    except DropsiteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    if not entries:
+        raise HTTPException(
+            status_code=502, detail="release has no signed macOS disk image"
+        )
+    xml = build_appcast(release, entries)
+    return Response(content=xml, media_type="application/rss+xml")
 
 
 @app.get("/check", response_model=UpdateDecision)

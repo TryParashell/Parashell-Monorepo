@@ -3,10 +3,13 @@ from __future__ import annotations
 import json
 import re
 import time
+from datetime import datetime, timezone
+from email.utils import format_datetime
 from threading import Lock
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlparse
 from urllib.request import Request as UrlRequest, urlopen
+from xml.sax.saxutils import escape as xml_escape, quoteattr
 
 from pydantic import BaseModel
 
@@ -24,7 +27,13 @@ _WINDOWS_INSTALLER_RE = re.compile(
     r"(?:x86_64|amd64)-installer(?:-(?P<build>\d+))?\.exe\Z",
     re.IGNORECASE,
 )
+_MACOS_DMG_RE = re.compile(
+    r"\AParashell_.+-macOS(?P<minmajor>\d+)-(?P<arch>arm64|x86_64)\.dmg\Z"
+)
 _GITHUB_DOWNLOAD_HOST = "github.com"
+_SPARKLE_NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
+_APPCAST_TITLE = "Parashell"
+_APPCAST_LINK = "https://api8.parashell.cloud/appcast.xml"
 
 
 class DropsiteError(Exception):
@@ -251,6 +260,139 @@ def is_update_available(current: ReleaseVersion, latest: ReleaseInfo) -> bool:
     if current.build is None:
         return False
     return latest.installer_build > current.build
+
+
+class AppcastEntry(BaseModel):
+    minimum_system_version: str
+    arch: str
+    url: str
+    length: int
+    ed_signature: str
+
+
+def _fetch_url_bytes(url: str) -> bytes:
+    request = UrlRequest(url, headers={"User-Agent": _USER_AGENT}, method="GET")
+    try:
+        with urlopen(request, timeout=_HTTP_TIMEOUT) as response:
+            return response.read()
+    except (HTTPError, URLError, OSError) as exc:
+        raise DropsiteError(502, "failed to fetch a release asset") from exc
+
+
+def select_macos_updates(release: ReleaseInfo) -> list[AppcastEntry]:
+    assets_by_name = {asset.name: asset for asset in release.assets}
+    entries: list[AppcastEntry] = []
+    seen: set[tuple[str, str]] = set()
+    for asset in release.assets:
+        match = _MACOS_DMG_RE.fullmatch(asset.name)
+        if match is None:
+            continue
+        if not _is_github_download_url(asset.download_url, asset.name):
+            raise DropsiteError(502, "macOS disk image URL is not trusted")
+        if not isinstance(asset.size, int) or asset.size <= 0:
+            raise DropsiteError(502, "macOS disk image size is missing or invalid")
+
+        sidecar_name = asset.name + ".sparkle.json"
+        sidecar = assets_by_name.get(sidecar_name)
+        if sidecar is None:
+            continue
+        if not _is_github_download_url(sidecar.download_url, sidecar_name):
+            raise DropsiteError(502, "macOS signature URL is not trusted")
+
+        try:
+            payload = json.loads(_fetch_url_bytes(sidecar.download_url).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise DropsiteError(502, "macOS signature sidecar is malformed") from exc
+        if not isinstance(payload, dict):
+            raise DropsiteError(502, "macOS signature sidecar is malformed")
+
+        ed_signature = payload.get("edSignature")
+        if not isinstance(ed_signature, str) or not ed_signature.strip():
+            raise DropsiteError(502, "macOS signature is missing")
+        length = payload.get("length")
+        if not isinstance(length, int) or isinstance(length, bool) or length <= 0:
+            length = asset.size
+
+        key = (match.group("minmajor"), match.group("arch"))
+        if key in seen:
+            raise DropsiteError(502, "release has duplicate macOS disk images")
+        seen.add(key)
+
+        entries.append(
+            AppcastEntry(
+                minimum_system_version=f"{int(match.group('minmajor'))}.0",
+                arch=match.group("arch"),
+                url=asset.download_url,
+                length=length,
+                ed_signature=ed_signature.strip(),
+            )
+        )
+
+    entries.sort(
+        key=lambda entry: (int(entry.minimum_system_version.split(".")[0]), entry.arch)
+    )
+    return entries
+
+
+def _rfc822_pub_date(published_at: str | None) -> str | None:
+    if not published_at:
+        return None
+    text = published_at.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return format_datetime(parsed)
+
+
+def _cdata(value: str) -> str:
+    return "<![CDATA[" + value.replace("]]>", "]]]]><![CDATA[>") + "]]>"
+
+
+def build_appcast(release: ReleaseInfo, entries: list[AppcastEntry]) -> str:
+    pub_date = _rfc822_pub_date(release.published_at)
+    lines = [
+        '<?xml version="1.0" encoding="utf-8"?>',
+        f'<rss version="2.0" xmlns:sparkle="{_SPARKLE_NS}">',
+        "  <channel>",
+        f"    <title>{xml_escape(_APPCAST_TITLE)}</title>",
+        f"    <link>{xml_escape(_APPCAST_LINK)}</link>",
+        f"    <description>{xml_escape('Parashell macOS updates')}</description>",
+        "    <language>en</language>",
+    ]
+    for entry in entries:
+        lines.append("    <item>")
+        lines.append(f"      <title>{xml_escape('Version ' + release.version)}</title>")
+        if pub_date is not None:
+            lines.append(f"      <pubDate>{xml_escape(pub_date)}</pubDate>")
+        lines.append(
+            f"      <sparkle:version>{xml_escape(release.version)}</sparkle:version>"
+        )
+        lines.append(
+            "      <sparkle:shortVersionString>"
+            f"{xml_escape(release.version)}</sparkle:shortVersionString>"
+        )
+        lines.append(
+            "      <sparkle:minimumSystemVersion>"
+            f"{xml_escape(entry.minimum_system_version)}</sparkle:minimumSystemVersion>"
+        )
+        if release.notes:
+            lines.append(f"      <description>{_cdata(release.notes)}</description>")
+        lines.append(
+            "      <enclosure "
+            f"url={quoteattr(entry.url)} "
+            'type="application/octet-stream" '
+            f"sparkle:edSignature={quoteattr(entry.ed_signature)} "
+            f"length={quoteattr(str(entry.length))} />"
+        )
+        lines.append("    </item>")
+    lines.append("  </channel>")
+    lines.append("</rss>")
+    return "\n".join(lines) + "\n"
 
 
 def fetch_latest_release(repo: str, github_token: str | None) -> dict:
