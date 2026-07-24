@@ -410,6 +410,15 @@ class AgentWidget(QtWidgets.QWidget):
         super().__init__(parent)
         self.setMinimumWidth(agent_config.MIN_SIDEBAR_WIDTH)
 
+        self._background_color = QtGui.QColor("#191919")
+        self.setAutoFillBackground(True)
+        _widget_palette = self.palette()
+        _widget_palette.setColor(
+            QtGui.QPalette.ColorRole.Window, self._background_color
+        )
+        _widget_palette.setColor(QtGui.QPalette.ColorRole.Base, self._background_color)
+        self.setPalette(_widget_palette)
+
         self._agent_url = agent_url
         self._loaded = False
         self._bridge = None
@@ -426,6 +435,7 @@ class AgentWidget(QtWidgets.QWidget):
             self._profile, self, allowed_origin=self._allowed_origin
         )
         self._page.setWebChannel(self._channel)
+        self._page.setBackgroundColor(self._background_color)
 
         settings = self._page.settings()
         settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
@@ -486,6 +496,11 @@ class AgentWidget(QtWidgets.QWidget):
 
         self._view = QWebEngineView(self)
         self._view.setPage(self._page)
+        self._view.setAutoFillBackground(True)
+        _view_palette = self._view.palette()
+        _view_palette.setColor(QtGui.QPalette.ColorRole.Window, self._background_color)
+        _view_palette.setColor(QtGui.QPalette.ColorRole.Base, self._background_color)
+        self._view.setPalette(_view_palette)
 
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
