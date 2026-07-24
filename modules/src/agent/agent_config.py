@@ -7,7 +7,18 @@ import hostcontrol
 
 LOOPBACK_HOSTNAMES = {"localhost"}
 
-VERSION = "0.1.2"
+
+def _parashell_version() -> str:
+    try:
+        import FreeCAD
+
+        version = FreeCAD.Version()
+        return "%s.%s.%s" % (version[0], version[1], version[2])
+    except Exception:
+        return "1.0.0"
+
+
+VERSION = _parashell_version()
 
 USER_AGENT_PREFIX = "PS-ELoader/"
 

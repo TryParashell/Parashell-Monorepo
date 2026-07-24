@@ -23,7 +23,18 @@ DEFAULT_CONNECT_TIMEOUT = 10.0
 DEFAULT_DISCOVER_INTERVAL = 0.1
 DEFAULT_REQUEST_TIMEOUT = 30.0
 
-BRIDGE_VERSION = "0.1.2"
+
+def _parashell_version() -> str:
+    try:
+        import FreeCAD
+
+        version = FreeCAD.Version()
+        return "%s.%s.%s" % (version[0], version[1], version[2])
+    except Exception:
+        return "1.0.0"
+
+
+BRIDGE_VERSION = _parashell_version()
 BRIDGE_USER_AGENT = "PS-Bridge/" + BRIDGE_VERSION
 
 CORTEX_SERVICE_ID = "ctx"
