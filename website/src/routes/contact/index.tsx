@@ -7,6 +7,7 @@ import { Legal } from "~/component/legal";
 import { Faq } from "~/component/faq";
 import { useI18n } from "~/context/i18n";
 import { LocaleLinks } from "~/component/locale-links";
+import { config } from "~/config";
 
 export default function Contact() {
   const i18n = useI18n();
@@ -34,13 +35,21 @@ export default function Contact() {
     setShowSuccess(false);
     setIsSubmitting(true);
 
+    const data = formData();
+
     try {
-      const response = await fetch("/api/contact", {
+      const response = await fetch(config.contactWebhookUrl, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(formData()),
+        body: JSON.stringify({
+          full_name: data.name,
+          company_name: data.company,
+          email: data.email,
+          phone_number: data.phone,
+          message: data.message,
+        }),
       });
 
       if (response.ok) {
@@ -58,10 +67,7 @@ export default function Contact() {
         return;
       }
 
-      const data = (await response.json().catch(() => null)) as {
-        error?: string;
-      } | null;
-      setError(data?.error ?? i18n.t("enterprise.form.error.internalServer"));
+      setError(i18n.t("enterprise.form.error.internalServer"));
     } catch (error) {
       console.error("Failed to submit form:", error);
       setError(i18n.t("enterprise.form.error.internalServer"));
