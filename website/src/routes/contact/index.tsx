@@ -7,7 +7,6 @@ import { Legal } from "~/component/legal";
 import { Faq } from "~/component/faq";
 import { useI18n } from "~/context/i18n";
 import { LocaleLinks } from "~/component/locale-links";
-import { config } from "~/config";
 
 export default function Contact() {
   const i18n = useI18n();
@@ -38,7 +37,7 @@ export default function Contact() {
     const data = formData();
 
     try {
-      const response = await fetch(config.contactWebhookUrl, {
+      const response = await fetch("/api/contact", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
