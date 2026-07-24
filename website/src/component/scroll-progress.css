@@ -2,6 +2,9 @@
   position: fixed;
   inset-inline: 0;
   top: 0;
+  width: 100%;
+  max-width: 67.5rem;
+  margin-inline: auto;
   height: 3px;
   z-index: 11;
   pointer-events: none;
