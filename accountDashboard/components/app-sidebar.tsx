@@ -34,7 +34,12 @@ const navMain = [
 ];
 
 const navSecondary = [
-  { title: "Downloads", href: "/dashboard/downloads", icon: Download },
+  {
+    title: "Downloads",
+    href: "https://www.parashell.cloud/download",
+    icon: Download,
+    external: true,
+  },
 ];
 
 function NavItem({
@@ -45,26 +50,35 @@ function NavItem({
     title: string;
     href: string;
     icon: React.ComponentType<{ className?: string }>;
+    external?: boolean;
   };
   isActive: boolean;
 }) {
   const Icon = item.icon;
+  const className = `group flex h-[30px] w-full min-w-0 items-center gap-2 rounded-md px-2.5 text-left text-sm cursor-pointer transition-colors ${
+    isActive
+      ? "bg-accent text-accent-foreground font-medium"
+      : "text-foreground hover:bg-accent hover:text-accent-foreground"
+  }`;
+  const content = (
+    <>
+      <span className="flex h-4 w-4 shrink-0 items-center justify-center text-muted-foreground">
+        <Icon className="size-3.5" />
+      </span>
+      <span className="min-w-0 truncate">{item.title}</span>
+    </>
+  );
   return (
     <div>
-      <Link
-        href={item.href}
-        title={item.title}
-        className={`group flex h-[30px] w-full min-w-0 items-center gap-2 rounded-md px-2.5 text-left text-sm cursor-pointer transition-colors ${
-          isActive
-            ? "bg-accent text-accent-foreground font-medium"
-            : "text-foreground hover:bg-accent hover:text-accent-foreground"
-        }`}
-      >
-        <span className="flex h-4 w-4 shrink-0 items-center justify-center text-muted-foreground">
-          <Icon className="size-3.5" />
-        </span>
-        <span className="min-w-0 truncate">{item.title}</span>
-      </Link>
+      {item.external ? (
+        <a href={item.href} title={item.title} className={className}>
+          {content}
+        </a>
+      ) : (
+        <Link href={item.href} title={item.title} className={className}>
+          {content}
+        </Link>
+      )}
     </div>
   );
 }
