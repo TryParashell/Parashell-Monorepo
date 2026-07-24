@@ -42,6 +42,12 @@ MODULE_SERVICE_CALLERS = {
     "bridge_observer": REPO_ROOT / "modules" / "src" / "bridge" / "bridge.py",
     "auth_config": REPO_ROOT / "modules" / "src" / "auth" / "auth_config.py",
     "agent_init_gui": REPO_ROOT / "modules" / "src" / "agent" / "InitGui.py",
+    "bridge_gather_context": REPO_ROOT
+    / "modules"
+    / "src"
+    / "bridge"
+    / "tools"
+    / "gather_context.py",
 }
 MODULE_POLICY_ENGINES = {
     "bridge_frozen_control": REPO_ROOT
