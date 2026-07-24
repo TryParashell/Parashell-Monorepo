@@ -502,6 +502,7 @@ class AgentWidget(QtWidgets.QWidget):
         self._page.scripts().insert(bootstrap)
 
         self._view = QWebEngineView(self)
+        self._view.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.NoContextMenu)
         self._view.setPage(self._page)
         self._view.setAutoFillBackground(True)
         _view_palette = self._view.palette()
