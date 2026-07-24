@@ -237,10 +237,14 @@ class AgentSidebar:
             QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetClosable
             | QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetMovable
         )
-        dock.setMinimumWidth(agent_config.MIN_SIDEBAR_WIDTH)
+        available_width = main_window.width()
+        min_width = agent_config.min_sidebar_width(available_width)
+        max_width = agent_config.max_sidebar_width(available_width)
+        dock.setMinimumWidth(min_width)
+        dock.setMaximumWidth(max_width)
 
         content = QtWidgets.QWidget(dock)
-        content.setMinimumWidth(agent_config.MIN_SIDEBAR_WIDTH)
+        content.setMinimumWidth(min_width)
         outer = QtWidgets.QVBoxLayout(content)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -279,12 +283,12 @@ class AgentSidebar:
         try:
             main_window.resizeDocks(
                 [dock],
-                [agent_config.DEFAULT_SIDEBAR_WIDTH],
+                [min_width],
                 QtCore.Qt.Orientation.Horizontal,
             )
         except Exception as exc:
             parashell_telemetry.capture_exception(exc)
-            dock.resize(agent_config.DEFAULT_SIDEBAR_WIDTH, dock.height())
+            dock.resize(min_width, dock.height())
 
     def _set_status(self, message: str) -> None:
         if self._status_label is not None:

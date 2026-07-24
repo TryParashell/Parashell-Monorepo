@@ -408,7 +408,14 @@ class AgentWidget(QtWidgets.QWidget):
         account_url_provider=None,
     ) -> None:
         super().__init__(parent)
-        self.setMinimumWidth(agent_config.MIN_SIDEBAR_WIDTH)
+        screen = self.screen()
+        if screen is None:
+            app = QtWidgets.QApplication.instance()
+            screen = app.primaryScreen() if app is not None else None
+        available_width = (
+            screen.availableGeometry().width() if screen is not None else 0
+        )
+        self.setMinimumWidth(agent_config.min_sidebar_width(available_width))
 
         self._background_color = QtGui.QColor("#191919")
         self.setAutoFillBackground(True)

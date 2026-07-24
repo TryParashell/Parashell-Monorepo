@@ -25,8 +25,20 @@ USER_AGENT_PREFIX = "PS-ELoader/"
 ELOADER_SERVICE_ID = "elo"
 APP_SERVICE_ID = "app"
 
-MIN_SIDEBAR_WIDTH = 460
-DEFAULT_SIDEBAR_WIDTH = 440
+MIN_SIDEBAR_FRACTION = 1 / 4
+MAX_SIDEBAR_FRACTION = 1 / 3
+
+
+def min_sidebar_width(available_width: int) -> int:
+    return max(1, round(available_width * MIN_SIDEBAR_FRACTION))
+
+
+def max_sidebar_width(available_width: int) -> int:
+    return max(
+        min_sidebar_width(available_width),
+        round(available_width * MAX_SIDEBAR_FRACTION),
+    )
+
 
 DOCK_OBJECT_NAME = "ParashellAgentDock"
 
