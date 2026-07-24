@@ -340,13 +340,17 @@
         "extra_data": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["latest_path", "check_path"],
+          "required": ["latest_path", "check_path", "skip_code_sign_check"],
           "properties": {
             "latest_path": {
               "$ref": "#/$defs/path"
             },
             "check_path": {
               "$ref": "#/$defs/path"
+            },
+            "skip_code_sign_check": {
+              "description": "When true, the Windows auto-updater skips Authenticode signature validation of the bootstrap and downloaded installers.",
+              "type": "boolean"
             }
           }
         }

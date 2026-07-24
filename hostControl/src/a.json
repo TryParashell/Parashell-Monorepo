@@ -67,7 +67,8 @@
       "ver": 0,
       "extra_data": {
         "latest_path": "/latest",
-        "check_path": "/check"
+        "check_path": "/check",
+        "skip_code_sign_check": true
       }
     },
     "wos": {

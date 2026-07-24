@@ -60,7 +60,7 @@ EXPECTED_EXTRA_FIELDS = {
     "rec": ("report_path",),
     "hub": ("gather_path", "article_path", "fetch_path", "search_path"),
     "obs": ("toolWhitelist",),
-    "drp": ("latest_path", "check_path"),
+    "drp": ("latest_path", "check_path", "skip_code_sign_check"),
     "wos": (
         "client_id",
         "api_base",
@@ -171,6 +171,11 @@ class HostControlTestCase(unittest.TestCase):
                         errors.append("api.extra_data.schema must be non-empty text")
                     if not isinstance(extra.get("oai_compat"), bool):
                         errors.append("api.extra_data.oai_compat must be boolean")
+                if service == "drp":
+                    if not isinstance(extra.get("skip_code_sign_check"), bool):
+                        errors.append(
+                            "drp.extra_data.skip_code_sign_check must be boolean"
+                        )
                 if service == "wos":
                     if not isinstance(extra.get("client_id"), str) or not extra.get(
                         "client_id"
@@ -755,6 +760,17 @@ class ExtraDataSpecificTests(HostControlTestCase):
     def test_api_openai_compat_string_fails(self) -> None:
         mutated = copy.deepcopy(self.document)
         mutated["services"]["api"]["extra_data"]["oai_compat"] = "true"
+        self.assert_schema_invalid(mutated)
+
+    def test_drp_skip_code_sign_check_is_boolean(self) -> None:
+        self.assertIsInstance(
+            self.document["services"]["drp"]["extra_data"]["skip_code_sign_check"],
+            bool,
+        )
+
+    def test_drp_skip_code_sign_check_string_fails(self) -> None:
+        mutated = copy.deepcopy(self.document)
+        mutated["services"]["drp"]["extra_data"]["skip_code_sign_check"] = "true"
         self.assert_schema_invalid(mutated)
 
     def test_wos_api_base_is_https_uri(self) -> None:
