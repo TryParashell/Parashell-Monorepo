@@ -130,6 +130,13 @@ credit-grant guidance.
 grant (a `$20` plan buys `$20 / 1.25 = $16` of raw model cost). It must be
 `>= 1`; the displayed credit balance stays equal to the plan price.
 
+This dashboard is the only place the markup is configured. `completion_usage.cost_usd`
+and the cost the backend `API` reports to `/api/internal/billing/usage` are both
+raw provider cost; the markup is applied here when debiting the ledger and again
+when reading usage for the completions and usage views, so every cost shown to a
+user is the billed cost. No other service reads `STRIPE_CREDIT_MARKUP`; the
+backend receives the value as `creditMarkup` on the authorize response.
+
 `INTERNAL_BILLING_SECRET` is a shared secret the backend LiteLLM proxy sends as
 the `X-Internal-Billing-Secret` header to `/api/internal/billing/authorize` and
 `/api/internal/billing/usage`. It must match the value configured on the

@@ -35,6 +35,28 @@ export function computeBilledUsd(params: {
 
 const MARKUP_SCALE = 1000;
 
+export const MICROS_PER_USD = 1_000_000;
+
+export function markupMicros(rawMicros: bigint, creditMarkup: number): bigint {
+  if (rawMicros <= 0n) {
+    return 0n;
+  }
+  const markup = BigInt(Math.round(creditMarkup * MARKUP_SCALE));
+  return (rawMicros * markup) / BigInt(MARKUP_SCALE);
+}
+
+export function applyCreditMarkupUsd(params: {
+  rawUsd: number;
+  creditMarkup: number;
+}): number {
+  const { rawUsd, creditMarkup } = params;
+  if (!Number.isFinite(rawUsd) || rawUsd <= 0) {
+    return 0;
+  }
+  const rawMicros = BigInt(Math.round(rawUsd * MICROS_PER_USD));
+  return Number(markupMicros(rawMicros, creditMarkup)) / MICROS_PER_USD;
+}
+
 export function computeBilledMicros(params: {
   rawMicros: bigint;
   balanceMicros: bigint;
@@ -51,10 +73,9 @@ export function computeBilledMicros(params: {
     };
   }
 
-  const creditMarkup = BigInt(Math.round(params.creditMarkup * MARKUP_SCALE));
   const balance = params.balanceMicros > 0n ? params.balanceMicros : 0n;
 
-  const normalBilled = (rawMicros * creditMarkup) / BigInt(MARKUP_SCALE);
+  const normalBilled = markupMicros(rawMicros, params.creditMarkup);
 
   if (normalBilled <= balance) {
     return {

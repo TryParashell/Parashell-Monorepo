@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
+import { applyCreditMarkupUsd, getCreditMarkup } from "@/lib/pricing-markup";
 
 export type CompletionsView = "completions" | "chats";
 
@@ -79,6 +80,14 @@ function toIsoString(value: unknown): string {
   return new Date(String(value)).toISOString();
 }
 
+function toBilledCost(value: unknown, creditMarkup: number): number | null {
+  const rawUsd = toNullableNumber(value);
+  if (rawUsd === null) {
+    return null;
+  }
+  return applyCreditMarkupUsd({ rawUsd, creditMarkup });
+}
+
 async function countCompletions(userId: string): Promise<number> {
   const db = await getDb();
   const rows = (await db.execute(sql`
@@ -107,6 +116,7 @@ export async function getCompletionsPage(
   pageSize: number,
 ): Promise<CompletionsPage<CompletionRow>> {
   const db = await getDb();
+  const creditMarkup = getCreditMarkup();
   const total = await countCompletions(userId);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -175,7 +185,7 @@ export async function getCompletionsPage(
           : String(row.model),
       inputTokens: toNullableNumber(row.input_tokens),
       outputTokens: toNullableNumber(row.output_tokens),
-      costUsd: toNullableNumber(row.cost_usd),
+      costUsd: toBilledCost(row.cost_usd, creditMarkup),
     })),
     total,
     page: currentPage,
@@ -190,6 +200,7 @@ export async function getChatsPage(
   pageSize: number,
 ): Promise<CompletionsPage<ChatRow>> {
   const db = await getDb();
+  const creditMarkup = getCreditMarkup().toString();
   const total = await countChats(userId);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -203,7 +214,10 @@ export async function getChatsPage(
       COUNT(*)::bigint AS completions,
       COALESCE(SUM(cu.input_tokens), 0)::bigint AS input_tokens,
       COALESCE(SUM(cu.output_tokens), 0)::bigint AS output_tokens,
-      COALESCE(SUM(cu.cost_usd), 0) AS cost_usd
+      COALESCE(
+        SUM(TRUNC(cu.cost_usd * ${creditMarkup}::numeric, 6)),
+        0
+      ) AS cost_usd
     FROM completion_usage cu
     JOIN chats c ON c.id = cu.chat_id
     WHERE c.user_id = ${userId} AND cu.is_deleted = false

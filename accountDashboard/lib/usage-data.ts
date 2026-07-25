@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
+import { getCreditMarkup } from "@/lib/pricing-markup";
 
 export type DailyUsage = {
   date: string;
@@ -28,6 +29,7 @@ export async function fetchUserUsage(
   toIso: string,
 ): Promise<UserUsage> {
   const db = await getDb();
+  const creditMarkup = getCreditMarkup().toString();
 
   const rows = (await db.execute(sql`
     SELECT
@@ -38,7 +40,10 @@ export async function fetchUserUsage(
       COALESCE(SUM(cu.input_tokens), 0)::bigint AS input_tokens,
       COALESCE(SUM(cu.output_tokens), 0)::bigint AS output_tokens,
       COUNT(*)::bigint AS requests,
-      COALESCE(SUM(cu.cost_usd), 0) AS cost
+      COALESCE(
+        SUM(TRUNC(cu.cost_usd * ${creditMarkup}::numeric, 6)),
+        0
+      ) AS cost
     FROM completion_usage cu
     JOIN chats c ON c.id = cu.chat_id
     WHERE c.user_id = ${userId}

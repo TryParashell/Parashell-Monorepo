@@ -1,9 +1,9 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { creditLedger } from "@/lib/schema";
-import { computeBilledMicros } from "@/lib/pricing-markup";
+import { computeBilledMicros, MICROS_PER_USD } from "@/lib/pricing-markup";
 
-export const MICROS_PER_USD = 1_000_000;
+export { MICROS_PER_USD };
 
 export const PLAN_BUCKET = "plan";
 export const PROMO_BUCKET_PREFIX = "promo:";
