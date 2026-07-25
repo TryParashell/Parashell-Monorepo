@@ -71,9 +71,8 @@ export function DeleteAccountDialog() {
         <AlertDialogHeader>
           <AlertDialogTitle>Delete your account?</AlertDialogTitle>
           <AlertDialogDescription>
-            This permanently deletes your account and erases your data, billing
-            records, and login from Parashell, WorkOS, and Stripe. This action
-            cannot be undone.
+            This permanently deletes your account and erases your data 
+            from all of our services. This cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="flex flex-col gap-2">
