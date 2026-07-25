@@ -179,9 +179,8 @@ export default async function SettingsPage() {
         <CardHeader>
           <CardTitle className="text-destructive">Delete account</CardTitle>
           <CardDescription>
-            Permanently delete your account and erase your data, billing
-            records, and login from Parashell, WorkOS, and Stripe. This cannot
-            be undone.
+            Permanently delete your account and erase your data from 
+            all of our services.
           </CardDescription>
         </CardHeader>
         <CardContent>
