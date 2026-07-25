@@ -5,8 +5,12 @@ import type { AssistantRuntime, Tool } from "@assistant-ui/react";
 
 import { useModelStore, getModelEffortOptions } from "@/lib/model-store";
 import { useChatSessionStore } from "@/lib/chat-session-store";
-import { useSubagentStore } from "@/lib/subagents/store";
-import { transcriptToText } from "@/lib/subagents/transcript";
+import { useSubagentStore, type SubagentView } from "@/lib/subagents/store";
+import {
+  NO_FINAL_RESULT_NOTICE,
+  resultText,
+  transcriptToText,
+} from "@/lib/subagents/transcript";
 import {
   MAX_SUBAGENT_DEPTH,
   isTerminalStatus,
@@ -195,10 +199,27 @@ function subagentThoughtsText(subagentId: string): string {
   return transcriptToText(view.transcript);
 }
 
+function finalResultFor(view: SubagentView): string | null {
+  const summary = view.summary?.trim();
+  if (summary && summary.length > 0) return summary;
+  if (!isTerminalStatus(view.status)) return null;
+  if (view.status === "failed") {
+    const error = view.error?.trim();
+    return error && error.length > 0
+      ? `This subagent failed before producing a deliverable: ${error}`
+      : "This subagent failed before producing a deliverable.";
+  }
+  if (view.status === "killed") {
+    return "This subagent was stopped before producing a deliverable.";
+  }
+  const derived = resultText(view.transcript).trim();
+  return derived.length > 0 ? derived : NO_FINAL_RESULT_NOTICE;
+}
+
 function checkInTool(scope: SubagentToolScope): Tool {
   return {
     type: "frontend",
-    description: "read a subagent status and chain of thought",
+    description: "read a subagent status final result and chain of thought",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -234,8 +255,10 @@ function checkInTool(scope: SubagentToolScope): Tool {
           subagent_id: view.id,
           label: view.label,
           status: view.status,
+          is_finished: isTerminalStatus(view.status),
           is_streaming: view.isStreaming,
           model_id: view.modelId,
+          final_result: finalResultFor(view),
           summary: view.summary,
           error: view.error,
           chain_of_thought: subagentThoughtsText(view.id),
@@ -252,7 +275,10 @@ function checkInTool(scope: SubagentToolScope): Tool {
           subagent_id: view.id,
           label: view.label,
           status: view.status,
+          is_finished: isTerminalStatus(view.status),
           is_streaming: view.isStreaming,
+          final_result: finalResultFor(view),
+          error: view.error,
           latest: view.latestText.slice(0, 400),
         })),
       };

@@ -47,8 +47,15 @@ const VALID_EFFORTS: ReasoningEffort[] = [
   "max",
 ];
 
+const FINAL_REPORT_CONTRACT = [
+  "Reporting contract:",
+  "You are a subagent. Your parent agent only receives the text of your final message, never your reasoning or tool calls.",
+  "Always end your run with a written message containing the complete deliverable you were asked for.",
+  "Never finish with only tool calls or reasoning. If you run out of budget or cannot complete the task, still write a final message stating what you produced, what is missing, and why.",
+].join("\n");
+
 function composeSystem(subagentSystem: string): string {
-  return subagentSystem.trim();
+  return `${subagentSystem.trim()}\n\n${FINAL_REPORT_CONTRACT}`;
 }
 
 export async function POST(req: Request): Promise<Response> {

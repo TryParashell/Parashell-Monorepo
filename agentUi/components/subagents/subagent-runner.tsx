@@ -23,6 +23,12 @@ import {
   type SubagentThoughtPart,
 } from "@/lib/subagents/store";
 import type { SubagentView } from "@/lib/subagents/store";
+import { fallbackResultText } from "@/lib/subagents/transcript";
+
+const SUMMARY_MAX_LENGTH = 2000;
+
+const FINALIZE_REQUEST =
+  "Your run ended without a final answer. Reply now, in this single message, with the complete deliverable that was requested. Write it as plain text and do not call any tools.";
 
 type PartRecord = {
   type?: string;
@@ -116,6 +122,15 @@ function InnerRunner({ subagent }: { subagent: SubagentView }) {
 
   const startedRef = React.useRef(false);
   const finishedRef = React.useRef(false);
+  const finalizeRequestedRef = React.useRef(false);
+  const mountedRef = React.useRef(true);
+
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   React.useEffect(() => {
     const store = useSubagentStore.getState();
@@ -190,14 +205,29 @@ function InnerRunner({ subagent }: { subagent: SubagentView }) {
           (message) => message.role === "assistant",
         );
         if (hasAssistant) {
-          finishedRef.current = true;
           const current = store.get(subagentId);
           if (current && current.status === "running") {
             const latest = current.latestText.trim();
-            store.setStatus(subagentId, "completed");
-            if (latest.length > 0) {
-              store.setSummary(subagentId, latest.slice(0, 2000));
+            if (latest.length === 0 && !finalizeRequestedRef.current) {
+              finalizeRequestedRef.current = true;
+              queueMicrotask(() => {
+                if (!mountedRef.current) return;
+                const live = useSubagentStore.getState().get(subagentId);
+                if (!live || live.status !== "running") return;
+                runtime.thread.append({
+                  role: "user",
+                  content: [{ type: "text", text: FINALIZE_REQUEST }],
+                });
+              });
+              return;
             }
+            finishedRef.current = true;
+            const result =
+              latest.length > 0 ? latest : fallbackResultText(transcript);
+            store.setStatus(subagentId, "completed");
+            store.setSummary(subagentId, result.slice(0, SUMMARY_MAX_LENGTH));
+          } else {
+            finishedRef.current = true;
           }
         }
       }

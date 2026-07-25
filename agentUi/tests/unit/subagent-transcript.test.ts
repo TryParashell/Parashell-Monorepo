@@ -2,7 +2,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  NO_FINAL_RESULT_NOTICE,
+  fallbackResultText,
   latestAssistantText,
+  resultText,
   transcriptToText,
   type TranscriptEntry,
 } from "../../lib/subagents/transcript";
@@ -78,5 +81,45 @@ describe("transcriptToText", () => {
       },
     ];
     assert.equal(transcriptToText(transcript), "Subagent (tool): noop");
+  });
+});
+
+describe("resultText", () => {
+  it("returns the latest assistant text when the subagent answered", () => {
+    const transcript: TranscriptEntry[] = [
+      { role: "user", parts: [{ kind: "text", text: "audit constraints" }] },
+      {
+        role: "assistant",
+        parts: [
+          { kind: "reasoning", text: "checking" },
+          { kind: "text", text: "3 unconstrained sketches" },
+        ],
+      },
+    ];
+    assert.equal(resultText(transcript), "3 unconstrained sketches");
+  });
+
+  it("never returns an empty result when the subagent wrote no text", () => {
+    const transcript: TranscriptEntry[] = [
+      { role: "user", parts: [{ kind: "text", text: "build a matrix" }] },
+      {
+        role: "assistant",
+        parts: [
+          { kind: "reasoning", text: "enumerating cases" },
+          { kind: "tool", toolName: "read_object", tooltip: null },
+          { kind: "tool", toolName: "read_object", tooltip: null },
+        ],
+      },
+    ];
+
+    const result = resultText(transcript);
+    assert.ok(result.includes(NO_FINAL_RESULT_NOTICE));
+    assert.ok(result.includes("Last recorded reasoning: enumerating cases"));
+    assert.ok(result.includes("Tools it called: read_object."));
+  });
+
+  it("falls back to a notice when there is no activity to report", () => {
+    assert.equal(resultText([]), fallbackResultText([]));
+    assert.ok(resultText([]).startsWith(NO_FINAL_RESULT_NOTICE));
   });
 });

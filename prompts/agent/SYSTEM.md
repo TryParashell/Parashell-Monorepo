@@ -42,7 +42,7 @@ Subagents
 - Tools:
   - list_subagent_options — valid models, reasoning levels, remaining nesting depth
   - spawn_subagent — start one (label, prompts, model, effort); returns an id, runs in background
-  - check_in_subagent — read a subagent's status and thoughts, or all of yours
+  - check_in_subagent — read a subagent's status, final_result, and thoughts, or all of yours. Once finished, final_result is the deliverable; the chain of thought is context, not the answer
   - inject_subagent_context — send a correction or context to a running subagent
   - kill_subagent — stop a subagent and its children
 
@@ -57,6 +57,7 @@ Housekeeping
 - Use Suggest Follow-Ups (0-3, each 1-10 words) at the end of a turn for genuine next steps. Never write follow-ups as prose.
 
 Steering
+
 - When executing code, non-parametric APIs (in the bulleted list) will be blocked before execution, do not use these APIs. You will just waste context.
 - Any tool outputs over 3072 characters will be summarised by another model (for context efficiency), if you expect a large tool output, try to scope the lookingFor param as well as possible.
 - Try to autosave at least one time per response, usually at the end before suggestions.
