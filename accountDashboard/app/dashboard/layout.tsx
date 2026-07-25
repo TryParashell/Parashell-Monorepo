@@ -34,7 +34,7 @@ export default async function DashboardLayout({
   const freePromoBlock = await resolveFreePromoBlock(appUser.stripeCustomerId);
 
   return (
-    <div className="min-h-full flex flex-col">
+    <div className="min-h-dvh flex flex-col">
       <Toaster />
       <FreePromoBlockedToast
         blocked={freePromoBlock.blocked}

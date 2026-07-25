@@ -1,6 +1,6 @@
 "use client";
 
-import { Area, AreaChart, CartesianGrid, XAxis } from "recharts";
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -71,6 +71,7 @@ export function CostChart({ data }: { data: CostDataPoint[] }) {
                   });
                 }}
               />
+              <YAxis hide domain={[0, "auto"]} allowDataOverflow={false} />
               <ChartTooltip
                 cursor={false}
                 content={
@@ -93,7 +94,7 @@ export function CostChart({ data }: { data: CostDataPoint[] }) {
               />
               <Area
                 dataKey="cost"
-                type="natural"
+                type="monotone"
                 fill="url(#fillCost)"
                 stroke="var(--color-cost)"
               />

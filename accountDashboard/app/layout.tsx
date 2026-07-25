@@ -28,12 +28,10 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`dark ${inter.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`dark ${inter.variable} ${jetbrainsMono.variable} antialiased`}
     >
-      <body className="min-h-full flex flex-col font-[family-name:var(--font-inter)]">
-        <AuthKitProvider>
-          {children}
-        </AuthKitProvider>
+      <body className="min-h-dvh flex flex-col font-[family-name:var(--font-inter)]">
+        <AuthKitProvider>{children}</AuthKitProvider>
       </body>
     </html>
   );
