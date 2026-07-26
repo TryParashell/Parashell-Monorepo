@@ -45,18 +45,6 @@ export function markupMicros(rawMicros: bigint, creditMarkup: number): bigint {
   return (rawMicros * markup) / BigInt(MARKUP_SCALE);
 }
 
-export function applyCreditMarkupUsd(params: {
-  rawUsd: number;
-  creditMarkup: number;
-}): number {
-  const { rawUsd, creditMarkup } = params;
-  if (!Number.isFinite(rawUsd) || rawUsd <= 0) {
-    return 0;
-  }
-  const rawMicros = BigInt(Math.round(rawUsd * MICROS_PER_USD));
-  return Number(markupMicros(rawMicros, creditMarkup)) / MICROS_PER_USD;
-}
-
 export function computeBilledMicros(params: {
   rawMicros: bigint;
   balanceMicros: bigint;

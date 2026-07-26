@@ -33,3 +33,35 @@ Environment variables:
   absent from the price map, or present without a parseable output price, are
   rejected (`502 model_not_priced`); genuinely free models (explicit `0` price)
   are allowed uncapped.
+- `OPENROUTER_API_KEY` — used to fetch models at startup and to read
+  authoritative per-generation cost from `GET /api/v1/generation`.
+
+## Cost Resolution
+
+Billed cost is OpenRouter's actual charge, never a local estimate, whenever it
+can be obtained. `_authoritative_cost` resolves in this order:
+
+1. Inline `usage.cost` on the response. On BYOK requests
+   `cost_details.upstream_inference_cost` is added, because there `usage.cost` is
+   only OpenRouter's fee and the provider charge is the upstream figure. The
+   upstream term is gated on `is_byok` so non-BYOK requests are not double
+   counted.
+2. `GET https://openrouter.ai/api/v1/generation?id=<gen-id>`, summing
+   `total_cost` with `upstream_inference_cost` under the same BYOK rule. This
+   path exists because LiteLLM does not surface `usage.cost` on streaming
+   responses, so for streamed completions it is the primary source. It retries on
+   `404` since generation stats lag the response.
+3. Local token math from the generated config, which applies
+   `cache_read_input_token_cost` to `prompt_tokens_details.cached_tokens`.
+4. LiteLLM's `response_cost`, last because it prices cached tokens at the full
+   input rate and therefore overcharges cached traffic.
+
+Every fall-through past step 2 logs an error naming the model and generation id.
+
+Cost is stripped from responses unless the caller is first-party, proven by an
+`X-Internal-Billing-Secret` header matching `INTERNAL_BILLING_SECRET`.
+`_hidden_params.response_cost` is always stripped.
+
+Callers may send `X-Parashell-Chat-Id` and `X-Parashell-Message-Id`; both are
+forwarded to the dashboard usage endpoint and recorded in `credit_ledger`
+metadata so spend can be attributed to the assistant message that caused it.

@@ -73,6 +73,12 @@ async function ensureSchema(sql: Sql): Promise<void> {
       "position" integer NOT NULL,
       "role" varchar(32) NOT NULL,
       "payload" jsonb NOT NULL,
+      "model_id" varchar(255),
+      "input_tokens" integer,
+      "output_tokens" integer,
+      "total_tokens" integer,
+      "reasoning_tokens" integer,
+      "cached_input_tokens" integer,
       "is_deleted" boolean NOT NULL DEFAULT false,
       "created_at" timestamp with time zone NOT NULL DEFAULT now(),
       PRIMARY KEY ("chat_id", "id")
@@ -84,42 +90,20 @@ async function ensureSchema(sql: Sql): Promise<void> {
   `;
   await sql`
     ALTER TABLE "chat_completions"
+      ADD COLUMN IF NOT EXISTS "model_id" varchar(255),
+      ADD COLUMN IF NOT EXISTS "input_tokens" integer,
+      ADD COLUMN IF NOT EXISTS "output_tokens" integer,
+      ADD COLUMN IF NOT EXISTS "total_tokens" integer,
+      ADD COLUMN IF NOT EXISTS "reasoning_tokens" integer,
+      ADD COLUMN IF NOT EXISTS "cached_input_tokens" integer
+  `;
+  await sql`
+    ALTER TABLE "chat_completions"
       DROP CONSTRAINT IF EXISTS "chat_completions_chat_id_fkey"
   `;
   await sql`
     CREATE INDEX IF NOT EXISTS "chat_completions_chat_id_position_idx"
       ON "chat_completions" ("chat_id", "position")
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS "completion_usage" (
-      "chat_id" varchar(255) NOT NULL,
-      "message_id" varchar(255) NOT NULL,
-      "user_id" varchar(255) NOT NULL,
-      "parent_id" varchar(255),
-      "model_id" varchar(255) NOT NULL,
-      "input_tokens" integer NOT NULL,
-      "output_tokens" integer NOT NULL,
-      "total_tokens" integer NOT NULL,
-      "reasoning_tokens" integer,
-      "cached_input_tokens" integer,
-      "cost_usd" numeric(12, 6) NOT NULL,
-      "text" text NOT NULL DEFAULT '',
-      "is_deleted" boolean NOT NULL DEFAULT false,
-      "created_at" timestamp with time zone NOT NULL DEFAULT now(),
-      PRIMARY KEY ("chat_id", "message_id")
-    )
-  `;
-  await sql`
-    ALTER TABLE "completion_usage"
-      ADD COLUMN IF NOT EXISTS "is_deleted" boolean NOT NULL DEFAULT false
-  `;
-  await sql`
-    ALTER TABLE "completion_usage"
-      DROP CONSTRAINT IF EXISTS "completion_usage_chat_id_fkey"
-  `;
-  await sql`
-    CREATE INDEX IF NOT EXISTS "completion_usage_user_id_created_at_idx"
-      ON "completion_usage" ("user_id", "created_at" DESC)
   `;
   await sql`
     DO $heal_empty_ids$
@@ -184,19 +168,6 @@ async function ensureSchema(sql: Sql): Promise<void> {
   await sql`
     CREATE INDEX IF NOT EXISTS "subagent_messages_subagent_id_position_idx"
       ON "subagent_messages" ("subagent_id", "position")
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS "subagent_injections" (
-      "id" varchar(255) PRIMARY KEY,
-      "subagent_id" varchar(255) NOT NULL,
-      "content" text NOT NULL,
-      "consumed" boolean NOT NULL DEFAULT false,
-      "created_at" timestamp with time zone NOT NULL DEFAULT now()
-    )
-  `;
-  await sql`
-    CREATE INDEX IF NOT EXISTS "subagent_injections_subagent_id_idx"
-      ON "subagent_injections" ("subagent_id", "created_at" ASC)
   `;
 }
 

@@ -28,8 +28,9 @@ import {
 import { authenticateRequest } from "@/lib/auth/access-token";
 import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
 import { captureError } from "@/lib/observability";
+import { billingCorrelationHeaders } from "@/lib/internal-billing";
 import {
-  claimInjections,
+  attachInjectedMessages,
   getBranchTranscript,
   getSubagent,
   saveSubagentMessages,
@@ -122,30 +123,23 @@ async function handleSubagentCompletion(req: Request): Promise<Response> {
     });
   }
 
-  const [ancestors, injections] = await Promise.all([
-    getBranchTranscript(userId, subagentId, parentId ?? null),
-    claimInjections(userId, subagentId),
-  ]);
-  const injectionMessages: UIMessage[] = injections.map((injection) => ({
-    id: injection.id,
-    role: "user",
-    parts: [
-      {
-        type: "text",
-        text: `[Context injected by the parent agent]\n${injection.content}`,
-      },
-    ],
-  }));
-
-  const uiMessages: UIMessage[] = [...ancestors, message, ...injectionMessages];
+  const ancestors = await getBranchTranscript(
+    userId,
+    subagentId,
+    parentId ?? null,
+  );
 
   await saveSubagentMessages(userId, subagentId, [
     { message, parentId: parentId ?? null },
-    ...injectionMessages.map((injectionMessage, index) => ({
-      message: injectionMessage,
-      parentId: index === 0 ? message.id : injectionMessages[index - 1].id,
-    })),
   ]);
+
+  const injectionMessages = await attachInjectedMessages(
+    userId,
+    subagentId,
+    message.id,
+  );
+
+  const uiMessages: UIMessage[] = [...ancestors, message, ...injectionMessages];
 
   const effort: ReasoningEffort = VALID_EFFORTS.includes(
     subagent.reasoningEffort as ReasoningEffort,
@@ -178,6 +172,7 @@ async function handleSubagentCompletion(req: Request): Promise<Response> {
     headers: {
       "X-Parashell-User-Id": userId,
       "X-Parashell-Auth-Provider": "workos",
+      ...billingCorrelationHeaders({ chatId: subagent.chatId }),
     },
     fetch: createReasoningFetch(reasoningEnabled, effort),
   });

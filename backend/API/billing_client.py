@@ -163,7 +163,13 @@ async def authorize(user_id: str) -> dict | None:
         return None
 
 
-async def report_usage(user_id: str, amount_usd: float, idempotency_key: str) -> bool:
+async def report_usage(
+    user_id: str,
+    amount_usd: float,
+    idempotency_key: str,
+    chat_id: str | None = None,
+    message_id: str | None = None,
+) -> bool:
     if not user_id or amount_usd <= 0 or not idempotency_key:
         return False
     target = await _resolve_target()
@@ -177,6 +183,10 @@ async def report_usage(user_id: str, amount_usd: float, idempotency_key: str) ->
         "amountUsd": amount_usd,
         "idempotencyKey": idempotency_key,
     }
+    if chat_id:
+        payload["chatId"] = chat_id
+    if message_id:
+        payload["messageId"] = message_id
 
     for attempt in range(_MAX_REPORT_ATTEMPTS):
         try:

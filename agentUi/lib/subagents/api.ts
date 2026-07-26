@@ -3,7 +3,7 @@ import type { ExportedMessageRepository } from "@assistant-ui/react";
 import { useAuthStore } from "@/lib/auth/auth-store";
 import { uiRepositoryToExported } from "@/lib/ui-message-to-thread";
 import type {
-  SubagentInjection,
+  StoredSubagentMessage,
   SubagentPatch,
   SubagentRecord,
   SubagentSpawnInput,
@@ -133,7 +133,7 @@ export async function apiKillSubagent(
 export async function apiInjectSubagentContext(
   id: string,
   content: string,
-): Promise<SubagentInjection> {
+): Promise<StoredSubagentMessage> {
   const response = await fetch(
     `/api/subagents/${encodeURIComponent(id)}/inject`,
     {
@@ -145,8 +145,8 @@ export async function apiInjectSubagentContext(
   if (!response.ok) {
     throw new Error(await readError(response, "Failed to inject context."));
   }
-  const body = (await response.json()) as { injection: SubagentInjection };
-  return body.injection;
+  const body = (await response.json()) as { injected: StoredSubagentMessage };
+  return body.injected;
 }
 
 export async function apiGetSubagentTranscript(id: string): Promise<{

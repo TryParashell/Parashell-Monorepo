@@ -102,7 +102,7 @@ export async function handleUsageQuery(request: Request): Promise<Response> {
     });
   } catch (err) {
     console.error(
-      "[usage] Failed to resolve usage from completion_usage:",
+      "[usage] Failed to resolve usage from chat_completions:",
       err instanceof Error ? err.message : err,
     );
     return jsonError("server_error", "Failed to resolve usage", 500);

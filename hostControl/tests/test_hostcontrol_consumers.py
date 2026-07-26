@@ -69,7 +69,6 @@ AGENTUI_HOSTCONTROL_ROUTES = {
     "offload": REPO_ROOT / "agentUi" / "app" / "api" / "offload" / "route.ts",
     "access_token": REPO_ROOT / "agentUi" / "lib" / "auth" / "access-token.ts",
     "ephemeral_offload": REPO_ROOT / "agentUi" / "lib" / "ephemeral-offload.ts",
-    "model_pricing": REPO_ROOT / "agentUi" / "lib" / "model-pricing.server.ts",
     "subagents_completions": REPO_ROOT
     / "agentUi"
     / "app"

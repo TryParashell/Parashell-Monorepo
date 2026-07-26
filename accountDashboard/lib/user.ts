@@ -1,11 +1,5 @@
 import { getDb } from "@/lib/db";
-import {
-  users,
-  chats,
-  chatCompletions,
-  completionUsage,
-  creditLedger,
-} from "@/lib/schema";
+import { users, chats, chatCompletions, creditLedger } from "@/lib/schema";
 import { eq, inArray } from "drizzle-orm";
 
 export async function getUserByWorkosId(workosId: string) {
@@ -210,9 +204,6 @@ export async function deleteUserData(
         .where(inArray(chatCompletions.chatId, chatIds));
     }
 
-    await tx
-      .delete(completionUsage)
-      .where(eq(completionUsage.userId, workosId));
     await tx.delete(chats).where(eq(chats.userId, workosId));
 
     if (stripeCustomerId) {

@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   pgTable,
   pgSchema,
@@ -8,8 +9,6 @@ import {
   jsonb,
   index,
   integer,
-  numeric,
-  text,
   primaryKey,
 } from "drizzle-orm/pg-core";
 
@@ -90,6 +89,14 @@ export const creditLedger = pgTable(
     index("credit_ledger_customer_idx").on(table.stripeCustomerId, table.id),
     index("credit_ledger_cycle_idx").on(table.stripeCustomerId, table.cycleId),
     index("credit_ledger_bucket_idx").on(table.stripeCustomerId, table.bucket),
+    index("credit_ledger_message_idx").on(
+      table.stripeCustomerId,
+      sql`(${table.metadata}->>'messageId')`,
+    ),
+    index("credit_ledger_chat_idx").on(
+      table.stripeCustomerId,
+      sql`(${table.metadata}->>'chatId')`,
+    ),
   ],
 ).enableRLS();
 
@@ -134,6 +141,12 @@ export const chatCompletions = pgTable(
     position: integer("position").notNull(),
     role: varchar("role", { length: 32 }).notNull(),
     payload: jsonb("payload").notNull(),
+    modelId: varchar("model_id", { length: 255 }),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    totalTokens: integer("total_tokens"),
+    reasoningTokens: integer("reasoning_tokens"),
+    cachedInputTokens: integer("cached_input_tokens"),
     isDeleted: boolean("is_deleted").default(false).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -150,35 +163,3 @@ export const chatCompletions = pgTable(
 
 export type ChatCompletion = typeof chatCompletions.$inferSelect;
 export type NewChatCompletion = typeof chatCompletions.$inferInsert;
-
-export const completionUsage = pgTable(
-  "completion_usage",
-  {
-    chatId: varchar("chat_id", { length: 255 }).notNull(),
-    messageId: varchar("message_id", { length: 255 }).notNull(),
-    userId: varchar("user_id", { length: 255 }).notNull(),
-    parentId: varchar("parent_id", { length: 255 }),
-    modelId: varchar("model_id", { length: 255 }).notNull(),
-    inputTokens: integer("input_tokens").notNull(),
-    outputTokens: integer("output_tokens").notNull(),
-    totalTokens: integer("total_tokens").notNull(),
-    reasoningTokens: integer("reasoning_tokens"),
-    cachedInputTokens: integer("cached_input_tokens"),
-    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull(),
-    text: text("text").default("").notNull(),
-    isDeleted: boolean("is_deleted").default(false).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .defaultNow()
-      .notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.chatId, table.messageId] }),
-    index("completion_usage_user_id_created_at_idx").on(
-      table.userId,
-      table.createdAt,
-    ),
-  ],
-).enableRLS();
-
-export type CompletionUsage = typeof completionUsage.$inferSelect;
-export type NewCompletionUsage = typeof completionUsage.$inferInsert;

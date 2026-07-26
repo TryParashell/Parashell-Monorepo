@@ -10,11 +10,14 @@ RUN cd /app \
     && rm /usr/local/bin/uv
 
 COPY startup.py /app/startup.py
+COPY bootstrap_proxy.py /app/bootstrap_proxy.py
+COPY error_sanitizer.py /app/error_sanitizer.py
 COPY langfuse_prompt_hook.py /app/langfuse_prompt_hook.py
 COPY custom_auth.py /app/custom_auth.py
 COPY billing_gate.py /app/billing_gate.py
 COPY billing_client.py /app/billing_client.py
 COPY billing_math.py /app/billing_math.py
+COPY openrouter_usage.py /app/openrouter_usage.py
 COPY favicon_routes.py /app/favicon_routes.py
 COPY favicon.ico favicon.png favicon.svg /app/
 

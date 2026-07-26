@@ -12,7 +12,13 @@ type UsageBody = {
   userId?: unknown;
   amountUsd?: unknown;
   idempotencyKey?: unknown;
+  chatId?: unknown;
+  messageId?: unknown;
 };
+
+function optionalId(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
 
 export async function POST(request: NextRequest) {
   if (!verifyInternalSecret(request)) {
@@ -62,6 +68,8 @@ export async function POST(request: NextRequest) {
     creditMarkup: decision.creditMarkup,
     idempotencyKey,
     cycleId: decision.cycleId,
+    chatId: optionalId(body.chatId),
+    messageId: optionalId(body.messageId),
   });
 
   return NextResponse.json(

@@ -136,9 +136,6 @@ export async function deleteChat(userId: string, id: string): Promise<void> {
       UPDATE "chat_completions" SET "is_deleted" = true WHERE "chat_id" = ${id}
     `;
     await tx`
-      UPDATE "completion_usage" SET "is_deleted" = true WHERE "chat_id" = ${id}
-    `;
-    await tx`
       DELETE FROM "chats" WHERE "id" = ${id} AND "user_id" = ${userId}
     `;
   });
@@ -316,15 +313,12 @@ export async function updateUiMessageClientTiming(
 
 export type CompletionUsageRecord = {
   messageId: string;
-  parentId: string | null;
   modelId: string;
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
   reasoningTokens: number | null;
   cachedInputTokens: number | null;
-  costUsd: number;
-  text: string;
 };
 
 export async function recordCompletionUsage(
@@ -334,19 +328,19 @@ export async function recordCompletionUsage(
 ): Promise<void> {
   const sql = await getSql();
   await sql`
-    INSERT INTO "completion_usage"
-      ("chat_id", "message_id", "user_id", "parent_id", "model_id",
-       "input_tokens", "output_tokens", "total_tokens", "reasoning_tokens",
-       "cached_input_tokens", "cost_usd", "text")
-    SELECT ${chatId}, ${record.messageId}, ${userId}, ${record.parentId},
-           ${record.modelId}, ${record.inputTokens}, ${record.outputTokens},
-           ${record.totalTokens}, ${record.reasoningTokens},
-           ${record.cachedInputTokens}, ${record.costUsd}, ${record.text}
-    WHERE EXISTS (
-      SELECT 1 FROM "chats"
-      WHERE "id" = ${chatId} AND "user_id" = ${userId}
-    )
-    ON CONFLICT ("chat_id", "message_id") DO NOTHING
+    UPDATE "chat_completions" AS completion
+    SET "model_id" = ${record.modelId},
+        "input_tokens" = ${record.inputTokens},
+        "output_tokens" = ${record.outputTokens},
+        "total_tokens" = ${record.totalTokens},
+        "reasoning_tokens" = ${record.reasoningTokens},
+        "cached_input_tokens" = ${record.cachedInputTokens}
+    WHERE completion."chat_id" = ${chatId}
+      AND completion."id" = ${record.messageId}
+      AND EXISTS (
+        SELECT 1 FROM "chats"
+        WHERE "id" = ${chatId} AND "user_id" = ${userId}
+      )
   `;
 }
 

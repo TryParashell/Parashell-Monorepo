@@ -57,14 +57,6 @@ export type SubagentPatch = {
   label?: string;
 };
 
-export type SubagentInjection = {
-  id: string;
-  subagentId: string;
-  content: string;
-  consumed: boolean;
-  createdAt: number;
-};
-
 export type SubagentMessageInput = {
   message: UIMessage;
   parentId: string | null;

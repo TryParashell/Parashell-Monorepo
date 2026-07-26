@@ -42,6 +42,12 @@ CREATE TABLE IF NOT EXISTS "chat_completions" (
   "position" integer NOT NULL,
   "role" varchar(32) NOT NULL,
   "payload" jsonb NOT NULL,
+  "model_id" varchar(255),
+  "input_tokens" integer,
+  "output_tokens" integer,
+  "total_tokens" integer,
+  "reasoning_tokens" integer,
+  "cached_input_tokens" integer,
   "is_deleted" boolean NOT NULL DEFAULT false,
   "created_at" timestamp with time zone NOT NULL DEFAULT now(),
   PRIMARY KEY ("chat_id", "id")
@@ -49,27 +55,6 @@ CREATE TABLE IF NOT EXISTS "chat_completions" (
 
 CREATE INDEX IF NOT EXISTS "chat_completions_chat_id_position_idx"
   ON "chat_completions" ("chat_id", "position");
-
-CREATE TABLE IF NOT EXISTS "completion_usage" (
-  "chat_id" varchar(255) NOT NULL,
-  "message_id" varchar(255) NOT NULL,
-  "user_id" varchar(255) NOT NULL,
-  "parent_id" varchar(255),
-  "model_id" varchar(255) NOT NULL,
-  "input_tokens" integer NOT NULL,
-  "output_tokens" integer NOT NULL,
-  "total_tokens" integer NOT NULL,
-  "reasoning_tokens" integer,
-  "cached_input_tokens" integer,
-  "cost_usd" numeric(12, 6) NOT NULL,
-  "text" text NOT NULL DEFAULT '',
-  "is_deleted" boolean NOT NULL DEFAULT false,
-  "created_at" timestamp with time zone NOT NULL DEFAULT now(),
-  PRIMARY KEY ("chat_id", "message_id")
-);
-
-CREATE INDEX IF NOT EXISTS "completion_usage_user_id_created_at_idx"
-  ON "completion_usage" ("user_id", "created_at" DESC);
 
 CREATE TABLE IF NOT EXISTS "credit_ledger" (
   "id" bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -95,6 +80,12 @@ CREATE INDEX IF NOT EXISTS "credit_ledger_cycle_idx"
 
 CREATE INDEX IF NOT EXISTS "credit_ledger_bucket_idx"
   ON "credit_ledger" ("stripe_customer_id", "bucket");
+
+CREATE INDEX IF NOT EXISTS "credit_ledger_message_idx"
+  ON "credit_ledger" ("stripe_customer_id", ("metadata"->>'messageId'));
+
+CREATE INDEX IF NOT EXISTS "credit_ledger_chat_idx"
+  ON "credit_ledger" ("stripe_customer_id", ("metadata"->>'chatId'));
 
 CREATE SCHEMA IF NOT EXISTS "sensitive";
 
@@ -123,6 +114,5 @@ ALTER TABLE "users" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "stripe_webhook_events" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "chats" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "chat_completions" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "completion_usage" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "credit_ledger" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "sensitive"."anti_fraud" ENABLE ROW LEVEL SECURITY;

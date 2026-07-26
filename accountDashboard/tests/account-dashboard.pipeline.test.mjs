@@ -186,19 +186,27 @@ const schemaColumns = [
   ["chat_completions", "position", "integer NOT NULL"],
   ["chat_completions", "role", "varchar(32) NOT NULL"],
   ["chat_completions", "payload", "jsonb NOT NULL"],
+  ["chat_completions", "model_id", "varchar(255)"],
+  ["chat_completions", "input_tokens", "integer"],
+  ["chat_completions", "output_tokens", "integer"],
+  ["chat_completions", "total_tokens", "integer"],
+  ["chat_completions", "reasoning_tokens", "integer"],
+  ["chat_completions", "cached_input_tokens", "integer"],
   ["chat_completions", "is_deleted", "boolean NOT NULL DEFAULT false"],
-  ["completion_usage", "chat_id", "varchar(255) NOT NULL"],
-  ["completion_usage", "message_id", "varchar(255) NOT NULL"],
-  ["completion_usage", "user_id", "varchar(255) NOT NULL"],
-  ["completion_usage", "model_id", "varchar(255)"],
-  ["completion_usage", "input_tokens", "integer"],
-  ["completion_usage", "output_tokens", "integer"],
-  ["completion_usage", "total_tokens", "integer"],
-  ["completion_usage", "reasoning_tokens", "integer"],
-  ["completion_usage", "cached_input_tokens", "integer"],
-  ["completion_usage", "cost_usd", "numeric(12, 6)"],
-  ["completion_usage", "text", "text NOT NULL DEFAULT ''"],
-  ["completion_usage", "is_deleted", "boolean NOT NULL DEFAULT false"],
+  ["credit_ledger", "id", "bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY"],
+  ["credit_ledger", "stripe_customer_id", "varchar(255) NOT NULL"],
+  ["credit_ledger", "entry_type", "varchar(32) NOT NULL"],
+  ["credit_ledger", "amount_micros", "bigint NOT NULL"],
+  ["credit_ledger", "bucket", "varchar(255) NOT NULL DEFAULT 'plan'"],
+  ["credit_ledger", "cycle_id", "varchar(255)"],
+  ["credit_ledger", "expires_at", "timestamp with time zone"],
+  ["credit_ledger", "idempotency_key", "varchar(255) NOT NULL UNIQUE"],
+  ["credit_ledger", "metadata", "jsonb NOT NULL DEFAULT '{}'::jsonb"],
+  [
+    "credit_ledger",
+    "created_at",
+    "timestamp with time zone NOT NULL DEFAULT now()",
+  ],
 ];
 
 const onboardingMessages = [
@@ -479,7 +487,8 @@ describe("database schema compatibility with dashboard APIs", () => {
   for (const index of [
     "chats_user_id_updated_at_idx",
     "chat_completions_chat_id_position_idx",
-    "completion_usage_user_id_created_at_idx",
+    "credit_ledger_message_idx",
+    "credit_ledger_chat_idx",
   ]) {
     it(`keeps index ${index}`, () => {
       assert.match(schema, new RegExp(index));
@@ -540,7 +549,7 @@ describe("suite quality gate", () => {
       3 * 2 +
       4 +
       schemaColumns.length +
-      3 +
+      4 +
       7 +
       3 +
       plans.length;

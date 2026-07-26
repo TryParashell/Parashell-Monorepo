@@ -9,7 +9,6 @@ import {
   SUBAGENT_STATUSES,
   isTerminalStatus,
   type StoredSubagentMessage,
-  type SubagentInjection,
   type SubagentMessageInput,
   type SubagentPatch,
   type SubagentRecord,
@@ -41,13 +40,9 @@ type SubagentMessageRow = {
   payload: UIMessage;
 };
 
-type InjectionRow = {
-  id: string;
-  subagent_id: string;
-  content: string;
-  consumed: boolean;
-  created_at: Date;
-};
+const PENDING_INJECTION_POSITION = -1;
+
+const INJECTION_PREFIX = "[Context injected by the parent agent]";
 
 const VALID_EFFORTS: ReasoningEffortChoice[] = [
   "off",
@@ -284,7 +279,7 @@ export async function getSubagentTranscript(
   const rows = await sql<SubagentMessageRow[]>`
     SELECT "id", "parent_id", "payload"
     FROM "subagent_messages"
-    WHERE "subagent_id" = ${id}
+    WHERE "subagent_id" = ${id} AND "position" >= 0
     ORDER BY "position" ASC
   `;
   return {
@@ -313,7 +308,7 @@ export async function getBranchTranscript(
   const rows = await sql<SubagentMessageRow[]>`
     SELECT "id", "parent_id", "payload"
     FROM "subagent_messages"
-    WHERE "subagent_id" = ${id}
+    WHERE "subagent_id" = ${id} AND "position" >= 0
   `;
   const byId = new Map(rows.map((row) => [row.id, row]));
 
@@ -392,59 +387,96 @@ export async function saveSubagentMessages(
   });
 }
 
-export async function addInjection(
+export async function addInjectedMessage(
   userId: string,
   subagentId: string,
   content: string,
-): Promise<SubagentInjection | null> {
-  const [sql, owned] = await Promise.all([
-    getSql(),
-    getSubagent(userId, subagentId),
-  ]);
-  if (!owned) {
-    return null;
-  }
-  if (isTerminalStatus(owned.status)) {
-    return null;
-  }
-  const rows = await sql<InjectionRow[]>`
-    INSERT INTO "subagent_injections" ("id", "subagent_id", "content")
-    VALUES (${randomUUID()}, ${subagentId}, ${content})
-    RETURNING *
-  `;
-  const row = rows[0];
-  return {
-    id: row.id,
-    subagentId: row.subagent_id,
-    content: row.content,
-    consumed: row.consumed,
-    createdAt: row.created_at.getTime(),
-  };
+): Promise<StoredSubagentMessage | null> {
+  const sql = await getSql();
+  return sql.begin(async (tx) => {
+    const owned = await tx<{ status: string }[]>`
+      SELECT "status" FROM "subagents"
+      WHERE "id" = ${subagentId} AND "user_id" = ${userId}
+      FOR UPDATE
+    `;
+    if (owned.length === 0) {
+      return null;
+    }
+    if (isTerminalStatus(normalizeStatus(owned[0].status))) {
+      return null;
+    }
+
+    const message: UIMessage = {
+      id: randomUUID(),
+      role: "user",
+      parts: [{ type: "text", text: `${INJECTION_PREFIX}\n${content}` }],
+    };
+    const payload = tx.json(
+      message as unknown as Parameters<typeof tx.json>[0],
+    );
+    await tx`
+      INSERT INTO "subagent_messages"
+        ("subagent_id", "id", "parent_id", "position", "role", "payload")
+      VALUES (
+        ${subagentId}, ${message.id}, NULL,
+        ${PENDING_INJECTION_POSITION}, ${message.role}, ${payload}
+      )
+    `;
+    return { id: message.id, parentId: null, message };
+  });
 }
 
-export async function claimInjections(
+export async function attachInjectedMessages(
   userId: string,
   subagentId: string,
-): Promise<SubagentInjection[]> {
-  const [sql, owned] = await Promise.all([
-    getSql(),
-    getSubagent(userId, subagentId),
-  ]);
-  if (!owned) {
-    return [];
-  }
-  const rows = await sql<InjectionRow[]>`
-    UPDATE "subagent_injections" SET "consumed" = true
-    WHERE "subagent_id" = ${subagentId} AND "consumed" = false
-    RETURNING *
-  `;
-  return rows
-    .sort((a, b) => a.created_at.getTime() - b.created_at.getTime())
-    .map((row) => ({
-      id: row.id,
-      subagentId: row.subagent_id,
-      content: row.content,
-      consumed: row.consumed,
-      createdAt: row.created_at.getTime(),
-    }));
+  parentId: string | null,
+): Promise<UIMessage[]> {
+  const sql = await getSql();
+  return sql.begin(async (tx) => {
+    const owned = await tx<{ id: string }[]>`
+      SELECT "id" FROM "subagents"
+      WHERE "id" = ${subagentId} AND "user_id" = ${userId}
+      FOR UPDATE
+    `;
+    if (owned.length === 0) {
+      return [];
+    }
+
+    const pending = await tx<{ id: string; payload: UIMessage }[]>`
+      SELECT "id", "payload" FROM "subagent_messages"
+      WHERE "subagent_id" = ${subagentId}
+        AND "parent_id" IS NULL
+        AND "position" = ${PENDING_INJECTION_POSITION}
+      ORDER BY "created_at" ASC, "id" ASC
+    `;
+    if (pending.length === 0) {
+      return [];
+    }
+
+    const maxRows = await tx<{ max: number | null }[]>`
+      SELECT MAX("position") AS max FROM "subagent_messages"
+      WHERE "subagent_id" = ${subagentId} AND "position" >= 0
+    `;
+    let position = (maxRows[0]?.max ?? -1) + 1;
+    let cursor: string | null = parentId;
+    const attached: UIMessage[] = [];
+
+    for (const row of pending) {
+      await tx`
+        UPDATE "subagent_messages"
+        SET "parent_id" = ${cursor}, "position" = ${position}
+        WHERE "subagent_id" = ${subagentId} AND "id" = ${row.id}
+          AND "position" = ${PENDING_INJECTION_POSITION}
+      `;
+      attached.push(row.payload);
+      cursor = row.id;
+      position += 1;
+    }
+
+    await tx`
+      UPDATE "subagents" SET "head_id" = ${cursor}, "updated_at" = now()
+      WHERE "id" = ${subagentId}
+    `;
+    return attached;
+  });
 }

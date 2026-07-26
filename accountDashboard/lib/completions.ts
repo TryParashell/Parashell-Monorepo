@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { applyCreditMarkupUsd, getCreditMarkup } from "@/lib/pricing-markup";
+import { getUserByWorkosId } from "@/lib/user";
 
 export type CompletionsView = "completions" | "chats";
 
@@ -80,12 +80,11 @@ function toIsoString(value: unknown): string {
   return new Date(String(value)).toISOString();
 }
 
-function toBilledCost(value: unknown, creditMarkup: number): number | null {
-  const rawUsd = toNullableNumber(value);
-  if (rawUsd === null) {
-    return null;
-  }
-  return applyCreditMarkupUsd({ rawUsd, creditMarkup });
+const NO_LEDGER_CUSTOMER = "";
+
+async function resolveStripeCustomerId(userId: string): Promise<string> {
+  const dbUser = await getUserByWorkosId(userId);
+  return dbUser?.stripeCustomerId ?? NO_LEDGER_CUSTOMER;
 }
 
 async function countCompletions(userId: string): Promise<number> {
@@ -102,10 +101,10 @@ async function countCompletions(userId: string): Promise<number> {
 async function countChats(userId: string): Promise<number> {
   const db = await getDb();
   const rows = (await db.execute(sql`
-    SELECT COUNT(DISTINCT cu.chat_id)::bigint AS total
-    FROM completion_usage cu
-    JOIN chats c ON c.id = cu.chat_id
-    WHERE c.user_id = ${userId} AND cu.is_deleted = false
+    SELECT COUNT(DISTINCT cc.chat_id)::bigint AS total
+    FROM chat_completions cc
+    JOIN chats c ON c.id = cc.chat_id
+    WHERE c.user_id = ${userId} AND cc.is_deleted = false AND cc.role <> 'user'
   `)) as Array<{ total: unknown }>;
   return toNumber(rows[0]?.total);
 }
@@ -116,7 +115,7 @@ export async function getCompletionsPage(
   pageSize: number,
 ): Promise<CompletionsPage<CompletionRow>> {
   const db = await getDb();
-  const creditMarkup = getCreditMarkup();
+  const stripeCustomerId = await resolveStripeCustomerId(userId);
   const total = await countCompletions(userId);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -130,20 +129,15 @@ export async function getCompletionsPage(
         cc.parent_id,
         cc.role,
         cc.created_at,
-        cu.model_id AS own_model,
-        cu.input_tokens,
-        cu.output_tokens,
-        cu.cost_usd
+        cc.model_id,
+        cc.input_tokens,
+        cc.output_tokens
       FROM chat_completions cc
       JOIN chats c ON c.id = cc.chat_id
-      LEFT JOIN completion_usage cu
-        ON cu.chat_id = cc.chat_id
-        AND cu.message_id = cc.id
-        AND cu.is_deleted = false
       WHERE c.user_id = ${userId} AND cc.is_deleted = false
     ),
     resolved AS (
-      SELECT b.chat_id, b.id, b.own_model AS model
+      SELECT b.chat_id, b.id, b.model_id AS model
       FROM base b
       WHERE b.parent_id IS NULL
         OR NOT EXISTS (
@@ -151,22 +145,33 @@ export async function getCompletionsPage(
           WHERE p.chat_id = b.chat_id AND p.id = b.parent_id
         )
       UNION ALL
-      SELECT child.chat_id, child.id, COALESCE(child.own_model, r.model)
+      SELECT child.chat_id, child.id, COALESCE(child.model_id, r.model)
       FROM base child
       JOIN resolved r
         ON r.chat_id = child.chat_id AND r.id = child.parent_id
+    ),
+    message_cost AS (
+      SELECT
+        cl.metadata->>'messageId' AS message_id,
+        SUM(-cl.amount_micros)::numeric / 1000000 AS cost_usd
+      FROM credit_ledger cl
+      WHERE cl.stripe_customer_id = ${stripeCustomerId}
+        AND cl.entry_type = 'debit'
+        AND cl.metadata->>'messageId' IS NOT NULL
+      GROUP BY 1
     )
     SELECT
       b.id AS id,
       b.chat_id AS chat_id,
       b.role AS type,
       b.created_at AS created_at,
-      COALESCE(r.model, b.own_model) AS model,
+      COALESCE(r.model, b.model_id) AS model,
       b.input_tokens AS input_tokens,
       b.output_tokens AS output_tokens,
-      b.cost_usd AS cost_usd
+      mc.cost_usd AS cost_usd
     FROM base b
     LEFT JOIN resolved r ON r.chat_id = b.chat_id AND r.id = b.id
+    LEFT JOIN message_cost mc ON mc.message_id = b.id
     WHERE b.role <> 'user'
     ORDER BY b.created_at DESC, b.chat_id, b.id
     LIMIT ${pageSize} OFFSET ${offset}
@@ -185,7 +190,7 @@ export async function getCompletionsPage(
           : String(row.model),
       inputTokens: toNullableNumber(row.input_tokens),
       outputTokens: toNullableNumber(row.output_tokens),
-      costUsd: toBilledCost(row.cost_usd, creditMarkup),
+      costUsd: toNullableNumber(row.cost_usd),
     })),
     total,
     page: currentPage,
@@ -200,29 +205,37 @@ export async function getChatsPage(
   pageSize: number,
 ): Promise<CompletionsPage<ChatRow>> {
   const db = await getDb();
-  const creditMarkup = getCreditMarkup().toString();
+  const stripeCustomerId = await resolveStripeCustomerId(userId);
   const total = await countChats(userId);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const currentPage = Math.min(page, pageCount);
   const offset = (currentPage - 1) * pageSize;
 
   const rows = (await db.execute(sql`
+    WITH chat_cost AS (
+      SELECT
+        cl.metadata->>'chatId' AS chat_id,
+        SUM(-cl.amount_micros)::numeric / 1000000 AS cost_usd
+      FROM credit_ledger cl
+      WHERE cl.stripe_customer_id = ${stripeCustomerId}
+        AND cl.entry_type = 'debit'
+        AND cl.metadata->>'chatId' IS NOT NULL
+      GROUP BY 1
+    )
     SELECT
-      cu.chat_id AS chat_id,
-      MAX(cu.created_at) AS created_at,
-      MODE() WITHIN GROUP (ORDER BY cu.model_id) AS model,
+      cc.chat_id AS chat_id,
+      MAX(cc.created_at) AS created_at,
+      MODE() WITHIN GROUP (ORDER BY cc.model_id) AS model,
       COUNT(*)::bigint AS completions,
-      COALESCE(SUM(cu.input_tokens), 0)::bigint AS input_tokens,
-      COALESCE(SUM(cu.output_tokens), 0)::bigint AS output_tokens,
-      COALESCE(
-        SUM(TRUNC(cu.cost_usd * ${creditMarkup}::numeric, 6)),
-        0
-      ) AS cost_usd
-    FROM completion_usage cu
-    JOIN chats c ON c.id = cu.chat_id
-    WHERE c.user_id = ${userId} AND cu.is_deleted = false
-    GROUP BY cu.chat_id
-    ORDER BY MAX(cu.created_at) DESC, cu.chat_id
+      COALESCE(SUM(cc.input_tokens), 0)::bigint AS input_tokens,
+      COALESCE(SUM(cc.output_tokens), 0)::bigint AS output_tokens,
+      COALESCE(MAX(k.cost_usd), 0) AS cost_usd
+    FROM chat_completions cc
+    JOIN chats c ON c.id = cc.chat_id
+    LEFT JOIN chat_cost k ON k.chat_id = cc.chat_id
+    WHERE c.user_id = ${userId} AND cc.is_deleted = false AND cc.role <> 'user'
+    GROUP BY cc.chat_id
+    ORDER BY MAX(cc.created_at) DESC, cc.chat_id
     LIMIT ${pageSize} OFFSET ${offset}
   `)) as Array<Record<string, unknown>>;
 

@@ -37,7 +37,7 @@ import { resolveOpenAiBaseUrl } from "@/lib/hostcontrol";
 import { resolveStreamingStatus } from "@/lib/http-response";
 import { captureError } from "@/lib/observability";
 import { sanitizeModelMessages } from "@/lib/sanitize-model-messages";
-import { computeCompletionCostUsd } from "@/lib/model-pricing.server";
+import { billingCorrelationHeaders } from "@/lib/internal-billing";
 import {
   createOwnedStreamId,
   getResumableStreamContext,
@@ -74,21 +74,6 @@ type FinalUsage = {
   reasoningTokens?: number;
   cachedInputTokens?: number;
 };
-
-function extractAssistantText(message: UIMessage): string {
-  const parts = message.parts;
-  if (!Array.isArray(parts)) {
-    return "";
-  }
-  return parts
-    .filter(
-      (part): part is { type: "text"; text: string } =>
-        part.type === "text" &&
-        typeof (part as { text?: unknown }).text === "string",
-    )
-    .map((part) => part.text)
-    .join("");
-}
 
 function toTokenCount(value: number | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -207,12 +192,18 @@ async function handleChat(req: Request): Promise<Response> {
     );
   }
 
+  const responseMessageId = generateId();
+
   const openai = createOpenAI({
     apiKey: auth.token,
     baseURL: openAiBaseUrl,
     headers: {
       "X-Parashell-User-Id": userId,
       "X-Parashell-Auth-Provider": "workos",
+      ...billingCorrelationHeaders({
+        chatId: typeof chatId === "string" ? chatId : null,
+        messageId: responseMessageId,
+      }),
     },
     fetch: createReasoningFetch(reasoningEnabled, effort),
   });
@@ -284,7 +275,7 @@ async function handleChat(req: Request): Promise<Response> {
       return extractReadableError(error);
     },
     originalMessages: uiMessages,
-    generateMessageId: generateId,
+    generateMessageId: () => responseMessageId,
     onFinish: async ({ responseMessage }) => {
       if (typeof chatId !== "string" || chatId.length === 0) return;
       const responseParentId =
@@ -305,32 +296,15 @@ async function handleChat(req: Request): Promise<Response> {
       const inputTokens = toTokenCount(finalUsage?.inputTokens);
       const outputTokens = toTokenCount(finalUsage?.outputTokens);
 
-      let resolvedCostUsd: number | null = null;
-      try {
-        resolvedCostUsd = await computeCompletionCostUsd(
-          auth.token,
-          usageModelId,
-          finalUsage,
-        );
-      } catch (err) {
-        console.error("[chat] failed to compute completion cost", err);
-        captureError(err, { route: "chat", op: "compute-cost", chatId });
-      }
-
-      if (
-        inputTokens === null ||
-        outputTokens === null ||
-        resolvedCostUsd === null
-      ) {
+      if (inputTokens === null || outputTokens === null) {
         console.error(
-          "[chat] skipping completion_usage: missing definite usage or cost",
+          "[chat] skipping usage metering: missing definite usage",
           {
             chatId,
             messageId: responseMessage.id,
             model: usageModelId,
             inputTokens,
             outputTokens,
-            costUsd: resolvedCostUsd,
           },
         );
         return;
@@ -342,15 +316,12 @@ async function handleChat(req: Request): Promise<Response> {
       try {
         await recordCompletionUsage(userId, chatId, {
           messageId: responseMessage.id,
-          parentId: responseParentId,
           modelId: usageModelId,
           inputTokens,
           outputTokens,
           totalTokens,
           reasoningTokens: toTokenCount(finalUsage?.reasoningTokens),
           cachedInputTokens: toTokenCount(finalUsage?.cachedInputTokens),
-          costUsd: resolvedCostUsd,
-          text: extractAssistantText(responseMessage),
         });
       } catch (err) {
         console.error("[chat] failed to record authoritative usage", err);

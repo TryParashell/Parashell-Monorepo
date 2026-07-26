@@ -24,6 +24,7 @@ Doppler should sync these values to GitHub Actions repository secrets:
 Configure these on the AgentUI Vercel project Production environment:
 
 - `EPHEMERAL_JWT_SECRET`
+- `INTERNAL_BILLING_SECRET`
 
 Optional:
 
@@ -40,3 +41,19 @@ match the corresponding values on the Ephemeral backend service.
 
 The WorkOS client id is resolved from HostControl service `wos` extra data
 (`client_id`) and must not be configured separately in the AgentUI environment.
+
+## Usage Metering
+
+AgentUI does not compute or store model cost. It sends `X-Parashell-Chat-Id` and
+`X-Parashell-Message-Id` on every completions request so the backend `API` proxy
+can attribute each LLM call's spend to the assistant message it belongs to. One
+assistant turn issues several proxy calls when tools run, and each is reported
+separately against the same message id.
+
+`INTERNAL_BILLING_SECRET` marks those requests as first-party and must match the
+value on the backend `API` and accountDashboard services. Without it the proxy
+still bills correctly, but strips provider cost from the response.
+
+Cost shown in the dashboard comes from `credit_ledger`, which is the single
+source of truth. AgentUI writes only token counts and the resolved model id onto
+the `chat_completions` row.

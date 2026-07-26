@@ -1,5 +1,5 @@
 import { authenticateRequest } from "@/lib/auth/access-token";
-import { addInjection } from "@/lib/subagents/store.server";
+import { addInjectedMessage } from "@/lib/subagents/store.server";
 
 export const runtime = "nodejs";
 
@@ -37,8 +37,8 @@ export async function POST(
     return Response.json({ error: "content is required." }, { status: 400 });
   }
 
-  const injection = await addInjection(auth.userId, id, content);
-  if (!injection) {
+  const injected = await addInjectedMessage(auth.userId, id, content);
+  if (!injected) {
     return Response.json(
       {
         error:
@@ -47,5 +47,5 @@ export async function POST(
       { status: 409 },
     );
   }
-  return Response.json({ injection });
+  return Response.json({ injected });
 }
