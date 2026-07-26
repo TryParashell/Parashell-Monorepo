@@ -8,7 +8,6 @@ from fastapi import HTTPException
 import billing_client
 import billing_gate
 import billing_math
-import openrouter_usage
 from billing_math import ModelPrices
 
 
@@ -66,30 +65,6 @@ def test_load_price_map(tmp_path):
 
 def test_running_cost():
     assert billing_math.running_cost(0.1, 40, 0.001) == pytest.approx(0.11)
-
-
-def test_usage_cost_bills_cached_tokens_at_cache_read():
-    prices = ModelPrices(input=0.00001, output=0.00003, cache_read=0.000001)
-    cost = billing_math.usage_cost(prices, 1000, 100, 900)
-    expected = 100 * 0.00001 + 900 * 0.000001 + 100 * 0.00003
-    assert cost == pytest.approx(expected)
-
-
-def test_usage_cost_falls_back_to_input_without_cache_price():
-    prices = ModelPrices(input=0.00001, output=0.00003)
-    cost = billing_math.usage_cost(prices, 1000, 100, 900)
-    expected = 1000 * 0.00001 + 100 * 0.00003
-    assert cost == pytest.approx(expected)
-
-
-def test_usage_cost_clamps_cached_to_prompt():
-    prices = ModelPrices(input=0.00001, output=0.0, cache_read=0.0)
-    cost = billing_math.usage_cost(prices, 500, 0, 9000)
-    assert cost == pytest.approx(0.0)
-
-
-def test_usage_cost_returns_none_when_unpriced():
-    assert billing_math.usage_cost(ModelPrices(input=0.001, output=None), 10, 5) is None
 
 
 def test_clamp_output_tokens_caps_to_model_max_output():
@@ -156,21 +131,6 @@ def test_pre_call_hook_clamps_cap_to_model_limits(monkeypatch):
 
     result = asyncio.run(gate.async_pre_call_hook(key, None, data, "acompletion"))
     assert result["max_tokens"] == 32000
-
-
-def test_load_price_map_reads_cache_read_cost(tmp_path):
-    config = tmp_path / "config.yaml"
-    config.write_text(
-        "model_list:\n"
-        "  - model_name: openrouter/x\n"
-        "    litellm_params:\n"
-        "      input_cost_per_token: 0.00001\n"
-        "      output_cost_per_token: 0.00003\n"
-        "      cache_read_input_token_cost: 0.000001\n",
-        encoding="utf-8",
-    )
-    prices = billing_math.load_price_map(str(config))
-    assert prices["openrouter/x"].cache_read == 0.000001
 
 
 def test_raw_budget_applies_markup():
@@ -573,15 +533,17 @@ def test_streaming_hook_cuts_off_when_budget_exceeded():
     assert len(result) == 1
 
 
-def _chunk_with_cost(text, response_cost, prompt_tokens, completion_tokens, cached):
+def _chunk_with_cost(text, openrouter_cost, prompt_tokens, completion_tokens, cached):
     return SimpleNamespace(
         choices=[SimpleNamespace(delta=SimpleNamespace(content=text))],
         usage=SimpleNamespace(
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             prompt_tokens_details=SimpleNamespace(cached_tokens=cached),
+            cost=openrouter_cost,
+            cost_details=SimpleNamespace(upstream_inference_cost=None),
         ),
-        _hidden_params={"response_cost": response_cost},
+        _hidden_params={"response_cost": 999.0},
     )
 
 
@@ -608,7 +570,7 @@ def test_streaming_hook_reports_authoritative_response_cost(monkeypatch):
     assert reported["args"] == ("user_1", 0.12, "usage_stream-1")
 
 
-def test_streaming_hook_fallback_cost_is_cache_aware(monkeypatch):
+def test_streaming_hook_never_estimates_without_openrouter_cost(monkeypatch):
     reported = {}
 
     async def fake_report(user_id, amount, key, chat_id=None, message_id=None):
@@ -617,7 +579,7 @@ def test_streaming_hook_fallback_cost_is_cache_aware(monkeypatch):
 
     monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
     monkeypatch.setattr(billing_client, "report_usage", fake_report)
-    prices = ModelPrices(input=0.00001, output=0.00003, cache_read=0.000001)
+    prices = ModelPrices(input=0.00001, output=0.00003)
     monkeypatch.setattr(billing_gate, "_price_map", lambda: {"openrouter/x": prices})
 
     gate = billing_gate.BillingGate()
@@ -629,8 +591,7 @@ def test_streaming_hook_fallback_cost_is_cache_aware(monkeypatch):
         gate.async_post_call_streaming_iterator_hook(key, _aiter([final]), request_data)
     )
 
-    expected = billing_math.usage_cost(prices, 1000, 100, 900)
-    assert reported["args"] == ("user_1", pytest.approx(expected), "usage_stream-2")
+    assert "args" not in reported
 
 
 def test_streaming_hook_no_cutoff_without_output_price():
@@ -1226,101 +1187,83 @@ def test_pre_call_hook_rejects_present_but_unpriced_output(monkeypatch):
     assert excinfo.value.detail["error"]["code"] == "model_not_priced"
 
 
-def test_total_spend_excludes_upstream_when_not_byok():
-    data = {"total_cost": 0.0015, "upstream_inference_cost": 0.0012, "is_byok": False}
-    assert openrouter_usage.total_spend_usd(data) == 0.0015
-
-
-def test_total_spend_adds_upstream_for_byok():
-    data = {"total_cost": 0.0032, "upstream_inference_cost": 0.0647, "is_byok": True}
-    assert openrouter_usage.total_spend_usd(data) == pytest.approx(0.0679)
-
-
-def test_total_spend_falls_back_to_usage_field():
-    assert openrouter_usage.total_spend_usd({"usage": 0.0015}) == 0.0015
-
-
-def test_total_spend_is_none_without_cost():
-    assert openrouter_usage.total_spend_usd({"is_byok": True}) is None
-    assert openrouter_usage.total_spend_usd(None) is None
-
-
-def test_provider_reported_cost_ignores_upstream_when_not_byok():
+def test_provider_cost_is_openrouter_charge_when_not_byok():
     usage = {
         "cost": 0.019,
         "is_byok": False,
-        "cost_details": {"upstream_inference_cost": 0.0647},
+        "cost_details": {"upstream_inference_cost": None},
     }
     assert billing_gate._provider_reported_cost(usage) == 0.019
 
 
-def test_generation_id_only_accepts_openrouter_ids():
-    assert billing_gate._generation_id({"id": "gen-abc"}) == "gen-abc"
-    assert billing_gate._generation_id({"id": "chatcmpl-abc"}) is None
-    assert billing_gate._generation_id({}) is None
+def test_provider_cost_adds_upstream_without_needing_is_byok():
+    usage = {
+        "cost": 0.0032,
+        "cost_details": {"upstream_inference_cost": 0.0647},
+    }
+    assert billing_gate._provider_reported_cost(usage) == pytest.approx(0.0679)
 
 
-def test_authoritative_cost_looks_up_generation_when_stream_drops_cost(monkeypatch):
-    async def fake_fetch(generation_id):
-        assert generation_id == "gen-xyz"
-        return 0.0679
+def test_provider_cost_uses_upstream_when_openrouter_fee_is_zero():
+    usage = {
+        "cost": 0,
+        "cost_details": {"upstream_inference_cost": 0.0647},
+    }
+    assert billing_gate._provider_reported_cost(usage) == pytest.approx(0.0647)
 
-    monkeypatch.setattr(openrouter_usage, "fetch_generation_cost", fake_fetch)
+
+def test_provider_cost_sums_split_upstream_costs():
+    usage = {
+        "cost": 0.0032,
+        "cost_details": {
+            "upstream_inference_cost": None,
+            "upstream_inference_prompt_cost": 0.0008,
+            "upstream_inference_completions_cost": 0.0004,
+        },
+    }
+    assert billing_gate._provider_reported_cost(usage) == pytest.approx(0.0044)
+
+
+def test_provider_cost_is_none_without_any_reported_cost():
+    assert billing_gate._provider_reported_cost({"prompt_tokens": 10}) is None
+    assert billing_gate._provider_reported_cost(None) is None
+
+
+def test_authoritative_cost_never_estimates_from_tokens(monkeypatch):
+    prices = ModelPrices(input=0.00001, output=0.00003)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {"openrouter/x": prices})
     response = SimpleNamespace(
         id="gen-xyz",
         usage={"prompt_tokens": 40488, "completion_tokens": 968},
         _hidden_params={"response_cost": 0.2140385},
     )
-    cost = asyncio.run(billing_gate._authoritative_cost("openrouter/x", response))
-    assert cost == 0.0679
+    assert billing_gate._authoritative_cost("openrouter/x", response) is None
 
 
-def test_authoritative_cost_prefers_inline_cost_over_lookup(monkeypatch):
-    async def fail_fetch(generation_id):
-        raise AssertionError("lookup must not run when inline cost is present")
-
-    monkeypatch.setattr(openrouter_usage, "fetch_generation_cost", fail_fetch)
-    response = SimpleNamespace(
-        id="gen-xyz",
-        usage={"cost": 0.02, "is_byok": False},
-        _hidden_params={"response_cost": 0.21},
-    )
-    cost = asyncio.run(billing_gate._authoritative_cost("openrouter/x", response))
-    assert cost == 0.02
+def test_authoritative_cost_uses_streamed_cost_captured_before_stripping():
+    response = SimpleNamespace(usage={"prompt_tokens": 10, "completion_tokens": 5})
+    assert billing_gate._authoritative_cost("openrouter/x", response, 0.0647) == 0.0647
 
 
-def test_authoritative_cost_falls_back_to_litellm_when_lookup_fails(monkeypatch):
-    async def none_fetch(generation_id):
-        return None
-
-    monkeypatch.setattr(openrouter_usage, "fetch_generation_cost", none_fetch)
-    response = SimpleNamespace(
-        id="gen-xyz",
-        usage={"prompt_tokens": 10, "completion_tokens": 5},
-        _hidden_params={"response_cost": 0.21},
-    )
-    cost = asyncio.run(billing_gate._authoritative_cost("openrouter/x", response))
-    assert cost == 0.21
-
-
-def test_streaming_hook_uses_generation_lookup_when_cost_is_absent(monkeypatch):
+def test_streaming_hook_bills_byok_upstream_cost_from_the_chunk(monkeypatch):
     reported = {}
 
     async def fake_report(user_id, amount, key, chat_id=None, message_id=None):
         reported["args"] = (user_id, amount, key)
         return True
 
-    async def fake_fetch(generation_id):
-        return 0.0679
-
     monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
     monkeypatch.setattr(billing_client, "report_usage", fake_report)
-    monkeypatch.setattr(openrouter_usage, "fetch_generation_cost", fake_fetch)
     gate = billing_gate.BillingGate()
     final = SimpleNamespace(
         id="gen-stream",
         choices=[SimpleNamespace(delta=SimpleNamespace(content="hi"))],
-        usage={"prompt_tokens": 40488, "completion_tokens": 968},
+        usage={
+            "prompt_tokens": 40488,
+            "completion_tokens": 968,
+            "cost": 0,
+            "cost_details": {"upstream_inference_cost": 0.0647},
+        },
     )
     request_data = {"model": "openrouter/x", "litellm_call_id": "s3"}
 
@@ -1329,7 +1272,7 @@ def test_streaming_hook_uses_generation_lookup_when_cost_is_absent(monkeypatch):
             SimpleNamespace(user_id="user_1"), _aiter([final]), request_data
         )
     )
-    assert reported["args"] == ("user_1", 0.0679, "usage_s3")
+    assert reported["args"] == ("user_1", pytest.approx(0.0647), "usage_s3")
 
 
 def _correlated_request(chat_id, message_id):

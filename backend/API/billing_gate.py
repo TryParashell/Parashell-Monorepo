@@ -8,7 +8,6 @@ from litellm.integrations.custom_logger import CustomLogger
 
 import billing_client
 import billing_math
-import openrouter_usage
 
 _logger = logging.getLogger("parashell.billing")
 
@@ -114,16 +113,23 @@ def _upstream_inference_cost(usage) -> float | None:
     details = _field(usage, "cost_details")
     if details is None:
         return None
-    return _positive_float(_field(details, "upstream_inference_cost"))
+    total = _positive_float(_field(details, "upstream_inference_cost"))
+    if total is not None:
+        return total
+    prompt = _positive_float(_field(details, "upstream_inference_prompt_cost"))
+    completion = _positive_float(
+        _field(details, "upstream_inference_completions_cost")
+    )
+    if prompt is None and completion is None:
+        return None
+    return (prompt or 0.0) + (completion or 0.0)
 
 
 def _provider_reported_cost(usage) -> float | None:
     if usage is None:
         return None
     charged = _positive_float(_field(usage, "cost"))
-    upstream = (
-        _upstream_inference_cost(usage) if _field(usage, "is_byok") is True else None
-    )
+    upstream = _upstream_inference_cost(usage)
     if charged is None and upstream is None:
         return None
     return (charged or 0.0) + (upstream or 0.0)
@@ -175,18 +181,6 @@ def _is_first_party(request_data) -> bool:
     return False
 
 
-def _extract_response_cost(kwargs: dict) -> float | None:
-    standard = kwargs.get("standard_logging_object")
-    if isinstance(standard, dict):
-        cost = standard.get("response_cost")
-        if isinstance(cost, (int, float)):
-            return float(cost)
-    cost = kwargs.get("response_cost")
-    if isinstance(cost, (int, float)):
-        return float(cost)
-    return None
-
-
 def _extract_user_id(kwargs: dict) -> str | None:
     standard = kwargs.get("standard_logging_object")
     if isinstance(standard, dict):
@@ -210,98 +204,25 @@ def _extract_user_id(kwargs: dict) -> str | None:
     return None
 
 
-def _cached_tokens(usage) -> int:
-    details = getattr(usage, "prompt_tokens_details", None)
-    if details is None and isinstance(usage, dict):
-        details = usage.get("prompt_tokens_details")
-    cached = getattr(details, "cached_tokens", None)
-    if cached is None and isinstance(details, dict):
-        cached = details.get("cached_tokens")
-    try:
-        return int(cached or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
-def _usage_tokens(usage) -> tuple[int, int, int]:
-    prompt = getattr(usage, "prompt_tokens", None)
-    completion = getattr(usage, "completion_tokens", None)
-    if prompt is None and isinstance(usage, dict):
-        prompt = usage.get("prompt_tokens")
-        completion = usage.get("completion_tokens")
-    try:
-        return int(prompt or 0), int(completion or 0), _cached_tokens(usage)
-    except (TypeError, ValueError):
-        return 0, 0, 0
-
-
-def _cost_from_usage(model, usage) -> float | None:
-    if usage is None:
-        return None
-    prices = billing_math.model_prices(_price_map(), model)
-    if not billing_math.is_priced(prices):
-        return None
-    prompt_tokens, completion_tokens, cached_tokens = _usage_tokens(usage)
-    if prompt_tokens <= 0 and completion_tokens <= 0:
-        return None
-    return billing_math.usage_cost(
-        prices, prompt_tokens, completion_tokens, cached_tokens
-    )
-
-
-def _litellm_cost(response) -> float | None:
-    hidden = getattr(response, "_hidden_params", None)
-    if isinstance(hidden, dict):
-        cost = hidden.get("response_cost")
-        if isinstance(cost, (int, float)) and cost > 0:
-            return float(cost)
-    return None
-
-
-def _resolve_cost(model, response, reported_cost: float | None = None) -> float | None:
+def _authoritative_cost(
+    model,
+    response,
+    reported_cost: float | None = None,
+) -> float | None:
     if reported_cost is not None and reported_cost > 0:
         return reported_cost
     usage = _response_usage(response)
     provider_cost = _provider_reported_cost(usage)
     if provider_cost is not None:
         return provider_cost
-    cache_aware_cost = _cost_from_usage(model, usage)
-    if cache_aware_cost is not None:
-        return cache_aware_cost
-    return _litellm_cost(response)
-
-
-async def _authoritative_cost(
-    model,
-    response,
-    reported_cost: float | None = None,
-    generation_id: str | None = None,
-) -> float | None:
-    if reported_cost is not None and reported_cost > 0:
-        return reported_cost
-    provider_cost = _provider_reported_cost(_response_usage(response))
-    if provider_cost is not None:
-        return provider_cost
-    if generation_id is None:
-        generation_id = _generation_id(response)
-    if generation_id:
-        looked_up = await openrouter_usage.fetch_generation_cost(generation_id)
-        if looked_up is not None:
-            return looked_up
-        _logger.error(
-            "openrouter cost unavailable for generation %s (model=%r); "
-            "falling back to local estimate",
-            generation_id,
-            model,
-        )
-    else:
-        _logger.error(
-            "no openrouter generation id on response (model=%r, id=%r); "
-            "falling back to local estimate",
-            model,
-            _field(response, "id"),
-        )
-    return _resolve_cost(model, response)
+    _logger.error(
+        "openrouter reported no cost for %r (generation=%r, usage=%r); "
+        "usage cannot be billed without it",
+        model,
+        _generation_id(response) or _field(response, "id"),
+        usage,
+    )
+    return None
 
 
 def _strip_usage_cost(obj) -> None:
@@ -404,7 +325,7 @@ class BillingGate(CustomLogger):
             if billing_client.billing_enabled():
                 user_id = getattr(user_api_key_dict, "user_id", None)
                 model = data.get("model") if isinstance(data, dict) else None
-                cost = await _authoritative_cost(model, response)
+                cost = _authoritative_cost(model, response)
                 call_id = (
                     data.get("litellm_call_id") if isinstance(data, dict) else None
                 )
@@ -446,14 +367,11 @@ class BillingGate(CustomLogger):
         output_chars = 0
         final_item = None
         reported_cost = None
-        generation_id = None
         async for item in response:
             item_usage = _response_usage(item)
             chunk_cost = _provider_reported_cost(item_usage)
             if chunk_cost is not None:
                 reported_cost = chunk_cost
-            if generation_id is None:
-                generation_id = _generation_id(item)
             if not first_party:
                 _strip_usage_cost(item)
             yield item
@@ -472,9 +390,7 @@ class BillingGate(CustomLogger):
             model = (
                 request_data.get("model") if isinstance(request_data, dict) else None
             )
-            cost = await _authoritative_cost(
-                model, final_item, reported_cost, generation_id
-            )
+            cost = _authoritative_cost(model, final_item, reported_cost)
             call_id = (
                 request_data.get("litellm_call_id")
                 if isinstance(request_data, dict)
@@ -554,16 +470,10 @@ class BillingGate(CustomLogger):
             )
             return
 
-        cost = _provider_reported_cost(_response_usage(response_obj))
-        if cost is None:
-            generation_id = _generation_id(response_obj)
-            if generation_id:
-                cost = await openrouter_usage.fetch_generation_cost(generation_id)
-        if cost is None:
-            cost = _extract_response_cost(kwargs)
+        cost = _authoritative_cost(kwargs.get("model"), response_obj)
         if cost is None or cost <= 0:
             _logger.warning(
-                "billing usage skipped: no positive response_cost (cost=%r, model=%r)",
+                "billing usage skipped: no openrouter cost (cost=%r, model=%r)",
                 cost,
                 kwargs.get("model"),
             )

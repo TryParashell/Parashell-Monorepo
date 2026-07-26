@@ -15,7 +15,6 @@ _IMAGE_PART_TYPES = {"image_url", "input_image", "image", "image_file"}
 class ModelPrices:
     input: float | None
     output: float | None
-    cache_read: float | None = None
 
 
 @dataclass(frozen=True)
@@ -54,16 +53,10 @@ def load_price_map(config_path: str) -> dict[str, ModelPrices]:
             continue
         input_cost = params.get("input_cost_per_token")
         output_cost = params.get("output_cost_per_token")
-        cache_read_cost = params.get("cache_read_input_token_cost")
         prices[name] = ModelPrices(
             input=float(input_cost) if isinstance(input_cost, (int, float)) else None,
             output=(
                 float(output_cost) if isinstance(output_cost, (int, float)) else None
-            ),
-            cache_read=(
-                float(cache_read_cost)
-                if isinstance(cache_read_cost, (int, float))
-                else None
             ),
         )
     return prices
@@ -206,29 +199,6 @@ def plan_request_budget(
         return RequestBudget(can_afford=False, max_output_tokens=None)
 
     return RequestBudget(can_afford=True, max_output_tokens=affordable)
-
-
-def usage_cost(
-    prices: ModelPrices,
-    prompt_tokens: int,
-    completion_tokens: int,
-    cached_tokens: int = 0,
-) -> float | None:
-    if prices.input is None or prices.output is None:
-        return None
-
-    prompt = max(prompt_tokens, 0)
-    completion = max(completion_tokens, 0)
-    cached = min(max(cached_tokens, 0), prompt)
-    uncached = prompt - cached
-
-    cache_read_rate = (
-        prices.cache_read if prices.cache_read is not None else prices.input
-    )
-
-    return (
-        uncached * prices.input + cached * cache_read_rate + completion * prices.output
-    )
 
 
 def running_cost(input_cost: float, output_chars: int, output_cost: float) -> float:
