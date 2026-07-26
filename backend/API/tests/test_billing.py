@@ -329,11 +329,12 @@ def test_success_event_reports_cost(monkeypatch):
 
     gate = billing_gate.BillingGate()
     kwargs = {
-        "response_cost": 0.42,
+        "response_cost": 999.0,
         "litellm_call_id": "call-123",
         "litellm_params": {"metadata": {"user_api_key_user_id": "user_1"}},
     }
-    asyncio.run(gate.async_log_success_event(kwargs, None, None, None))
+    response_obj = SimpleNamespace(usage={"cost": 0.42})
+    asyncio.run(gate.async_log_success_event(kwargs, response_obj, None, None))
     assert reported["args"] == ("user_1", 0.42, "usage_call-123")
 
 
@@ -709,25 +710,12 @@ def test_provider_cost_is_none_without_any_reported_cost():
     assert billing_gate._provider_reported_cost(None) is None
 
 
-def test_resolve_cost_prefers_provider_reported_cost_over_litellm():
+def test_authoritative_cost_ignores_litellm_response_cost():
     response = SimpleNamespace(
         usage={"prompt_tokens": 1000, "completion_tokens": 1000, "cost": 0.06},
         _hidden_params={"response_cost": 0.392},
     )
-    assert billing_gate._resolve_cost("openrouter/x", response) == 0.06
-
-
-def test_resolve_cost_falls_back_to_litellm_without_provider_cost():
-    response = SimpleNamespace(
-        usage={"prompt_tokens": 1000, "completion_tokens": 1000},
-        _hidden_params={"response_cost": 0.392},
-    )
-    assert billing_gate._resolve_cost("openrouter/x", response) == 0.392
-
-
-def test_resolve_cost_uses_streamed_reported_cost_after_stripping():
-    response = SimpleNamespace(usage={"prompt_tokens": 10, "completion_tokens": 5})
-    assert billing_gate._resolve_cost("openrouter/x", response, 0.06) == 0.06
+    assert billing_gate._authoritative_cost("openrouter/x", response) == 0.06
 
 
 def test_first_party_request_keeps_usage_cost(monkeypatch):
@@ -992,11 +980,11 @@ def test_success_event_extracts_user_from_proxy_body(monkeypatch):
     monkeypatch.setattr(billing_client, "report_usage", fake_report)
     gate = billing_gate.BillingGate()
     kwargs = {
-        "response_cost": 0.5,
         "litellm_call_id": "c1",
         "litellm_params": {"proxy_server_request": {"body": {"user": "user_9"}}},
     }
-    asyncio.run(gate.async_log_success_event(kwargs, None, None, None))
+    response_obj = SimpleNamespace(usage={"cost": 0.5})
+    asyncio.run(gate.async_log_success_event(kwargs, response_obj, None, None))
     assert calls == [("user_9", 0.5, "usage_c1")]
 
 

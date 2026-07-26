@@ -38,25 +38,30 @@ Environment variables:
 
 ## Cost Resolution
 
-Billed cost is OpenRouter's actual charge, never a local estimate, whenever it
-can be obtained. `_authoritative_cost` resolves in this order:
+Billed cost is always the amount OpenRouter reports for the generation. There is
+no estimate and no fallback: if OpenRouter does not report a cost, nothing is
+billed and an error is logged naming the model, generation id, and usage object.
 
-1. Inline `usage.cost` on the response. On BYOK requests
-   `cost_details.upstream_inference_cost` is added, because there `usage.cost` is
-   only OpenRouter's fee and the provider charge is the upstream figure. The
-   upstream term is gated on `is_byok` so non-BYOK requests are not double
-   counted.
-2. `GET https://openrouter.ai/api/v1/generation?id=<gen-id>`, summing
-   `total_cost` with `upstream_inference_cost` under the same BYOK rule. This
-   path exists because LiteLLM does not surface `usage.cost` on streaming
-   responses, so for streamed completions it is the primary source. It retries on
-   `404` since generation stats lag the response.
-3. Local token math from the generated config, which applies
-   `cache_read_input_token_cost` to `prompt_tokens_details.cached_tokens`.
-4. LiteLLM's `response_cost`, last because it prices cached tokens at the full
-   input rate and therefore overcharges cached traffic.
+`startup.py` sets `extra_body: {"usage": {"include": true}}` on every model, so
+the completion response carries the cost and no second request is needed.
+`_authoritative_cost` reads it from the response usage:
 
-Every fall-through past step 2 logs an error naming the model and generation id.
+- `usage.cost` is what OpenRouter charged the account.
+- `cost_details.upstream_inference_cost` is what the upstream provider charged.
+  It is null on non-BYOK requests and populated on BYOK, where `usage.cost` is
+  only OpenRouter's fee, so the two are summed rather than gated on `is_byok`
+  (LiteLLM does not always map that flag).
+- When `upstream_inference_cost` is null but the split
+  `upstream_inference_prompt_cost` and `upstream_inference_completions_cost`
+  fields are present, those are summed instead.
+
+LiteLLM's `_hidden_params.response_cost` is deliberately ignored. It prices
+cached tokens at the full input rate, which is what produced the original
+overcharge.
+
+For streamed completions the cost is captured from the usage chunk before the
+response is stripped, since the strip would otherwise remove it before it is
+read.
 
 Cost is stripped from responses unless the caller is first-party, proven by an
 `X-Internal-Billing-Secret` header matching `INTERNAL_BILLING_SECRET`.
