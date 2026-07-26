@@ -13,7 +13,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project \
     && rm /usr/local/bin/uv
 
-COPY core.py favicon.py main.py rate_limit.py ./
+COPY *.py ./
 COPY favicon.ico favicon.png favicon.svg ./
 
 RUN useradd --create-home --uid 10001 appuser
