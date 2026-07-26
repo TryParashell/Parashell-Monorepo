@@ -117,9 +117,7 @@ def _upstream_inference_cost(usage) -> float | None:
     if total is not None:
         return total
     prompt = _positive_float(_field(details, "upstream_inference_prompt_cost"))
-    completion = _positive_float(
-        _field(details, "upstream_inference_completions_cost")
-    )
+    completion = _positive_float(_field(details, "upstream_inference_completions_cost"))
     if prompt is None and completion is None:
         return None
     return (prompt or 0.0) + (completion or 0.0)
