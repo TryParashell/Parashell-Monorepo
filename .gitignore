@@ -1983,3 +1983,5 @@ hs_err_pid*
 
 # Scratch/verification harnesses (never commit)
 .tmp_*
+
+!.hoplite/settings.json

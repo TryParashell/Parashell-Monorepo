@@ -14,17 +14,21 @@ export default function NotFound() {
       <Title>{i18n.t("notFound.title")}</Title>
       <HttpStatusCode code={404} />
       <div data-component="content">
-        <section data-component="top">
+        <section data-component="masthead">
           <a href={language.route("/")} data-slot="logo-link">
             <img
               data-slot="logo light"
               src={logoLight}
               alt={i18n.t("notFound.logoLightAlt")}
+              width="1584"
+              height="381"
             />
             <img
               data-slot="logo dark"
               src={logoDark}
               alt={i18n.t("notFound.logoDarkAlt")}
+              width="1584"
+              height="381"
             />
           </a>
           <h1 data-slot="title">{i18n.t("notFound.heading")}</h1>
