@@ -133,6 +133,38 @@ def _provider_reported_cost(usage) -> float | None:
     return (charged or 0.0) + (upstream or 0.0)
 
 
+def _cached_tokens(usage) -> int:
+    details = _field(usage, "prompt_tokens_details")
+    cached = _field(details, "cached_tokens") if details is not None else None
+    try:
+        return int(cached or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _usage_tokens(usage) -> tuple[int, int, int]:
+    try:
+        prompt = int(_field(usage, "prompt_tokens") or 0)
+        completion = int(_field(usage, "completion_tokens") or 0)
+    except (TypeError, ValueError):
+        return 0, 0, 0
+    return prompt, completion, _cached_tokens(usage)
+
+
+def _cost_from_usage(model, usage) -> float | None:
+    if usage is None:
+        return None
+    prices = billing_math.model_prices(_price_map(), model)
+    if not billing_math.is_priced(prices):
+        return None
+    prompt_tokens, completion_tokens, cached_tokens = _usage_tokens(usage)
+    if prompt_tokens <= 0 and completion_tokens <= 0:
+        return None
+    return billing_math.usage_cost(
+        prices, prompt_tokens, completion_tokens, cached_tokens
+    )
+
+
 def _header_value(request_data, name: str) -> str | None:
     for key, value in _request_headers(request_data).items():
         if not isinstance(key, str) or key.lower() != name:
@@ -213,9 +245,19 @@ def _authoritative_cost(
     provider_cost = _provider_reported_cost(usage)
     if provider_cost is not None:
         return provider_cost
+    local_cost = _cost_from_usage(model, usage)
+    if local_cost is not None and local_cost > 0:
+        _logger.info(
+            "openrouter reported no cost for %r (generation=%r); billing local "
+            "estimate %.6f usd from token usage and configured model price",
+            model,
+            _generation_id(response) or _field(response, "id"),
+            local_cost,
+        )
+        return local_cost
     _logger.error(
-        "openrouter reported no cost for %r (generation=%r, usage=%r); "
-        "usage cannot be billed without it",
+        "openrouter reported no cost for %r (generation=%r, usage=%r) and no local "
+        "price/token fallback was available; usage cannot be billed",
         model,
         _generation_id(response) or _field(response, "id"),
         usage,

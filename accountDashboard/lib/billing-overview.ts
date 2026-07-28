@@ -27,8 +27,38 @@ export type BillingOverview = {
   upcomingInvoice: UpcomingInvoice | null;
 };
 
+const PREVIEWABLE_SUBSCRIPTION_STATUSES = new Set<Stripe.Subscription.Status>([
+  "active",
+  "trialing",
+  "past_due",
+  "unpaid",
+]);
+
+const NOTHING_TO_PREVIEW_CODES = new Set([
+  "invoice_upcoming_none",
+  "invoice_no_customer_line_items",
+  "invoice_no_subscription_line_items",
+]);
+
 function centsToUsd(value: number | null | undefined): number {
   return (value ?? 0) / 100;
+}
+
+function isNothingToPreview(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) {
+    return false;
+  }
+  const candidate = err as { code?: unknown; message?: unknown };
+  if (
+    typeof candidate.code === "string" &&
+    NOTHING_TO_PREVIEW_CODES.has(candidate.code)
+  ) {
+    return true;
+  }
+  return (
+    typeof candidate.message === "string" &&
+    candidate.message.includes("You must provide at least one of")
+  );
 }
 
 function lineDescription(line: Stripe.InvoiceLineItem): string {
@@ -42,14 +72,43 @@ function lineDescription(line: Stripe.InvoiceLineItem): string {
   return "Usage";
 }
 
+async function hasPendingInvoiceItems(
+  stripe: Stripe,
+  stripeCustomerId: string,
+): Promise<boolean> {
+  const pending = await stripe.invoiceItems.list({
+    customer: stripeCustomerId,
+    pending: true,
+    limit: 1,
+  });
+  return pending.data.length > 0;
+}
+
 export async function getUpcomingInvoice(
   stripeCustomerId: string,
+  subscription?: SubscriptionState,
 ): Promise<UpcomingInvoice | null> {
   const stripe = await getStripe();
+  const subscriptionId =
+    subscription &&
+    subscription.status &&
+    PREVIEWABLE_SUBSCRIPTION_STATUSES.has(subscription.status)
+      ? subscription.subscriptionId
+      : null;
+
   try {
-    const preview = await stripe.invoices.createPreview({
-      customer: stripeCustomerId,
-    });
+    if (
+      !subscriptionId &&
+      !(await hasPendingInvoiceItems(stripe, stripeCustomerId))
+    ) {
+      return null;
+    }
+
+    const preview = await stripe.invoices.createPreview(
+      subscriptionId
+        ? { customer: stripeCustomerId, subscription: subscriptionId }
+        : { customer: stripeCustomerId },
+    );
 
     const lines: UpcomingInvoiceLine[] = preview.lines.data.map(
       (line, index) => ({
@@ -71,8 +130,11 @@ export async function getUpcomingInvoice(
       lines,
     };
   } catch (err) {
+    if (isNothingToPreview(err)) {
+      return null;
+    }
     console.error(
-      `[billing-overview] No upcoming invoice for ${stripeCustomerId}:`,
+      `[billing-overview] Failed to preview upcoming invoice for ${stripeCustomerId}:`,
       err instanceof Error ? err.message : err,
     );
     return null;
@@ -96,7 +158,7 @@ export async function getBillingOverview(params: {
 
   const [creditBalanceUsd, upcomingInvoice] = await Promise.all([
     getCreditBalance(stripeCustomerId),
-    getUpcomingInvoice(stripeCustomerId),
+    getUpcomingInvoice(stripeCustomerId, subscription),
   ]);
 
   return {
