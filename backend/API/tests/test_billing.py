@@ -571,7 +571,7 @@ def test_streaming_hook_reports_authoritative_response_cost(monkeypatch):
     assert reported["args"] == ("user_1", 0.12, "usage_stream-1")
 
 
-def test_streaming_hook_never_estimates_without_openrouter_cost(monkeypatch):
+def test_streaming_hook_bills_config_estimate_when_provider_reports_zero(monkeypatch):
     reported = {}
 
     async def fake_report(user_id, amount, key, chat_id=None, message_id=None):
@@ -592,7 +592,8 @@ def test_streaming_hook_never_estimates_without_openrouter_cost(monkeypatch):
         gate.async_post_call_streaming_iterator_hook(key, _aiter([final]), request_data)
     )
 
-    assert "args" not in reported
+    expected = 1000 * 0.00001 + 100 * 0.00003
+    assert reported["args"] == ("user_1", pytest.approx(expected), "usage_stream-2")
 
 
 def test_streaming_hook_no_cutoff_without_output_price():
@@ -1217,15 +1218,57 @@ def test_provider_cost_is_none_without_any_reported_cost():
     assert billing_gate._provider_reported_cost(None) is None
 
 
-def test_authoritative_cost_never_estimates_from_tokens(monkeypatch):
+def test_authoritative_cost_estimates_from_config_price_when_provider_reports_zero(
+    monkeypatch,
+):
     prices = ModelPrices(input=0.00001, output=0.00003)
     monkeypatch.setattr(billing_gate, "_price_map", lambda: {"openrouter/x": prices})
     response = SimpleNamespace(
         id="gen-xyz",
-        usage={"prompt_tokens": 40488, "completion_tokens": 968},
+        usage={"prompt_tokens": 40488, "completion_tokens": 968, "cost": 0},
         _hidden_params={"response_cost": 0.2140385},
     )
-    assert billing_gate._authoritative_cost("openrouter/x", response) is None
+    expected = 40488 * 0.00001 + 968 * 0.00003
+    assert billing_gate._authoritative_cost("openrouter/x", response) == pytest.approx(
+        expected
+    )
+
+
+def test_authoritative_cost_ignores_litellm_hidden_response_cost(monkeypatch):
+    prices = ModelPrices(input=0.00001, output=0.00003)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {"openrouter/x": prices})
+    response = SimpleNamespace(
+        id="gen-xyz",
+        usage={"prompt_tokens": 1000, "completion_tokens": 1000, "cost": 0},
+        _hidden_params={"response_cost": 999.0},
+    )
+    expected = 1000 * 0.00001 + 1000 * 0.00003
+    assert billing_gate._authoritative_cost("openrouter/x", response) == pytest.approx(
+        expected
+    )
+
+
+def test_authoritative_cost_none_without_price_or_tokens(monkeypatch):
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {})
+    response = SimpleNamespace(
+        id="gen-xyz",
+        usage={"prompt_tokens": 40488, "completion_tokens": 968, "cost": 0},
+    )
+    assert billing_gate._authoritative_cost("openrouter/unknown", response) is None
+
+
+def test_cost_from_usage_discounts_cached_tokens(monkeypatch):
+    prices = ModelPrices(input=0.00001, output=0.00003, cache_read=0.0000025)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {"openrouter/x": prices})
+    usage = {
+        "prompt_tokens": 1000,
+        "completion_tokens": 500,
+        "prompt_tokens_details": {"cached_tokens": 400},
+    }
+    expected = 600 * 0.00001 + 400 * 0.0000025 + 500 * 0.00003
+    assert billing_gate._cost_from_usage("openrouter/x", usage) == pytest.approx(
+        expected
+    )
 
 
 def test_authoritative_cost_uses_streamed_cost_captured_before_stripping():
