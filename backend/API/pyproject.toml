@@ -11,7 +11,7 @@ dependencies = [
 
 [tool.uv]
 constraint-dependencies = [
-    "litellm>=1.84.0",
+    "litellm>=1.94.0",
     "pycparser<3",
 ]
 
