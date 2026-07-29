@@ -1,3 +1,4 @@
+import asyncio
 import hmac
 import logging
 import os
@@ -8,8 +9,11 @@ from litellm.integrations.custom_logger import CustomLogger
 
 import billing_client
 import billing_math
+import openrouter_client
 
 _logger = logging.getLogger("parashell.billing")
+
+_pending_reports: set[asyncio.Task] = set()
 
 _CONFIG_PATH = os.environ.get("LITELLM_CONFIG_PATH", "/app/generated_config.yaml")
 _INSUFFICIENT_CREDITS_MESSAGE = (
@@ -133,6 +137,39 @@ def _provider_reported_cost(usage) -> float | None:
     return (charged or 0.0) + (upstream or 0.0)
 
 
+def _hidden_params(obj) -> dict:
+    hidden = getattr(obj, "_hidden_params", None)
+    if hidden is None and isinstance(obj, dict):
+        hidden = obj.get("_hidden_params")
+    return hidden if isinstance(hidden, dict) else {}
+
+
+def _hidden_provider_cost(obj) -> float | None:
+    hidden = _hidden_params(obj)
+    if not hidden:
+        return None
+    from_usage = _provider_reported_cost(hidden.get("usage"))
+    if from_usage is not None:
+        return from_usage
+    headers = hidden.get("additional_headers")
+    if not isinstance(headers, dict):
+        return None
+    raw = headers.get("llm_provider-x-litellm-response-cost")
+    if isinstance(raw, str):
+        try:
+            raw = float(raw)
+        except ValueError:
+            return None
+    return _positive_float(raw)
+
+
+def _chunk_provider_cost(item) -> float | None:
+    cost = _provider_reported_cost(_response_usage(item))
+    if cost is not None:
+        return cost
+    return _hidden_provider_cost(item)
+
+
 def _cached_tokens(usage) -> int:
     details = _field(usage, "prompt_tokens_details")
     cached = _field(details, "cached_tokens") if details is not None else None
@@ -239,30 +276,89 @@ def _authoritative_cost(
     response,
     reported_cost: float | None = None,
 ) -> float | None:
-    if reported_cost is not None and reported_cost > 0:
-        return reported_cost
-    usage = _response_usage(response)
-    provider_cost = _provider_reported_cost(usage)
+    provider_cost = _reported_provider_cost(response, reported_cost)
     if provider_cost is not None:
         return provider_cost
-    local_cost = _cost_from_usage(model, usage)
-    if local_cost is not None and local_cost > 0:
-        _logger.info(
-            "openrouter reported no cost for %r (generation=%r); billing local "
-            "estimate %.6f usd from token usage and configured model price",
-            model,
-            _generation_id(response) or _field(response, "id"),
-            local_cost,
-        )
+    local_cost = _estimated_cost(model, response)
+    if local_cost is not None:
         return local_cost
-    _logger.error(
-        "openrouter reported no cost for %r (generation=%r, usage=%r) and no local "
-        "price/token fallback was available; usage cannot be billed",
+    return None
+
+
+def _reported_provider_cost(response, reported_cost: float | None = None):
+    if reported_cost is not None and reported_cost > 0:
+        return reported_cost
+    provider_cost = _provider_reported_cost(_response_usage(response))
+    if provider_cost is not None:
+        return provider_cost
+    return _hidden_provider_cost(response)
+
+
+def _estimated_cost(model, response) -> float | None:
+    local_cost = _cost_from_usage(model, _response_usage(response))
+    if local_cost is None or local_cost <= 0:
+        return None
+    _logger.info(
+        "openrouter reported no cost for %r (generation=%r); billing local "
+        "estimate %.6f usd from token usage and configured model price",
         model,
         _generation_id(response) or _field(response, "id"),
-        usage,
+        local_cost,
+    )
+    return local_cost
+
+
+async def _resolve_cost(
+    model,
+    response,
+    reported_cost: float | None = None,
+    generation_id: str | None = None,
+) -> float | None:
+    provider_cost = _reported_provider_cost(response, reported_cost)
+    if provider_cost is not None:
+        return provider_cost
+
+    resolved_id = generation_id or _generation_id(response)
+    if resolved_id:
+        remote_cost = await openrouter_client.generation_cost(resolved_id)
+        if remote_cost is not None:
+            _logger.info(
+                "openrouter generation %s reports %.6f usd for %r; billing the "
+                "generation-endpoint cost",
+                resolved_id,
+                remote_cost,
+                model,
+            )
+            return remote_cost
+
+    local_cost = _estimated_cost(model, response)
+    if local_cost is not None:
+        return local_cost
+
+    _logger.error(
+        "no openrouter cost available for %r (generation=%r, usage=%r); "
+        "usage cannot be billed",
+        model,
+        resolved_id,
+        _response_usage(response),
     )
     return None
+
+
+def _run_detached(coro) -> None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        asyncio.run(coro)
+        return
+    task = loop.create_task(coro)
+    _pending_reports.add(task)
+    task.add_done_callback(_pending_reports.discard)
+
+
+async def drain_pending_reports() -> None:
+    while _pending_reports:
+        await asyncio.gather(*tuple(_pending_reports), return_exceptions=True)
 
 
 def _strip_usage_cost(obj) -> None:
@@ -365,16 +461,17 @@ class BillingGate(CustomLogger):
             if billing_client.billing_enabled():
                 user_id = getattr(user_api_key_dict, "user_id", None)
                 model = data.get("model") if isinstance(data, dict) else None
-                cost = _authoritative_cost(model, response)
                 call_id = (
                     data.get("litellm_call_id") if isinstance(data, dict) else None
                 )
                 chat_id, message_id = _correlation(data)
-                await self._do_report(
-                    user_id,
-                    cost,
-                    call_id,
+                await self._schedule_report(
                     model,
+                    response,
+                    None,
+                    _generation_id(response),
+                    user_id,
+                    call_id,
                     "post_call",
                     chat_id,
                     message_id,
@@ -407,11 +504,13 @@ class BillingGate(CustomLogger):
         output_chars = 0
         final_item = None
         reported_cost = None
+        generation_id = None
         async for item in response:
             item_usage = _response_usage(item)
-            chunk_cost = _provider_reported_cost(item_usage)
+            chunk_cost = _chunk_provider_cost(item)
             if chunk_cost is not None:
                 reported_cost = chunk_cost
+            generation_id = _generation_id(item) or generation_id
             if not first_party:
                 _strip_usage_cost(item)
             yield item
@@ -430,20 +529,79 @@ class BillingGate(CustomLogger):
             model = (
                 request_data.get("model") if isinstance(request_data, dict) else None
             )
-            cost = _authoritative_cost(model, final_item, reported_cost)
             call_id = (
                 request_data.get("litellm_call_id")
                 if isinstance(request_data, dict)
                 else None
             )
             chat_id, message_id = _correlation(request_data)
-            await self._do_report(
-                user_id, cost, call_id, model, "stream", chat_id, message_id
+            await self._schedule_report(
+                model,
+                final_item,
+                reported_cost,
+                generation_id,
+                user_id,
+                call_id,
+                "stream",
+                chat_id,
+                message_id,
             )
         except Exception:
             _logger.exception(
                 "billing usage reporting crashed in streaming iterator hook"
             )
+
+    async def _schedule_report(
+        self,
+        model,
+        response,
+        reported_cost,
+        generation_id,
+        user_id,
+        call_id,
+        source,
+        chat_id=None,
+        message_id=None,
+    ) -> None:
+        cost = _reported_provider_cost(response, reported_cost)
+        if cost is not None:
+            await self._do_report(
+                user_id, cost, call_id, model, source, chat_id, message_id
+            )
+            return
+        _run_detached(
+            self._resolve_and_report(
+                model,
+                response,
+                reported_cost,
+                generation_id,
+                user_id,
+                call_id,
+                source,
+                chat_id,
+                message_id,
+            )
+        )
+
+    async def _resolve_and_report(
+        self,
+        model,
+        response,
+        reported_cost,
+        generation_id,
+        user_id,
+        call_id,
+        source,
+        chat_id=None,
+        message_id=None,
+    ) -> None:
+        try:
+            cost = await _resolve_cost(model, response, reported_cost, generation_id)
+            await self._do_report(
+                user_id, cost, call_id, model, source, chat_id, message_id
+            )
+        except Exception:
+            _logger.exception("billing usage reporting crashed resolving cost")
 
     async def _do_report(
         self,
@@ -510,15 +668,6 @@ class BillingGate(CustomLogger):
             )
             return
 
-        cost = _authoritative_cost(kwargs.get("model"), response_obj)
-        if cost is None or cost <= 0:
-            _logger.warning(
-                "billing usage skipped: no openrouter cost (cost=%r, model=%r)",
-                cost,
-                kwargs.get("model"),
-            )
-            return
-
         user_id = _extract_user_id(kwargs)
         if not user_id:
             _logger.warning(
@@ -531,6 +680,15 @@ class BillingGate(CustomLogger):
         if not idempotency_key:
             _logger.warning(
                 "billing usage skipped for %s: missing litellm_call_id", user_id
+            )
+            return
+
+        cost = await _resolve_cost(kwargs.get("model"), response_obj)
+        if cost is None or cost <= 0:
+            _logger.warning(
+                "billing usage skipped: no openrouter cost (cost=%r, model=%r)",
+                cost,
+                kwargs.get("model"),
             )
             return
 

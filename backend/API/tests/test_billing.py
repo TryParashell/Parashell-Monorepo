@@ -2,12 +2,14 @@ import asyncio
 import json
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi import HTTPException
 
 import billing_client
 import billing_gate
 import billing_math
+import openrouter_client
 from billing_math import ModelPrices
 
 
@@ -504,6 +506,7 @@ def _drain(async_gen):
         collected = []
         async for item in async_gen:
             collected.append(item)
+        await billing_gate.drain_pending_reports()
         return collected
 
     return asyncio.run(run())
@@ -1376,3 +1379,422 @@ def test_streaming_hook_forwards_correlation(monkeypatch):
         )
     )
     assert reported["args"] == ("user_1", 0.05, "usage_corr1", "chat-9", "msg-9")
+
+
+def test_hidden_provider_cost_reads_litellm_response_cost_header():
+    chunk = SimpleNamespace(
+        _hidden_params={
+            "additional_headers": {"llm_provider-x-litellm-response-cost": 0.0079}
+        }
+    )
+    assert billing_gate._hidden_provider_cost(chunk) == pytest.approx(0.0079)
+
+
+def test_hidden_provider_cost_parses_string_header():
+    chunk = SimpleNamespace(
+        _hidden_params={
+            "additional_headers": {"llm_provider-x-litellm-response-cost": "0.0079"}
+        }
+    )
+    assert billing_gate._hidden_provider_cost(chunk) == pytest.approx(0.0079)
+
+
+def test_hidden_provider_cost_prefers_hidden_usage_over_header():
+    chunk = SimpleNamespace(
+        _hidden_params={
+            "usage": {
+                "cost": 0,
+                "cost_details": {"upstream_inference_cost": 0.0647},
+            },
+            "additional_headers": {"llm_provider-x-litellm-response-cost": 0.0},
+        }
+    )
+    assert billing_gate._hidden_provider_cost(chunk) == pytest.approx(0.0647)
+
+
+def test_hidden_provider_cost_ignores_zero_and_missing():
+    assert billing_gate._hidden_provider_cost(SimpleNamespace()) is None
+    assert (
+        billing_gate._hidden_provider_cost(
+            SimpleNamespace(
+                _hidden_params={
+                    "additional_headers": {"llm_provider-x-litellm-response-cost": 0.0}
+                }
+            )
+        )
+        is None
+    )
+
+
+def test_chunk_provider_cost_falls_back_to_hidden_params():
+    chunk = SimpleNamespace(
+        usage=None,
+        _hidden_params={
+            "additional_headers": {"llm_provider-x-litellm-response-cost": 0.0123}
+        },
+    )
+    assert billing_gate._chunk_provider_cost(chunk) == pytest.approx(0.0123)
+
+
+def test_generation_total_cost_sums_byok_upstream():
+    data = {"total_cost": 0.0032, "upstream_inference_cost": 0.0647}
+    assert openrouter_client._generation_total_cost(data) == pytest.approx(0.0679)
+
+
+def test_generation_total_cost_uses_upstream_when_credit_charge_is_zero():
+    data = {"total_cost": 0, "upstream_inference_cost": 0.0647}
+    assert openrouter_client._generation_total_cost(data) == pytest.approx(0.0647)
+
+
+def test_generation_total_cost_is_none_without_positive_costs():
+    assert openrouter_client._generation_total_cost({"total_cost": 0}) is None
+    assert openrouter_client._generation_total_cost({}) is None
+
+
+def _generation_response(status_code, payload=None):
+    request = httpx.Request("GET", openrouter_client._GENERATION_URL)
+    if payload is None:
+        return httpx.Response(status_code, text="", request=request)
+    return httpx.Response(status_code, json=payload, request=request)
+
+
+def _patch_generation_transport(monkeypatch, responses):
+    calls = []
+
+    class _Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, params=None, headers=None):
+            calls.append(params["id"])
+            item = responses[min(len(calls) - 1, len(responses) - 1)]
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+    monkeypatch.setattr(openrouter_client.httpx, "AsyncClient", _Client)
+    monkeypatch.setattr(openrouter_client.asyncio, "sleep", _no_sleep)
+    return calls
+
+
+async def _no_sleep(_seconds):
+    return None
+
+
+@pytest.fixture(autouse=True)
+def _clear_generation_cache():
+    openrouter_client._cost_cache.clear()
+    yield
+    openrouter_client._cost_cache.clear()
+
+
+def test_generation_cost_returns_summed_byok_cost(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
+    _patch_generation_transport(
+        monkeypatch,
+        [
+            _generation_response(
+                200,
+                {
+                    "data": {
+                        "id": "gen-1",
+                        "total_cost": 0,
+                        "upstream_inference_cost": 0.0647,
+                    }
+                },
+            )
+        ],
+    )
+    cost = asyncio.run(openrouter_client.generation_cost("gen-1"))
+    assert cost == pytest.approx(0.0647)
+
+
+def test_generation_cost_retries_until_cost_is_available(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
+    calls = _patch_generation_transport(
+        monkeypatch,
+        [
+            _generation_response(404),
+            _generation_response(200, {"data": {"id": "gen-2", "total_cost": 0.019}}),
+        ],
+    )
+    cost = asyncio.run(openrouter_client.generation_cost("gen-2"))
+    assert cost == pytest.approx(0.019)
+    assert len(calls) == 2
+
+
+def test_generation_cost_stops_on_client_rejection(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
+    calls = _patch_generation_transport(monkeypatch, [_generation_response(401)])
+    assert asyncio.run(openrouter_client.generation_cost("gen-3")) is None
+    assert len(calls) == 1
+
+
+def test_generation_cost_requires_api_key(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert asyncio.run(openrouter_client.generation_cost("gen-4")) is None
+
+
+def test_generation_cost_is_cached(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
+    calls = _patch_generation_transport(
+        monkeypatch,
+        [_generation_response(200, {"data": {"id": "gen-5", "total_cost": 0.02}})],
+    )
+
+    async def run():
+        first = await openrouter_client.generation_cost("gen-5")
+        second = await openrouter_client.generation_cost("gen-5")
+        return first, second
+
+    first, second = asyncio.run(run())
+    assert first == second == pytest.approx(0.02)
+    assert len(calls) == 1
+
+
+def test_generation_cost_ignores_empty_id():
+    assert asyncio.run(openrouter_client.generation_cost(None)) is None
+    assert asyncio.run(openrouter_client.generation_cost("")) is None
+
+
+def test_resolve_cost_prefers_streamed_reported_cost(monkeypatch):
+    def fail(_id):
+        raise AssertionError("generation endpoint must not be called")
+
+    monkeypatch.setattr(openrouter_client, "generation_cost", fail)
+    response = SimpleNamespace(id="gen-6", usage={"prompt_tokens": 10})
+    cost = asyncio.run(
+        billing_gate._resolve_cost("openrouter/x", response, 0.0647, "gen-6")
+    )
+    assert cost == pytest.approx(0.0647)
+
+
+def test_resolve_cost_falls_back_to_generation_endpoint(monkeypatch):
+    async def fake_generation_cost(generation_id):
+        assert generation_id == "gen-7"
+        return 0.0451
+
+    monkeypatch.setattr(openrouter_client, "generation_cost", fake_generation_cost)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {})
+    response = SimpleNamespace(
+        id="gen-7", usage={"prompt_tokens": 100, "completion_tokens": 20}
+    )
+    cost = asyncio.run(billing_gate._resolve_cost("openrouter/x", response))
+    assert cost == pytest.approx(0.0451)
+
+
+def test_resolve_cost_uses_stream_generation_id_when_usage_chunk_has_none(monkeypatch):
+    async def fake_generation_cost(generation_id):
+        assert generation_id == "gen-8"
+        return 0.0072
+
+    monkeypatch.setattr(openrouter_client, "generation_cost", fake_generation_cost)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {})
+    cost = asyncio.run(billing_gate._resolve_cost("openrouter/x", None, None, "gen-8"))
+    assert cost == pytest.approx(0.0072)
+
+
+def test_resolve_cost_estimates_locally_when_generation_lookup_fails(monkeypatch):
+    async def fake_generation_cost(generation_id):
+        return None
+
+    monkeypatch.setattr(openrouter_client, "generation_cost", fake_generation_cost)
+    prices = ModelPrices(input=0.00001, output=0.00003)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {"openrouter/x": prices})
+    response = SimpleNamespace(
+        id="gen-9", usage={"prompt_tokens": 1000, "completion_tokens": 100, "cost": 0}
+    )
+    expected = 1000 * 0.00001 + 100 * 0.00003
+    cost = asyncio.run(billing_gate._resolve_cost("openrouter/x", response))
+    assert cost == pytest.approx(expected)
+
+
+def test_resolve_cost_is_none_without_any_signal(monkeypatch):
+    async def fake_generation_cost(generation_id):
+        return None
+
+    monkeypatch.setattr(openrouter_client, "generation_cost", fake_generation_cost)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {})
+    response = SimpleNamespace(id="gen-10", usage={"prompt_tokens": 10})
+    assert asyncio.run(billing_gate._resolve_cost("openrouter/x", response)) is None
+
+
+def test_streaming_hook_bills_hidden_param_cost_when_usage_chunk_is_dropped(
+    monkeypatch,
+):
+    reported = {}
+
+    async def fake_report(user_id, amount, key, chat_id=None, message_id=None):
+        reported["args"] = (user_id, amount, key)
+        return True
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "report_usage", fake_report)
+    gate = billing_gate.BillingGate()
+    final = SimpleNamespace(
+        id="gen-stream-hidden",
+        choices=[SimpleNamespace(delta=SimpleNamespace(content="hi"))],
+        usage=None,
+        _hidden_params={
+            "additional_headers": {"llm_provider-x-litellm-response-cost": 0.0163}
+        },
+    )
+    request_data = {"model": "openrouter/x", "litellm_call_id": "s4"}
+
+    _drain(
+        gate.async_post_call_streaming_iterator_hook(
+            SimpleNamespace(user_id="user_1"), _aiter([final]), request_data
+        )
+    )
+    assert reported["args"] == ("user_1", pytest.approx(0.0163), "usage_s4")
+
+
+def test_streaming_hook_falls_back_to_generation_endpoint(monkeypatch):
+    reported = {}
+
+    async def fake_report(user_id, amount, key, chat_id=None, message_id=None):
+        reported["args"] = (user_id, amount, key)
+        return True
+
+    async def fake_generation_cost(generation_id):
+        assert generation_id == "gen-stream-lookup"
+        return 0.0284
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "report_usage", fake_report)
+    monkeypatch.setattr(openrouter_client, "generation_cost", fake_generation_cost)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {})
+
+    gate = billing_gate.BillingGate()
+    chunks = [
+        SimpleNamespace(
+            id="gen-stream-lookup",
+            choices=[SimpleNamespace(delta=SimpleNamespace(content="hi"))],
+            usage=None,
+        ),
+        SimpleNamespace(
+            id="gen-stream-lookup",
+            choices=[],
+            usage={"prompt_tokens": 10, "completion_tokens": 5},
+        ),
+    ]
+    request_data = {"model": "openrouter/x", "litellm_call_id": "s5"}
+
+    _drain(
+        gate.async_post_call_streaming_iterator_hook(
+            SimpleNamespace(user_id="user_1"), _aiter(chunks), request_data
+        )
+    )
+    assert reported["args"] == ("user_1", pytest.approx(0.0284), "usage_s5")
+
+
+def test_streaming_hook_captures_generation_id_before_usage_chunk(monkeypatch):
+    seen = {}
+
+    async def fake_generation_cost(generation_id):
+        seen["id"] = generation_id
+        return 0.001
+
+    async def fake_report(user_id, amount, key, chat_id=None, message_id=None):
+        return True
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "report_usage", fake_report)
+    monkeypatch.setattr(openrouter_client, "generation_cost", fake_generation_cost)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {})
+
+    gate = billing_gate.BillingGate()
+    chunks = [
+        SimpleNamespace(
+            id="gen-early",
+            choices=[SimpleNamespace(delta=SimpleNamespace(content="hi"))],
+            usage=None,
+        ),
+        SimpleNamespace(id=None, choices=[], usage={"prompt_tokens": 1}),
+    ]
+
+    _drain(
+        gate.async_post_call_streaming_iterator_hook(
+            SimpleNamespace(user_id="user_1"),
+            _aiter(chunks),
+            {"model": "openrouter/x", "litellm_call_id": "s6"},
+        )
+    )
+    assert seen["id"] == "gen-early"
+
+
+def test_post_call_hook_resolves_generation_cost_out_of_band(monkeypatch):
+    reported = {}
+
+    async def fake_report(user_id, amount, key, chat_id=None, message_id=None):
+        reported["args"] = (user_id, amount, key)
+        return True
+
+    async def fake_generation_cost(generation_id):
+        assert generation_id == "gen-postcall"
+        return 0.0311
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "report_usage", fake_report)
+    monkeypatch.setattr(openrouter_client, "generation_cost", fake_generation_cost)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {})
+
+    gate = billing_gate.BillingGate()
+    response = SimpleNamespace(
+        id="gen-postcall",
+        usage={"prompt_tokens": 10, "completion_tokens": 5},
+        _hidden_params={},
+    )
+
+    async def run():
+        await gate.async_post_call_success_hook(
+            {"model": "openrouter/x", "litellm_call_id": "pc1"},
+            SimpleNamespace(user_id="user_1"),
+            response,
+        )
+        await billing_gate.drain_pending_reports()
+
+    asyncio.run(run())
+    assert reported["args"] == ("user_1", pytest.approx(0.0311), "usage_pc1")
+
+
+def test_post_call_hook_strips_cost_before_out_of_band_lookup_completes(monkeypatch):
+    async def fake_report(user_id, amount, key, chat_id=None, message_id=None):
+        return True
+
+    captured = {}
+
+    async def fake_generation_cost(generation_id):
+        captured["usage_at_lookup"] = dict(response.usage)
+        return 0.02
+
+    monkeypatch.delenv("INTERNAL_BILLING_SECRET", raising=False)
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "report_usage", fake_report)
+    monkeypatch.setattr(openrouter_client, "generation_cost", fake_generation_cost)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {})
+
+    gate = billing_gate.BillingGate()
+    response = SimpleNamespace(
+        id="gen-strip",
+        usage={"prompt_tokens": 10, "completion_tokens": 5},
+        _hidden_params={"response_cost": 9.0},
+    )
+
+    async def run():
+        await gate.async_post_call_success_hook(
+            {"model": "openrouter/x", "litellm_call_id": "pc2"},
+            SimpleNamespace(user_id="user_1"),
+            response,
+        )
+        await billing_gate.drain_pending_reports()
+
+    asyncio.run(run())
+    assert "response_cost" not in response._hidden_params
+    assert captured["usage_at_lookup"]["prompt_tokens"] == 10

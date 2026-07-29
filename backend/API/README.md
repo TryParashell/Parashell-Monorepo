@@ -34,32 +34,49 @@ Environment variables:
   rejected (`502 model_not_priced`); genuinely free models (explicit `0` price)
   are allowed uncapped.
 - `OPENROUTER_API_KEY` — used to fetch models at startup and to read
-  authoritative per-generation cost from `GET /api/v1/generation`.
+  authoritative per-generation cost from `GET /api/v1/generation` when the
+  streamed usage does not carry one.
 
 ## Cost Resolution
 
 Billed cost is always the amount OpenRouter reports for the generation. There is
-no estimate and no fallback: if OpenRouter does not report a cost, nothing is
-billed and an error is logged naming the model, generation id, and usage object.
+a bounded local estimate only as a last resort, and if nothing resolves, nothing
+is billed and an error is logged naming the model, generation id, and usage
+object.
 
-`startup.py` sets `extra_body: {"usage": {"include": true}}` on every model, so
-the completion response carries the cost and no second request is needed.
-`_authoritative_cost` reads it from the response usage:
+`startup.py` sets `extra_body: {"usage": {"include": true}}` on every model and
+`general_settings.always_include_stream_usage: true`, so both buffered and
+streamed responses carry the OpenRouter usage object. Cost is resolved in this
+order:
 
-- `usage.cost` is what OpenRouter charged the account.
-- `cost_details.upstream_inference_cost` is what the upstream provider charged.
-  It is null on non-BYOK requests and populated on BYOK, where `usage.cost` is
-  only OpenRouter's fee, so the two are summed rather than gated on `is_byok`
-  (LiteLLM does not always map that flag).
-- When `upstream_inference_cost` is null but the split
-  `upstream_inference_prompt_cost` and `upstream_inference_completions_cost`
-  fields are present, those are summed instead.
+1. The provider cost carried on the response/chunk `usage`:
+   - `usage.cost` is what OpenRouter charged the account.
+   - `cost_details.upstream_inference_cost` is what the upstream provider
+     charged. It is null on non-BYOK requests and populated on BYOK, where
+     `usage.cost` is only OpenRouter's fee, so the two are summed rather than
+     gated on `is_byok` (LiteLLM does not always map that flag).
+   - When `upstream_inference_cost` is null but the split
+     `upstream_inference_prompt_cost` and `upstream_inference_completions_cost`
+     fields are present, those are summed instead.
+2. `_hidden_params`: LiteLLM propagates the streamed OpenRouter cost into
+   `_hidden_params["additional_headers"]["llm_provider-x-litellm-response-cost"]`
+   and the aggregated usage into `_hidden_params["usage"]`. This covers the case
+   where the SSE usage chunk was folded into hidden params instead of a chunk.
+3. `GET https://openrouter.ai/api/v1/generation?id=<gen-id>`, which returns
+   `total_cost` and `upstream_inference_cost` for the generation. The generation
+   id is captured from the first chunk that carries it, because the trailing
+   usage chunk may not repeat it. This lookup runs out of band after the
+   response has been handed to the client, retries while the generation is not
+   yet queryable, and is bounded by a total deadline. Results are cached per
+   generation id.
+4. The configured per-token price for the model, applied to the reported token
+   counts with cached tokens discounted at the cache-read rate.
 
 LiteLLM's `_hidden_params.response_cost` is deliberately ignored. It prices
 cached tokens at the full input rate, which is what produced the original
 overcharge.
 
-For streamed completions the cost is captured from the usage chunk before the
+For streamed completions the cost is captured from every chunk before the
 response is stripped, since the strip would otherwise remove it before it is
 read.
 
