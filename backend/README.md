@@ -135,6 +135,22 @@ unauthenticated because the installer has no user session, so they are rate
 limited per client IP instead. Dropsite runs as a non-root user, so its Vercel
 project must set `PORT=8080`.
 
+`backend/Reception`:
+
+- `PORT=8080`
+- `SENTRY_DSN` (required; the Sentry project that receives agent reports and
+  feature suggestions)
+- Optional: `SENTRY_ORGANIZATION_URL` (adds an `event_url` search link to
+  responses), `SENTRY_ENVIRONMENT` (defaults to `production`),
+  `SENTRY_RELEASE`, `WORKOS_API_KEY`, `RECEPTION_EVENT_TAGS`,
+  `RECEPTION_ALLOWED_USERS`, `WORKOS_JWKS_URL`, `WORKOS_JWT_ISSUER`,
+  `WORKOS_JWT_AUDIENCE`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`
+  (enable per-user rate limiting when both are set)
+
+Reception files every agent report and feature suggestion as a Sentry event
+instead of a GitHub issue. Reception runs as a non-root user, so its Vercel
+project must set `PORT=8080`.
+
 The WorkOS client id is resolved from HostControl service `wos` extra data
 (`client_id`) for all backend services and must not be configured separately in
 service environments.

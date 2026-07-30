@@ -10,17 +10,17 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from favicon import register_favicon_routes
-from rate_limit import UserRateLimiter
+from rate_limit import build_rate_limiter
 from core import (
     FeatureRequest,
     ReportError,
     ReportRequest,
     ReportResult,
-    create_github_issue,
-    feature_labels,
-    issue_labels,
-    render_feature,
-    render_issue,
+    build_feature_event,
+    build_issue_event,
+    create_sentry_event,
+    event_search_url,
+    parse_sentry_dsn,
     resolve_reporter_email,
 )
 
@@ -31,6 +31,9 @@ _HOSTCONTROL_USER_AGENT = "PS-Reception/0.1.0"
 _HOSTCONTROL_DEVICE_ID_HEADER = "X-Parashell-D-ID"
 _HOSTCONTROL_DEVICE_ID = "backend-reception"
 _WOS_SERVICE_ID = "wos"
+_DEFAULT_ENVIRONMENT = "production"
+_RATE_LIMIT_MAX_REQUESTS = 10
+_RATE_LIMIT_WINDOW_SECONDS = 60
 
 
 def _require_env(name: str) -> str:
@@ -48,6 +51,22 @@ def _split_csv(value: str | None) -> frozenset[str]:
     if not value:
         return frozenset()
     return frozenset(item.strip() for item in value.split(",") if item.strip())
+
+
+def _split_tags(value: str | None) -> dict[str, str]:
+    tags: dict[str, str] = {}
+    if not value:
+        return tags
+    for item in value.split(","):
+        entry = item.strip()
+        if not entry or "=" not in entry:
+            continue
+        key, _, tag_value = entry.partition("=")
+        key = key.strip()
+        tag_value = tag_value.strip()
+        if key and tag_value:
+            tags[key] = tag_value
+    return tags
 
 
 @lru_cache(maxsize=1)
@@ -96,12 +115,12 @@ def _workos_client_id() -> str:
 
 class Settings:
     def __init__(self) -> None:
-        self.github_token = _require_env("GITHUB_TOKEN").strip()
-        self.github_repo = _require_env("GITHUB_REPO").strip().strip("/")
-        if "/" not in self.github_repo:
-            raise RuntimeError("GITHUB_REPO must be in 'owner/name' form")
+        self.sentry_target = parse_sentry_dsn(_require_env("SENTRY_DSN"))
+        self.sentry_organization_url = _env("SENTRY_ORGANIZATION_URL").rstrip("/")
+        self.sentry_environment = _env("SENTRY_ENVIRONMENT") or _DEFAULT_ENVIRONMENT
+        self.sentry_release = _env("SENTRY_RELEASE") or None
         self.workos_api_key = _env("WORKOS_API_KEY") or None
-        self.extra_labels = sorted(_split_csv(os.environ.get("RECEPTION_ISSUE_LABELS")))
+        self.extra_tags = _split_tags(os.environ.get("RECEPTION_EVENT_TAGS"))
         self.allowed_users = _split_csv(os.environ.get("RECEPTION_ALLOWED_USERS"))
 
         self.workos_client_id = _workos_client_id()
@@ -175,7 +194,9 @@ def _verify_workos_token(request: Request, settings: Settings) -> dict:
 async def lifespan(app: FastAPI):
     settings = Settings()
     app.state.settings = settings
-    app.state.rate_limiter = UserRateLimiter("reception", 10, 60)
+    app.state.rate_limiter = build_rate_limiter(
+        "reception", _RATE_LIMIT_MAX_REQUESTS, _RATE_LIMIT_WINDOW_SECONDS
+    )
     app.state.jwks_client = jwt.PyJWKClient(settings.workos_jwks_url)
     yield
 
@@ -189,16 +210,35 @@ async def healthz():
     return {"ok": True}
 
 
+async def _authorize(request: Request, settings: Settings, action: str) -> dict:
+    claims = _verify_workos_token(request, settings)
+    user_id = claims["sub"]
+    limiter = request.app.state.rate_limiter
+    if limiter is not None:
+        await run_in_threadpool(limiter.check, user_id)
+
+    if settings.allowed_users and user_id not in settings.allowed_users:
+        raise HTTPException(
+            status_code=403, detail=f"user is not permitted to {action}"
+        )
+    return claims
+
+
+async def _file_event(settings: Settings, event: dict) -> ReportResult:
+    try:
+        return await run_in_threadpool(
+            create_sentry_event, settings.sentry_target, event
+        )
+    except ReportError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
 @app.put("/report", response_model=ReportResult)
 async def report(payload: ReportRequest, request: Request):
     settings: Settings = request.app.state.settings
 
-    claims = _verify_workos_token(request, settings)
+    claims = await _authorize(request, settings, "report")
     user_id = claims["sub"]
-    await run_in_threadpool(request.app.state.rate_limiter.check, user_id)
-
-    if settings.allowed_users and user_id not in settings.allowed_users:
-        raise HTTPException(status_code=403, detail="user is not permitted to report")
 
     try:
         payload.normalized_steps()
@@ -209,21 +249,18 @@ async def report(payload: ReportRequest, request: Request):
         resolve_reporter_email, claims, user_id, settings.workos_api_key
     )
 
-    title, body = render_issue(payload, reporter_email, user_id)
-    labels = issue_labels(payload, settings.extra_labels)
-
-    try:
-        result = await run_in_threadpool(
-            create_github_issue,
-            settings.github_repo,
-            settings.github_token,
-            title,
-            body,
-            labels,
-        )
-    except ReportError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-
+    event = build_issue_event(
+        payload,
+        reporter_email,
+        user_id,
+        settings.extra_tags,
+        settings.sentry_environment,
+        settings.sentry_release,
+    )
+    result = await _file_event(settings, event)
+    result.event_url = event_search_url(
+        settings.sentry_organization_url, result.event_id
+    )
     result.reporter_email = reporter_email
     return result
 
@@ -232,12 +269,8 @@ async def report(payload: ReportRequest, request: Request):
 async def suggest(payload: FeatureRequest, request: Request):
     settings: Settings = request.app.state.settings
 
-    claims = _verify_workos_token(request, settings)
+    claims = await _authorize(request, settings, "suggest")
     user_id = claims["sub"]
-    await run_in_threadpool(request.app.state.rate_limiter.check, user_id)
-
-    if settings.allowed_users and user_id not in settings.allowed_users:
-        raise HTTPException(status_code=403, detail="user is not permitted to suggest")
 
     try:
         payload.normalized_use_cases()
@@ -248,20 +281,17 @@ async def suggest(payload: FeatureRequest, request: Request):
         resolve_reporter_email, claims, user_id, settings.workos_api_key
     )
 
-    title, body = render_feature(payload, reporter_email, user_id)
-    labels = feature_labels(payload, settings.extra_labels)
-
-    try:
-        result = await run_in_threadpool(
-            create_github_issue,
-            settings.github_repo,
-            settings.github_token,
-            title,
-            body,
-            labels,
-        )
-    except ReportError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-
+    event = build_feature_event(
+        payload,
+        reporter_email,
+        user_id,
+        settings.extra_tags,
+        settings.sentry_environment,
+        settings.sentry_release,
+    )
+    result = await _file_event(settings, event)
+    result.event_url = event_search_url(
+        settings.sentry_organization_url, result.event_id
+    )
     result.reporter_email = reporter_email
     return result

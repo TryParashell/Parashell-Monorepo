@@ -177,10 +177,12 @@ def suggest_feature(
             "Failed to suggest the feature: the suggestion service is unreachable."
         )
 
-    number = result.get("issue_number")
-    url = result.get("issue_url")
-    if not url:
+    event_id = result.get("event_id") if isinstance(result, dict) else None
+    event_url = result.get("event_url") if isinstance(result, dict) else None
+    if not event_id:
         return text_response(
-            "The feature request was submitted but no confirmation URL was returned."
+            "The feature request was submitted but no confirmation id was returned."
         )
-    return text_response(f"Feature request submitted as #{number}: {url}")
+    if not event_url:
+        return text_response(f"Feature request submitted as {event_id}.")
+    return text_response(f"Feature request submitted as {event_id}: {event_url}")
