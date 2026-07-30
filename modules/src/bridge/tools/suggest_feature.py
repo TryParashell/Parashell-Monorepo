@@ -160,7 +160,7 @@ def suggest_feature(
         with urllib.request.urlopen(
             request, timeout=20, context=discovery.verifying_ssl_context()
         ) as resp:
-            result = json.loads(resp.read().decode("utf-8"))
+            json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         detail = ""
         try:
@@ -177,12 +177,4 @@ def suggest_feature(
             "Failed to suggest the feature: the suggestion service is unreachable."
         )
 
-    event_id = result.get("event_id") if isinstance(result, dict) else None
-    event_url = result.get("event_url") if isinstance(result, dict) else None
-    if not event_id:
-        return text_response(
-            "The feature request was submitted but no confirmation id was returned."
-        )
-    if not event_url:
-        return text_response(f"Feature request submitted as {event_id}.")
-    return text_response(f"Feature request submitted as {event_id}: {event_url}")
+    return text_response("Suggestion reported, success.")
