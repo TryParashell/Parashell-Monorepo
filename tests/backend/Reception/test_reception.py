@@ -16,6 +16,9 @@ sys.path.insert(0, str(RECEPTION_DIR))
 import core  # noqa: E402
 import main  # noqa: E402
 
+TEST_DSN = "https://public_key@o1.ingest.us.sentry.io/4501"
+TEST_ENVELOPE_URL = "https://o1.ingest.us.sentry.io/api/4501/envelope/"
+
 
 class BytesResponse:
     def __init__(self, payload: object):
@@ -48,6 +51,11 @@ def clear_hostcontrol_cache():
 
 
 @pytest.fixture
+def sentry_target() -> core.SentryTarget:
+    return core.parse_sentry_dsn(TEST_DSN)
+
+
+@pytest.fixture
 def minimal_report() -> core.ReportRequest:
     return core.ReportRequest(
         title="Sketch export fails",
@@ -55,6 +63,17 @@ def minimal_report() -> core.ReportRequest:
         severity=core.IssueSeverity.high,
         summary="Exporting a sketch to STEP fails after selecting the active body.",
         actual_behavior="The operation exits with a traceback before writing a STEP file.",
+    )
+
+
+@pytest.fixture
+def minimal_feature() -> core.FeatureRequest:
+    return core.FeatureRequest(
+        title="Add pattern along path",
+        area=core.FeatureArea.modeling,
+        impact=core.FeatureImpact.major,
+        summary="Allow patterning a feature along an arbitrary sketch path.",
+        problem="Repeating features along curves has to be scripted by hand today.",
     )
 
 
@@ -70,20 +89,34 @@ def make_report(**overrides) -> core.ReportRequest:
     return core.ReportRequest.model_validate(data)
 
 
-@pytest.mark.parametrize(
-    ("category", "expected"),
-    [(category, f"category:{category.value}") for category in core.IssueCategory],
-)
-def test_category_labels_cover_every_issue_category(category, expected):
-    assert core._category_labels(category) == expected
+def make_feature(**overrides) -> core.FeatureRequest:
+    data = {
+        "title": "Add pattern along path",
+        "area": "modeling",
+        "impact": "major",
+        "summary": "Allow patterning a feature along an arbitrary sketch path.",
+        "problem": "Repeating features along curves has to be scripted by hand today.",
+    }
+    data.update(overrides)
+    return core.FeatureRequest.model_validate(data)
 
 
 @pytest.mark.parametrize(
     ("severity", "expected"),
-    [(severity, f"severity:{severity.value}") for severity in core.IssueSeverity],
+    [
+        (core.IssueSeverity.low, "info"),
+        (core.IssueSeverity.medium, "warning"),
+        (core.IssueSeverity.high, "error"),
+        (core.IssueSeverity.critical, "fatal"),
+    ],
 )
-def test_severity_labels_cover_every_issue_severity(severity, expected):
-    assert core._severity_labels(severity) == expected
+def test_issue_level_maps_every_severity(severity, expected):
+    assert core.issue_level(severity) == expected
+
+
+def test_issue_level_covers_every_issue_severity():
+    for severity in core.IssueSeverity:
+        assert core.issue_level(severity) in {"info", "warning", "error", "fatal"}
 
 
 @pytest.mark.parametrize("title", ["abcd", "x" * 121])
@@ -158,37 +191,113 @@ def test_normalized_steps_rejects_entries_over_500_characters():
     assert "500 characters" in exc.value.detail
 
 
-def test_quote_block_uses_backticks_for_plain_text():
-    assert core._quote_block("hello") == "```\nhello\n```"
+def test_normalized_use_cases_returns_empty_list_when_missing(minimal_feature):
+    assert minimal_feature.normalized_use_cases() == []
 
 
-def test_quote_block_switches_fence_when_text_contains_backticks():
-    assert core._quote_block("```\nboom") == "~~~\n```\nboom\n~~~"
+@pytest.mark.parametrize("use_cases", [[""], ["   "]])
+def test_normalized_use_cases_rejects_empty_entries(use_cases):
+    request = make_feature(use_cases=use_cases)
+    with pytest.raises(core.ReportError) as exc:
+        request.normalized_use_cases()
+    assert exc.value.status_code == 422
+    assert "cannot be empty" in exc.value.detail
 
 
-def test_issue_labels_adds_defaults_and_dedupes_extra_labels(minimal_report):
-    assert core.issue_labels(
-        minimal_report, [" triage ", "agent-report", "triage", ""]
-    ) == [
-        "agent-report",
-        "category:export",
-        "severity:high",
-        "triage",
+def test_normalized_use_cases_rejects_entries_over_500_characters():
+    request = make_feature(use_cases=["x" * 501])
+    with pytest.raises(core.ReportError) as exc:
+        request.normalized_use_cases()
+    assert exc.value.status_code == 422
+    assert "500 characters" in exc.value.detail
+
+
+@pytest.mark.parametrize(
+    ("dsn", "envelope_url", "public_key", "project_id"),
+    [
+        (
+            "https://abc@o1.ingest.us.sentry.io/4501",
+            "https://o1.ingest.us.sentry.io/api/4501/envelope/",
+            "abc",
+            "4501",
+        ),
+        (
+            "  https://abc@sentry.example.com/prefix/7  ",
+            "https://sentry.example.com/prefix/api/7/envelope/",
+            "abc",
+            "7",
+        ),
+        (
+            "http://abc:secret@localhost:9000/2",
+            "http://localhost:9000/api/2/envelope/",
+            "abc",
+            "2",
+        ),
+    ],
+)
+def test_parse_sentry_dsn_builds_envelope_endpoint(
+    dsn, envelope_url, public_key, project_id
+):
+    target = core.parse_sentry_dsn(dsn)
+    assert target.envelope_url == envelope_url
+    assert target.public_key == public_key
+    assert target.project_id == project_id
+    assert target.dsn == dsn.strip()
+
+
+@pytest.mark.parametrize(
+    ("dsn", "message"),
+    [
+        ("ftp://abc@sentry.io/1", "http or https"),
+        ("https://sentry.io/1", "public key or host"),
+        ("https://abc@sentry.io", "project id"),
+    ],
+)
+def test_parse_sentry_dsn_rejects_malformed_values(dsn, message):
+    with pytest.raises(RuntimeError, match=message):
+        core.parse_sentry_dsn(dsn)
+
+
+@pytest.mark.parametrize("organization_url", [None, ""])
+def test_event_search_url_returns_none_without_organization(organization_url):
+    assert core.event_search_url(organization_url, "abc") is None
+
+
+def test_event_search_url_builds_search_link():
+    assert (
+        core.event_search_url("https://sentry.io/organizations/parashell/", "abc123")
+        == "https://sentry.io/organizations/parashell/issues/?query=abc123"
+    )
+
+
+def test_build_issue_event_includes_required_attributes(minimal_report):
+    event = core.build_issue_event(
+        minimal_report, "dev@example.com", "user_123", {}, "production", "2026.7.10"
+    )
+    assert len(event["event_id"]) == 32
+    assert event["event_id"] == event["event_id"].lower()
+    assert event["platform"] == "other"
+    assert event["level"] == "error"
+    assert event["logentry"]["formatted"] == "[Agent Report] Sketch export fails"
+    assert event["transaction"] == "PUT /report"
+    assert event["environment"] == "production"
+    assert event["release"] == "2026.7.10"
+    assert event["user"] == {"id": "user_123", "email": "dev@example.com"}
+    assert event["tags"]["parashell.surface"] == "reception"
+    assert event["tags"]["parashell.report_kind"] == "agent_report"
+    assert event["tags"]["parashell.category"] == "export"
+    assert event["tags"]["parashell.severity"] == "high"
+    assert event["extra"]["workos_user_id"] == "user_123"
+    assert event["extra"]["reporter_email"] == "dev@example.com"
+    assert event["fingerprint"] == [
+        "parashell-agent-report",
+        "export",
+        "sketch export fails",
     ]
+    assert "contexts" not in event
 
 
-def test_render_issue_includes_required_sections(minimal_report):
-    title, body = core.render_issue(minimal_report, "dev@example.com", "user_123")
-    assert title == "[Agent Report] Sketch export fails"
-    assert "## Reporter" in body
-    assert "dev@example.com" in body
-    assert "`user_123`" in body
-    assert "## Classification" in body
-    assert "## Summary" in body
-    assert "## Actual behavior" in body
-
-
-def test_render_issue_includes_optional_sections():
+def test_build_issue_event_includes_optional_data():
     report = make_report(
         expected_behavior="A single fused solid should be created in the active document.",
         reproduction_steps=["Open document", "Run boolean union"],
@@ -203,19 +312,92 @@ def test_render_issue_includes_optional_sections():
         error_details="Traceback: boom",
         agent_assessment="The agent believes the tool failed after selection validation.",
     )
-    _, body = core.render_issue(report, None, "user_123")
-    for expected in [
-        "unavailable",
-        "Parashell build",
-        "Tool / operation",
-        "## Expected behavior",
-        "1. Open document",
-        "## Document context",
-        "assembly.FCStd",
-        "## Error details",
-        "## Agent assessment",
-    ]:
-        assert expected in body
+    event = core.build_issue_event(report, None, "user_123", {}, "staging", None)
+    assert event["extra"]["reporter_email"] == "unavailable"
+    assert event["extra"]["reproduction_steps"] == [
+        "Open document",
+        "Run boolean union",
+    ]
+    assert event["extra"]["error_details"] == "Traceback: boom"
+    assert event["extra"]["expected_behavior"].startswith("A single fused solid")
+    assert event["extra"]["agent_assessment"].startswith("The agent believes")
+    assert event["tags"]["parashell.tool"] == "Boolean Union"
+    assert event["tags"]["parashell.version"] == "2026.7.10"
+    assert event["contexts"]["parashell_document"] == {
+        "document_name": "assembly.FCStd",
+        "active_object": "Body",
+        "object_count": 4,
+        "units": "mm",
+        "type": "parashell_document",
+    }
+    assert "release" not in event
+
+
+def test_build_issue_event_omits_empty_document_context():
+    report = make_report(document_context={})
+    event = core.build_issue_event(report, None, "user_123", {}, "production", None)
+    assert "contexts" not in event
+
+
+def test_build_issue_event_merges_extra_tags_without_overriding(minimal_report):
+    event = core.build_issue_event(
+        minimal_report,
+        None,
+        "user_123",
+        {"team": " platform ", "parashell.severity": "ignored", " ": "skip"},
+        "production",
+        None,
+    )
+    assert event["tags"]["team"] == "platform"
+    assert event["tags"]["parashell.severity"] == "high"
+    assert " " not in event["tags"]
+
+
+def test_build_issue_event_truncates_long_tag_values():
+    report = make_report(tool_name="x" * 120, parashell_version="y" * 60)
+    event = core.build_issue_event(report, None, "user_123", {}, "production", None)
+    assert len(event["tags"]["parashell.tool"]) <= 200
+    assert len(event["tags"]["parashell.version"]) <= 200
+
+
+def test_build_issue_event_rejects_invalid_reproduction_steps():
+    report = make_report(reproduction_steps=["  "])
+    with pytest.raises(core.ReportError):
+        core.build_issue_event(report, None, "user_123", {}, "production", None)
+
+
+def test_build_feature_event_includes_required_attributes(minimal_feature):
+    event = core.build_feature_event(
+        minimal_feature, "dev@example.com", "user_123", {}, "production", None
+    )
+    assert event["level"] == "info"
+    assert event["logentry"]["formatted"] == "[Feature Request] Add pattern along path"
+    assert event["transaction"] == "PUT /suggest"
+    assert event["tags"]["parashell.report_kind"] == "feature_request"
+    assert event["tags"]["parashell.area"] == "modeling"
+    assert event["tags"]["parashell.impact"] == "major"
+    assert event["fingerprint"] == [
+        "parashell-feature-request",
+        "modeling",
+        "add pattern along path",
+    ]
+    assert event["extra"]["problem"].startswith("Repeating features")
+
+
+def test_build_feature_event_includes_optional_data():
+    request = make_feature(
+        proposed_solution="Add a path-driven pattern feature to PartDesign.",
+        use_cases=["Chain links", "Fence pickets"],
+        alternatives="Scripting a loop over placements.",
+        parashell_version="2026.7.10",
+        agent_assessment="The agent expects heavy reuse in assembly workflows.",
+    )
+    event = core.build_feature_event(request, None, "user_123", {}, "production", None)
+    assert event["extra"]["use_cases"] == ["Chain links", "Fence pickets"]
+    assert event["extra"]["alternatives"].startswith("Scripting a loop")
+    assert event["extra"]["proposed_solution"].startswith("Add a path-driven")
+    assert event["extra"]["agent_assessment"].startswith("The agent expects")
+    assert event["tags"]["parashell.version"] == "2026.7.10"
 
 
 def test_resolve_reporter_email_prefers_claim_email_without_network(monkeypatch):
@@ -269,29 +451,84 @@ def test_resolve_reporter_email_ignores_workos_lookup_errors(monkeypatch, error)
     assert core.resolve_reporter_email({}, "user_123", "secret") is None
 
 
-def test_create_github_issue_posts_expected_payload(monkeypatch):
+def test_build_envelope_frames_headers_and_payload(sentry_target, minimal_report):
+    event = core.build_issue_event(
+        minimal_report, None, "user_123", {}, "production", None
+    )
+    body = core.build_envelope(sentry_target, event)
+    assert body.endswith(b"\n")
+    lines = body.split(b"\n")
+    envelope_header = json.loads(lines[0])
+    item_header = json.loads(lines[1])
+    payload = lines[2]
+    assert envelope_header["event_id"] == event["event_id"]
+    assert envelope_header["dsn"] == TEST_DSN
+    assert envelope_header["sent_at"].endswith("Z")
+    assert item_header["type"] == "event"
+    assert item_header["content_type"] == "application/json"
+    assert item_header["length"] == len(payload)
+    assert json.loads(payload)["event_id"] == event["event_id"]
+
+
+def test_create_sentry_event_posts_envelope(monkeypatch, sentry_target, minimal_report):
     captured = {}
+    event = core.build_issue_event(
+        minimal_report, None, "user_123", {}, "production", None
+    )
 
     def fake_urlopen(request, timeout):
         captured["url"] = request.full_url
         captured["method"] = request.get_method()
-        captured["payload"] = json.loads(request.data.decode("utf-8"))
-        captured["auth"] = request.headers["Authorization"]
+        captured["headers"] = dict(request.header_items())
+        captured["body"] = request.data
         captured["timeout"] = timeout
-        return BytesResponse({"number": 42, "html_url": "https://github.test/issue/42"})
+        return BytesResponse({"id": event["event_id"]})
 
     monkeypatch.setattr(core, "urlopen", fake_urlopen)
-    result = core.create_github_issue(
-        "owner/repo", "ghs_token", "Title", "Body", ["bug"]
-    )
-    assert result.issue_number == 42
-    assert result.issue_url == "https://github.test/issue/42"
+    result = core.create_sentry_event(sentry_target, event)
+    assert result.event_id == event["event_id"]
+    assert result.event_url is None
     assert result.reporter_email is None
-    assert captured["url"] == "https://api.github.com/repos/owner/repo/issues"
+    assert captured["url"] == TEST_ENVELOPE_URL
     assert captured["method"] == "POST"
-    assert captured["payload"] == {"title": "Title", "body": "Body", "labels": ["bug"]}
-    assert captured["auth"] == "Bearer ghs_token"
     assert captured["timeout"] == 15
+    assert captured["headers"]["Content-type"] == "application/x-sentry-envelope"
+    assert captured["headers"]["Accept"] == "application/json"
+    assert captured["headers"]["User-agent"] == "PS-Reception/0.1.0"
+    assert captured["headers"]["X-sentry-auth"] == (
+        "Sentry sentry_version=7, "
+        "sentry_client=PS-Reception/0.1.0, "
+        "sentry_key=public_key"
+    )
+    header_line, item_line, payload_line = captured["body"].rstrip(b"\n").split(b"\n")
+    assert json.loads(header_line)["dsn"] == TEST_DSN
+    assert json.loads(item_line)["type"] == "event"
+    assert json.loads(payload_line)["event_id"] == event["event_id"]
+
+
+def test_create_sentry_event_prefers_server_event_id(
+    monkeypatch, sentry_target, minimal_report
+):
+    event = core.build_issue_event(
+        minimal_report, None, "user_123", {}, "production", None
+    )
+    monkeypatch.setattr(
+        core,
+        "urlopen",
+        lambda *args, **kwargs: BytesResponse({"id": " server_event_id "}),
+    )
+    assert core.create_sentry_event(sentry_target, event).event_id == "server_event_id"
+
+
+@pytest.mark.parametrize("payload", [{}, {"id": ""}, [], b"not json"])
+def test_create_sentry_event_falls_back_to_local_event_id(
+    monkeypatch, sentry_target, minimal_report, payload
+):
+    event = core.build_issue_event(
+        minimal_report, None, "user_123", {}, "production", None
+    )
+    monkeypatch.setattr(core, "urlopen", lambda *args, **kwargs: BytesResponse(payload))
+    assert core.create_sentry_event(sentry_target, event).event_id == event["event_id"]
 
 
 @pytest.mark.parametrize(
@@ -299,40 +536,43 @@ def test_create_github_issue_posts_expected_payload(monkeypatch):
     [
         (401, "not authorized"),
         (403, "not authorized"),
-        (404, "repository was not found"),
-        (500, "GitHub rejected"),
+        (404, "project was not found"),
+        (413, "too large"),
+        (429, "rate limiting"),
+        (500, "Sentry rejected"),
     ],
 )
-def test_create_github_issue_maps_http_errors(monkeypatch, code, detail):
+def test_create_sentry_event_maps_http_errors(
+    monkeypatch, sentry_target, minimal_report, code, detail
+):
+    event = core.build_issue_event(
+        minimal_report, None, "user_123", {}, "production", None
+    )
+
     def fake_urlopen(*args, **kwargs):
         raise HTTPError("url", code, "err", {}, None)
 
     monkeypatch.setattr(core, "urlopen", fake_urlopen)
     with pytest.raises(core.ReportError) as exc:
-        core.create_github_issue("owner/repo", "token", "Title", "Body", [])
+        core.create_sentry_event(sentry_target, event)
     assert exc.value.status_code == 502
     assert detail in exc.value.detail
 
 
-@pytest.mark.parametrize(
-    "error", [URLError("down"), OSError("down"), ValueError("bad")]
-)
-def test_create_github_issue_maps_transport_and_json_errors(monkeypatch, error):
+@pytest.mark.parametrize("error", [URLError("down"), OSError("down")])
+def test_create_sentry_event_maps_transport_errors(
+    monkeypatch, sentry_target, minimal_report, error
+):
+    event = core.build_issue_event(
+        minimal_report, None, "user_123", {}, "production", None
+    )
+
     def fake_urlopen(*args, **kwargs):
         raise error
 
     monkeypatch.setattr(core, "urlopen", fake_urlopen)
-    with pytest.raises(core.ReportError, match="failed to reach GitHub"):
-        core.create_github_issue("owner/repo", "token", "Title", "Body", [])
-
-
-@pytest.mark.parametrize(
-    "payload", [{"number": "42", "html_url": "url"}, {"number": 42}, []]
-)
-def test_create_github_issue_rejects_unexpected_response(monkeypatch, payload):
-    monkeypatch.setattr(core, "urlopen", lambda *args, **kwargs: BytesResponse(payload))
-    with pytest.raises(core.ReportError, match="unexpected response"):
-        core.create_github_issue("owner/repo", "token", "Title", "Body", [])
+    with pytest.raises(core.ReportError, match="failed to reach Sentry"):
+        core.create_sentry_event(sentry_target, event)
 
 
 @pytest.mark.parametrize("value", [None, "", "   "])
@@ -356,6 +596,21 @@ def test_require_env_returns_present_value(monkeypatch):
 )
 def test_split_csv(value, expected):
     assert main._split_csv(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, {}),
+        ("", {}),
+        ("no-equals-sign", {}),
+        ("=missing-key", {}),
+        ("missing-value=", {}),
+        (" team = platform , tier=paid ", {"team": "platform", "tier": "paid"}),
+    ],
+)
+def test_split_tags(value, expected):
+    assert main._split_tags(value) == expected
 
 
 @pytest.mark.parametrize(
@@ -440,20 +695,25 @@ def test_hostcontrol_extra_returns_stripped_value(monkeypatch):
 
 
 def test_settings_loads_environment_and_hostcontrol(monkeypatch):
-    monkeypatch.setenv("GITHUB_TOKEN", " token ")
-    monkeypatch.setenv("GITHUB_REPO", " owner/repo/ ")
+    monkeypatch.setenv("SENTRY_DSN", f" {TEST_DSN} ")
+    monkeypatch.setenv("SENTRY_ORGANIZATION_URL", " https://sentry.test/org/ps/ ")
+    monkeypatch.setenv("SENTRY_ENVIRONMENT", " staging ")
+    monkeypatch.setenv("SENTRY_RELEASE", " 2026.7.10 ")
     monkeypatch.setenv("WORKOS_API_KEY", " workos ")
-    monkeypatch.setenv("RECEPTION_ISSUE_LABELS", " zeta, alpha ")
+    monkeypatch.setenv("RECEPTION_EVENT_TAGS", " team=platform , tier=paid ")
     monkeypatch.setenv("RECEPTION_ALLOWED_USERS", " user_a,user_b ")
     monkeypatch.setenv("WORKOS_JWKS_URL", " https://jwks.test ")
     monkeypatch.setenv("WORKOS_JWT_ISSUER", " https://issuer.test ")
     monkeypatch.setenv("WORKOS_JWT_AUDIENCE", " aud ")
     monkeypatch.setattr(main, "_workos_client_id", lambda: "client_123")
     settings = main.Settings()
-    assert settings.github_token == "token"
-    assert settings.github_repo == "owner/repo"
+    assert settings.sentry_target.envelope_url == TEST_ENVELOPE_URL
+    assert settings.sentry_target.public_key == "public_key"
+    assert settings.sentry_organization_url == "https://sentry.test/org/ps"
+    assert settings.sentry_environment == "staging"
+    assert settings.sentry_release == "2026.7.10"
     assert settings.workos_api_key == "workos"
-    assert settings.extra_labels == ["alpha", "zeta"]
+    assert settings.extra_tags == {"team": "platform", "tier": "paid"}
     assert settings.allowed_users == frozenset({"user_a", "user_b"})
     assert settings.workos_client_id == "client_123"
     assert settings.workos_jwks_url == "https://jwks.test"
@@ -461,11 +721,31 @@ def test_settings_loads_environment_and_hostcontrol(monkeypatch):
     assert settings.workos_audience == "aud"
 
 
-def test_settings_rejects_bad_github_repo(monkeypatch):
-    monkeypatch.setenv("GITHUB_TOKEN", "token")
-    monkeypatch.setenv("GITHUB_REPO", "repo-only")
+def test_settings_applies_sentry_defaults(monkeypatch):
+    monkeypatch.setenv("SENTRY_DSN", TEST_DSN)
+    monkeypatch.delenv("SENTRY_ORGANIZATION_URL", raising=False)
+    monkeypatch.delenv("SENTRY_ENVIRONMENT", raising=False)
+    monkeypatch.delenv("SENTRY_RELEASE", raising=False)
+    monkeypatch.delenv("RECEPTION_EVENT_TAGS", raising=False)
+    monkeypatch.setattr(main, "_workos_client_id", lambda: "client_123")
+    settings = main.Settings()
+    assert settings.sentry_organization_url == ""
+    assert settings.sentry_environment == "production"
+    assert settings.sentry_release is None
+    assert settings.extra_tags == {}
+
+
+def test_settings_rejects_missing_sentry_dsn(monkeypatch):
+    monkeypatch.delenv("SENTRY_DSN", raising=False)
     monkeypatch.setattr(main, "_workos_client_id", lambda: "client")
-    with pytest.raises(RuntimeError, match="owner/name"):
+    with pytest.raises(RuntimeError, match="SENTRY_DSN"):
+        main.Settings()
+
+
+def test_settings_rejects_malformed_sentry_dsn(monkeypatch):
+    monkeypatch.setenv("SENTRY_DSN", "https://o1.ingest.us.sentry.io/4501")
+    monkeypatch.setattr(main, "_workos_client_id", lambda: "client")
+    with pytest.raises(RuntimeError, match="public key or host"):
         main.Settings()
 
 
@@ -535,102 +815,22 @@ def test_healthz_endpoint():
     assert response.json() == {"ok": True}
 
 
-def test_report_endpoint_creates_issue(monkeypatch):
-    main.app.state.settings = SimpleNamespace(
-        allowed_users=frozenset({"user_123"}),
-        workos_api_key="workos",
-        github_repo="owner/repo",
-        github_token="token",
-        extra_labels=["triage"],
-    )
-    monkeypatch.setattr(
-        main,
-        "_verify_workos_token",
-        lambda request, settings: {"sub": "user_123", "email": "u@example.com"},
-    )
-    monkeypatch.setattr(
-        main, "resolve_reporter_email", lambda claims, user_id, key: "u@example.com"
-    )
-    monkeypatch.setattr(
-        main,
-        "create_github_issue",
-        lambda *args: core.ReportResult(
-            issue_number=7, issue_url="https://issue", reporter_email=None
-        ),
-    )
-    client = TestClient(main.app)
-    response = client.put(
-        "/report",
-        headers={"authorization": "Bearer token"},
-        json={
-            "title": "Export command fails",
-            "category": "export",
-            "severity": "high",
-            "summary": "Exporting the currently active body fails before the file is written.",
-            "actual_behavior": "Reception should file this issue with a successful mock GitHub response.",
-        },
-    )
-    assert response.status_code == 200
-    assert response.json() == {
-        "issue_number": 7,
-        "issue_url": "https://issue",
-        "reporter_email": "u@example.com",
-    }
-
-
-def test_report_endpoint_rejects_disallowed_user(monkeypatch):
-    main.app.state.settings = SimpleNamespace(allowed_users=frozenset({"allowed"}))
-    monkeypatch.setattr(
-        main, "_verify_workos_token", lambda request, settings: {"sub": "blocked"}
-    )
-    client = TestClient(main.app)
-    response = client.put(
-        "/report",
-        headers={"authorization": "Bearer token"},
-        json={
-            "title": "Export command fails",
-            "category": "export",
-            "severity": "high",
-            "summary": "Exporting the currently active body fails before the file is written.",
-            "actual_behavior": "Reception should reject this user before filing anything externally.",
-        },
-    )
-    assert response.status_code == 403
-
-
-def test_report_endpoint_maps_github_report_errors(monkeypatch):
-    main.app.state.settings = SimpleNamespace(
+def make_route_settings(**overrides):
+    settings = SimpleNamespace(
         allowed_users=frozenset(),
         workos_api_key=None,
-        github_repo="owner/repo",
-        github_token="token",
-        extra_labels=[],
+        sentry_target=core.parse_sentry_dsn(TEST_DSN),
+        sentry_organization_url="https://sentry.test/org/ps",
+        sentry_environment="production",
+        sentry_release=None,
+        extra_tags={},
+        workos_audience="parashell-audience",
+        workos_issuer="https://issuer.test",
+        workos_client_id="client_123",
     )
-    monkeypatch.setattr(
-        main, "_verify_workos_token", lambda request, settings: {"sub": "user_123"}
-    )
-    monkeypatch.setattr(
-        main, "resolve_reporter_email", lambda claims, user_id, key: None
-    )
-
-    def fail_issue(*args):
-        raise core.ReportError(502, "failed to reach GitHub")
-
-    monkeypatch.setattr(main, "create_github_issue", fail_issue)
-    client = TestClient(main.app)
-    response = client.put(
-        "/report",
-        headers={"authorization": "Bearer token"},
-        json={
-            "title": "Export command fails",
-            "category": "export",
-            "severity": "high",
-            "summary": "Exporting the currently active body fails before the file is written.",
-            "actual_behavior": "Reception should map downstream GitHub failures to HTTP errors.",
-        },
-    )
-    assert response.status_code == 502
-    assert response.json()["detail"] == "failed to reach GitHub"
+    for key, value in overrides.items():
+        setattr(settings, key, value)
+    return settings
 
 
 def valid_report_payload(**overrides):
@@ -639,7 +839,7 @@ def valid_report_payload(**overrides):
         "category": "tool_failure",
         "severity": "critical",
         "summary": "Meshing the active body fails after the agent selects the requested geometry.",
-        "actual_behavior": "The report endpoint should convert this payload into a GitHub issue.",
+        "actual_behavior": "The report endpoint should convert this payload into a Sentry event.",
         "expected_behavior": "The mesh should be generated and saved without an exception.",
         "reproduction_steps": ["Open the sample document", "Run the mesh command"],
         "tool_name": "Mesh Generator",
@@ -657,20 +857,36 @@ def valid_report_payload(**overrides):
     return payload
 
 
-def install_report_route_fakes(
+def valid_feature_payload(**overrides):
+    payload = {
+        "title": "Add pattern along path",
+        "area": "modeling",
+        "impact": "major",
+        "summary": "Allow patterning a feature along an arbitrary sketch path.",
+        "problem": "Repeating features along curves has to be scripted by hand today.",
+        "proposed_solution": "Add a path-driven pattern feature to PartDesign.",
+        "use_cases": ["Chain links", "Fence pickets"],
+        "alternatives": "Scripting a loop over placements.",
+        "parashell_version": "2026.07.10",
+        "agent_assessment": "The agent expects heavy reuse in assembly workflows.",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def install_route_fakes(
     monkeypatch,
     *,
+    settings=None,
     claims=None,
     reporter_email="reporter@example.com",
-    issue_result=None,
+    event_id="0123456789abcdef0123456789abcdef",
 ):
-    main.app.state.settings = SimpleNamespace(
-        allowed_users=frozenset(),
+    main.app.state.settings = settings or make_route_settings(
         workos_api_key="workos_key",
-        github_repo="owner/repo",
-        github_token="github_token",
-        extra_labels=["customer-report", "priority-review"],
+        extra_tags={"team": "platform"},
     )
+    main.app.state.rate_limiter = None
     monkeypatch.setattr(
         main,
         "_verify_workos_token",
@@ -682,28 +898,16 @@ def install_report_route_fakes(
     )
     captured = {}
 
-    def fake_create_github_issue(repo, token, title, body, labels):
-        captured.update(
-            {
-                "repo": repo,
-                "token": token,
-                "title": title,
-                "body": body,
-                "labels": labels,
-            }
-        )
-        return issue_result or core.ReportResult(
-            issue_number=99,
-            issue_url="https://github.test/issues/99",
-            reporter_email=None,
-        )
+    def fake_create_sentry_event(target, event):
+        captured.update({"target": target, "event": event})
+        return core.ReportResult(event_id=event_id, event_url=None, reporter_email=None)
 
-    monkeypatch.setattr(main, "create_github_issue", fake_create_github_issue)
+    monkeypatch.setattr(main, "create_sentry_event", fake_create_sentry_event)
     return captured
 
 
-def test_report_endpoint_sends_rich_github_issue_payload(monkeypatch):
-    captured = install_report_route_fakes(monkeypatch)
+def test_report_endpoint_files_sentry_event(monkeypatch):
+    captured = install_route_fakes(monkeypatch)
     response = TestClient(main.app).put(
         "/report",
         headers={"authorization": "Bearer token"},
@@ -711,35 +915,119 @@ def test_report_endpoint_sends_rich_github_issue_payload(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json() == {
-        "issue_number": 99,
-        "issue_url": "https://github.test/issues/99",
+        "event_id": "0123456789abcdef0123456789abcdef",
+        "event_url": (
+            "https://sentry.test/org/ps/issues/"
+            "?query=0123456789abcdef0123456789abcdef"
+        ),
         "reporter_email": "reporter@example.com",
     }
-    assert captured["repo"] == "owner/repo"
-    assert captured["token"] == "github_token"
-    assert captured["title"] == "[Agent Report] Meshing operation fails"
-    assert captured["labels"] == [
-        "agent-report",
-        "category:tool_failure",
-        "severity:critical",
-        "customer-report",
-        "priority-review",
+    assert captured["target"].envelope_url == TEST_ENVELOPE_URL
+    event = captured["event"]
+    assert event["logentry"]["formatted"] == "[Agent Report] Meshing operation fails"
+    assert event["level"] == "fatal"
+    assert event["tags"]["parashell.category"] == "tool_failure"
+    assert event["tags"]["parashell.severity"] == "critical"
+    assert event["tags"]["parashell.tool"] == "Mesh Generator"
+    assert event["tags"]["team"] == "platform"
+    assert event["extra"]["reporter_email"] == "reporter@example.com"
+    assert event["extra"]["workos_user_id"] == "user_123"
+    assert event["extra"]["reproduction_steps"] == [
+        "Open the sample document",
+        "Run the mesh command",
     ]
-    for expected in [
-        "reporter@example.com",
-        "`user_123`",
-        "Meshing the active body fails",
-        "The report endpoint should convert",
-        "The mesh should be generated",
-        "1. Open the sample document",
-        "2. Run the mesh command",
-        "sample.FCStd",
-        "Body001",
-        "Object count:** 3",
-        "RuntimeError: mesh kernel failed",
-        "The agent narrowed the failure",
-    ]:
-        assert expected in captured["body"]
+    assert event["extra"]["error_details"] == "RuntimeError: mesh kernel failed"
+    assert event["contexts"]["parashell_document"]["document_name"] == "sample.FCStd"
+    assert event["contexts"]["parashell_document"]["object_count"] == 3
+
+
+def test_suggest_endpoint_files_sentry_event(monkeypatch):
+    captured = install_route_fakes(monkeypatch)
+    response = TestClient(main.app).put(
+        "/suggest",
+        headers={"authorization": "Bearer token"},
+        json=valid_feature_payload(),
+    )
+    assert response.status_code == 200
+    assert response.json()["reporter_email"] == "reporter@example.com"
+    event = captured["event"]
+    assert event["logentry"]["formatted"] == "[Feature Request] Add pattern along path"
+    assert event["level"] == "info"
+    assert event["tags"]["parashell.report_kind"] == "feature_request"
+    assert event["tags"]["parashell.area"] == "modeling"
+    assert event["tags"]["parashell.impact"] == "major"
+    assert event["extra"]["use_cases"] == ["Chain links", "Fence pickets"]
+
+
+def test_report_endpoint_omits_event_url_without_organization(monkeypatch):
+    install_route_fakes(
+        monkeypatch, settings=make_route_settings(sentry_organization_url="")
+    )
+    response = TestClient(main.app).put(
+        "/report",
+        headers={"authorization": "Bearer token"},
+        json=valid_report_payload(),
+    )
+    assert response.status_code == 200
+    assert response.json()["event_url"] is None
+
+
+@pytest.mark.parametrize("path", ["/report", "/suggest"])
+def test_endpoints_reject_disallowed_user(monkeypatch, path):
+    main.app.state.settings = make_route_settings(allowed_users=frozenset({"allowed"}))
+    main.app.state.rate_limiter = None
+    monkeypatch.setattr(
+        main, "_verify_workos_token", lambda request, settings: {"sub": "blocked"}
+    )
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("Sentry must not be called for a disallowed subject")
+
+    monkeypatch.setattr(main, "create_sentry_event", fail_if_called)
+    payload = valid_report_payload() if path == "/report" else valid_feature_payload()
+    response = TestClient(main.app).put(
+        path, headers={"authorization": "Bearer token"}, json=payload
+    )
+    assert response.status_code == 403
+    assert response.json()["detail"].startswith("user is not permitted to ")
+
+
+def test_report_endpoint_enforces_rate_limit(monkeypatch):
+    install_route_fakes(monkeypatch)
+    checked = []
+
+    class Blocker:
+        def check(self, user_id):
+            checked.append(user_id)
+            raise main.HTTPException(status_code=429, detail="rate limit exceeded")
+
+    main.app.state.rate_limiter = Blocker()
+    try:
+        response = TestClient(main.app).put(
+            "/report",
+            headers={"authorization": "Bearer token"},
+            json=valid_report_payload(),
+        )
+    finally:
+        main.app.state.rate_limiter = None
+    assert response.status_code == 429
+    assert checked == ["user_123"]
+
+
+def test_report_endpoint_maps_sentry_errors(monkeypatch):
+    install_route_fakes(monkeypatch)
+
+    def fail_event(target, event):
+        raise core.ReportError(502, "failed to reach Sentry")
+
+    monkeypatch.setattr(main, "create_sentry_event", fail_event)
+    response = TestClient(main.app).put(
+        "/report",
+        headers={"authorization": "Bearer token"},
+        json=valid_report_payload(),
+    )
+    assert response.status_code == 502
+    assert response.json()["detail"] == "failed to reach Sentry"
 
 
 @pytest.mark.parametrize(
@@ -756,10 +1044,10 @@ def test_report_endpoint_sends_rich_github_issue_payload(monkeypatch):
         ),
     ],
 )
-def test_report_endpoint_rejects_bad_payloads_before_github(
+def test_report_endpoint_rejects_bad_payloads_before_sentry(
     monkeypatch, payload_update, expected_detail
 ):
-    captured = install_report_route_fakes(monkeypatch)
+    captured = install_route_fakes(monkeypatch)
     payload = valid_report_payload()
     payload.update(payload_update)
     response = TestClient(main.app).put(
@@ -772,8 +1060,37 @@ def test_report_endpoint_rejects_bad_payloads_before_github(
     assert captured == {}
 
 
-def test_report_endpoint_auth_failure_stops_before_email_and_github(monkeypatch):
-    main.app.state.settings = SimpleNamespace(allowed_users=frozenset())
+@pytest.mark.parametrize(
+    ("payload_update", "expected_detail"),
+    [
+        ({"area": "unknown"}, "Input should be"),
+        ({"impact": "huge"}, "Input should be"),
+        ({"use_cases": [""]}, "use_cases entries cannot be empty"),
+        (
+            {"use_cases": ["x" * 501]},
+            "each use case must be 500 characters or fewer",
+        ),
+    ],
+)
+def test_suggest_endpoint_rejects_bad_payloads_before_sentry(
+    monkeypatch, payload_update, expected_detail
+):
+    captured = install_route_fakes(monkeypatch)
+    payload = valid_feature_payload()
+    payload.update(payload_update)
+    response = TestClient(main.app).put(
+        "/suggest",
+        headers={"authorization": "Bearer token"},
+        json=payload,
+    )
+    assert response.status_code == 422
+    assert expected_detail in response.text
+    assert captured == {}
+
+
+def test_report_endpoint_auth_failure_stops_before_email_and_sentry(monkeypatch):
+    main.app.state.settings = make_route_settings()
+    main.app.state.rate_limiter = None
 
     def reject_token(request, settings):
         raise main._auth_error("invalid bearer token")
@@ -783,7 +1100,7 @@ def test_report_endpoint_auth_failure_stops_before_email_and_github(monkeypatch)
 
     monkeypatch.setattr(main, "_verify_workos_token", reject_token)
     monkeypatch.setattr(main, "resolve_reporter_email", fail_if_called)
-    monkeypatch.setattr(main, "create_github_issue", fail_if_called)
+    monkeypatch.setattr(main, "create_sentry_event", fail_if_called)
     response = TestClient(main.app).put(
         "/report",
         headers={"authorization": "Bearer token"},
@@ -796,7 +1113,7 @@ def test_report_endpoint_auth_failure_stops_before_email_and_github(monkeypatch)
 def test_report_endpoint_uses_workos_email_fallback_when_claim_has_no_email(
     monkeypatch,
 ):
-    captured = install_report_route_fakes(
+    captured = install_route_fakes(
         monkeypatch,
         claims={"sub": "user_without_email"},
         reporter_email="fallback@example.com",
@@ -808,49 +1125,30 @@ def test_report_endpoint_uses_workos_email_fallback_when_claim_has_no_email(
     )
     assert response.status_code == 200
     assert response.json()["reporter_email"] == "fallback@example.com"
-    assert "fallback@example.com" in captured["body"]
-    assert "`user_without_email`" in captured["body"]
+    assert captured["event"]["user"]["email"] == "fallback@example.com"
+    assert captured["event"]["user"]["id"] == "user_without_email"
 
 
-def test_report_endpoint_omits_duplicate_configured_labels(monkeypatch):
-    captured = install_report_route_fakes(monkeypatch)
-    main.app.state.settings.extra_labels = [
-        "agent-report",
-        " category:tool_failure ",
-        "ops",
-    ]
+def test_report_endpoint_keeps_reserved_tags_over_configured_tags(monkeypatch):
+    captured = install_route_fakes(
+        monkeypatch,
+        settings=make_route_settings(
+            extra_tags={"parashell.severity": "ignored", "ops": "oncall"}
+        ),
+    )
     response = TestClient(main.app).put(
         "/report",
         headers={"authorization": "Bearer token"},
         json=valid_report_payload(),
     )
     assert response.status_code == 200
-    assert captured["labels"] == [
-        "agent-report",
-        "category:tool_failure",
-        "severity:critical",
-        "ops",
-    ]
-
-
-def make_route_settings(**overrides):
-    settings = SimpleNamespace(
-        allowed_users=frozenset(),
-        workos_api_key=None,
-        github_repo="owner/repo",
-        github_token="github_token",
-        extra_labels=[],
-        workos_audience="parashell-audience",
-        workos_issuer="https://issuer.test",
-        workos_client_id="client_123",
-    )
-    for key, value in overrides.items():
-        setattr(settings, key, value)
-    return settings
+    assert captured["event"]["tags"]["parashell.severity"] == "critical"
+    assert captured["event"]["tags"]["ops"] == "oncall"
 
 
 def install_real_auth_route_state(monkeypatch, *, claims, settings=None):
     main.app.state.settings = settings or make_route_settings()
+    main.app.state.rate_limiter = None
     main.app.state.jwks_client = SimpleNamespace(
         get_signing_key_from_jwt=lambda token: SimpleNamespace(key="public-key")
     )
@@ -939,13 +1237,13 @@ def test_report_endpoint_real_auth_rejects_missing_bearer_before_downstream(
         )
 
     monkeypatch.setattr(main, "resolve_reporter_email", fail_if_called)
-    monkeypatch.setattr(main, "create_github_issue", fail_if_called)
+    monkeypatch.setattr(main, "create_sentry_event", fail_if_called)
     response = TestClient(main.app).put("/report", json=valid_report_payload())
     assert response.status_code == 401
     assert response.json()["detail"] == "missing bearer token"
 
 
-def test_report_endpoint_real_auth_rejects_unexpected_issuer_before_github(monkeypatch):
+def test_report_endpoint_real_auth_rejects_unexpected_issuer_before_sentry(monkeypatch):
     install_real_auth_route_state(
         monkeypatch,
         claims={
@@ -960,10 +1258,10 @@ def test_report_endpoint_real_auth_rejects_unexpected_issuer_before_github(monke
 
     def fail_if_called(*args, **kwargs):
         raise AssertionError(
-            "GitHub must not be called for a token from the wrong issuer"
+            "Sentry must not be called for a token from the wrong issuer"
         )
 
-    monkeypatch.setattr(main, "create_github_issue", fail_if_called)
+    monkeypatch.setattr(main, "create_sentry_event", fail_if_called)
     response = TestClient(main.app).put(
         "/report",
         headers={"authorization": "Bearer signed.jwt"},
@@ -990,11 +1288,11 @@ def test_report_endpoint_real_auth_rejects_unallowed_subject_before_email_lookup
 
     def fail_if_called(*args, **kwargs):
         raise AssertionError(
-            "email and GitHub integrations must not run for a disallowed subject"
+            "email and Sentry integrations must not run for a disallowed subject"
         )
 
     monkeypatch.setattr(main, "resolve_reporter_email", fail_if_called)
-    monkeypatch.setattr(main, "create_github_issue", fail_if_called)
+    monkeypatch.setattr(main, "create_sentry_event", fail_if_called)
     response = TestClient(main.app).put(
         "/report",
         headers={"authorization": "Bearer signed.jwt"},
@@ -1010,7 +1308,7 @@ def test_report_endpoint_real_auth_allows_valid_subject_and_sets_reporter_email(
     install_real_auth_route_state(
         monkeypatch,
         settings=make_route_settings(
-            allowed_users=frozenset({"user_123"}), extra_labels=["ops"]
+            allowed_users=frozenset({"user_123"}), extra_tags={"ops": "oncall"}
         ),
         claims={
             "sub": "user_123",
@@ -1025,23 +1323,15 @@ def test_report_endpoint_real_auth_allows_valid_subject_and_sets_reporter_email(
     )
     captured = {}
 
-    def fake_create_github_issue(repo, token, title, body, labels):
-        captured.update(
-            {
-                "repo": repo,
-                "token": token,
-                "title": title,
-                "body": body,
-                "labels": labels,
-            }
-        )
+    def fake_create_sentry_event(target, event):
+        captured.update({"target": target, "event": event})
         return core.ReportResult(
-            issue_number=5,
-            issue_url="https://github.test/issues/5",
+            event_id="feedfacefeedfacefeedfacefeedface",
+            event_url=None,
             reporter_email=None,
         )
 
-    monkeypatch.setattr(main, "create_github_issue", fake_create_github_issue)
+    monkeypatch.setattr(main, "create_sentry_event", fake_create_sentry_event)
     response = TestClient(main.app).put(
         "/report",
         headers={"authorization": "Bearer signed.jwt"},
@@ -1049,30 +1339,11 @@ def test_report_endpoint_real_auth_allows_valid_subject_and_sets_reporter_email(
     )
     assert response.status_code == 200
     assert response.json()["reporter_email"] == "looked-up@example.com"
-    assert captured["labels"] == [
-        "agent-report",
-        "category:performance",
-        "severity:low",
-        "ops",
-    ]
-    assert "looked-up@example.com" in captured["body"]
-
-
-def test_create_github_issue_sets_required_github_headers(monkeypatch):
-    captured = {}
-
-    def fake_urlopen(request, timeout):
-        captured["headers"] = dict(request.header_items())
-        return BytesResponse(
-            {"number": 101, "html_url": "https://github.test/issues/101"}
-        )
-
-    monkeypatch.setattr(core, "urlopen", fake_urlopen)
-    core.create_github_issue("owner/repo", "token", "Title", "Body", ["agent-report"])
-    assert captured["headers"]["Accept"] == "application/vnd.github+json"
-    assert captured["headers"]["X-github-api-version"] == "2022-11-28"
-    assert captured["headers"]["Content-type"] == "application/json"
-    assert captured["headers"]["User-agent"] == "PS-Reception/0.1.0"
+    assert captured["event"]["tags"]["parashell.category"] == "performance"
+    assert captured["event"]["tags"]["parashell.severity"] == "low"
+    assert captured["event"]["tags"]["ops"] == "oncall"
+    assert captured["event"]["level"] == "info"
+    assert captured["event"]["user"]["email"] == "looked-up@example.com"
 
 
 def test_resolve_reporter_email_sets_required_workos_headers(monkeypatch):
@@ -1101,17 +1372,19 @@ def test_lifespan_initializes_settings_and_jwks_client(monkeypatch):
         def __init__(self, url):
             created_jwks_urls.append(url)
 
-    monkeypatch.setenv("GITHUB_TOKEN", "github_token")
-    monkeypatch.setenv("GITHUB_REPO", "owner/repo")
-    monkeypatch.setenv("RECEPTION_ISSUE_LABELS", "triage, ops")
+    monkeypatch.setenv("SENTRY_DSN", TEST_DSN)
+    monkeypatch.setenv("RECEPTION_EVENT_TAGS", "team=platform")
+    monkeypatch.delenv("UPSTASH_REDIS_REST_URL", raising=False)
     monkeypatch.setattr(main, "_workos_client_id", lambda: "client_from_hostcontrol")
     monkeypatch.setattr(main.jwt, "PyJWKClient", FakeJwksClient)
 
     async def exercise_lifespan():
         async with main.lifespan(main.app):
-            assert main.app.state.settings.github_repo == "owner/repo"
-            assert main.app.state.settings.extra_labels == ["ops", "triage"]
-            assert main.app.state.settings.workos_client_id == "client_from_hostcontrol"
+            settings = main.app.state.settings
+            assert settings.sentry_target.envelope_url == TEST_ENVELOPE_URL
+            assert settings.extra_tags == {"team": "platform"}
+            assert settings.workos_client_id == "client_from_hostcontrol"
+            assert main.app.state.rate_limiter is None
             assert created_jwks_urls == [
                 "https://api.workos.com/sso/jwks/client_from_hostcontrol"
             ]
@@ -1122,8 +1395,42 @@ def test_lifespan_initializes_settings_and_jwks_client(monkeypatch):
     asyncio.run(exercise_lifespan())
 
 
+def test_lifespan_builds_rate_limiter_when_upstash_configured(monkeypatch):
+    monkeypatch.setenv("SENTRY_DSN", TEST_DSN)
+    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://upstash.test")
+    monkeypatch.setattr(main, "_workos_client_id", lambda: "client_123")
+    monkeypatch.setattr(main.jwt, "PyJWKClient", lambda url: SimpleNamespace(url=url))
+    built = {}
+
+    def fake_build_rate_limiter(service, max_requests, window_seconds):
+        built.update(
+            {
+                "service": service,
+                "max_requests": max_requests,
+                "window_seconds": window_seconds,
+            }
+        )
+        return SimpleNamespace(check=lambda user_id: None)
+
+    monkeypatch.setattr(main, "build_rate_limiter", fake_build_rate_limiter)
+
+    async def exercise_lifespan():
+        async with main.lifespan(main.app):
+            assert main.app.state.rate_limiter is not None
+
+    import asyncio
+
+    asyncio.run(exercise_lifespan())
+    assert built == {
+        "service": "reception",
+        "max_requests": 10,
+        "window_seconds": 60,
+    }
+
+
 def test_report_endpoint_real_auth_maps_jwt_decode_failure_to_401(monkeypatch):
     main.app.state.settings = make_route_settings()
+    main.app.state.rate_limiter = None
     main.app.state.jwks_client = SimpleNamespace(
         get_signing_key_from_jwt=lambda token: SimpleNamespace(key="public-key")
     )
@@ -1136,7 +1443,7 @@ def test_report_endpoint_real_auth_maps_jwt_decode_failure_to_401(monkeypatch):
 
     monkeypatch.setattr(main.jwt, "decode", reject_decode)
     monkeypatch.setattr(main, "resolve_reporter_email", fail_if_called)
-    monkeypatch.setattr(main, "create_github_issue", fail_if_called)
+    monkeypatch.setattr(main, "create_sentry_event", fail_if_called)
     response = TestClient(main.app).put(
         "/report",
         headers={"authorization": "Bearer invalid.jwt"},

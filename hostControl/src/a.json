@@ -32,7 +32,7 @@
     },
     "rec": {
       "name": "reception",
-      "desc": "Agent-reported software issue intake, filed as GitHub issues",
+      "desc": "Agent-reported software issue intake, filed as Sentry events",
       "host": "api5.parashell.cloud",
       "ver": 0,
       "extra_data": {

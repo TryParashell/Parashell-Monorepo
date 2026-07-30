@@ -1,4 +1,5 @@
 import hashlib
+import os
 import time
 
 from fastapi import HTTPException
@@ -29,3 +30,11 @@ class UserRateLimiter:
                 "X-RateLimit-Reset": str(int(result.reset)),
             },
         )
+
+
+def build_rate_limiter(
+    service: str, max_requests: int, window_seconds: int
+) -> UserRateLimiter | None:
+    if not os.environ.get("UPSTASH_REDIS_REST_URL"):
+        return None
+    return UserRateLimiter(service, max_requests, window_seconds)

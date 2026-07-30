@@ -1,16 +1,24 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import datetime, timezone
 from enum import Enum
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request as UrlRequest, urlopen
 
 from pydantic import BaseModel, ConfigDict, Field
 
-_GITHUB_API_BASE = "https://api.github.com"
 _WORKOS_API_BASE = "https://api.workos.com"
 _HTTP_TIMEOUT = 15
+_USER_AGENT = "PS-Reception/0.1.0"
+_SENTRY_VERSION = 7
+_SENTRY_PLATFORM = "other"
+_SENTRY_LOGGER = "parashell.reception"
+_SENTRY_SDK_NAME = "parashell.reception"
+_SENTRY_SDK_VERSION = "0.1.0"
+_TAG_VALUE_LIMIT = 200
 
 
 class ReportError(Exception):
@@ -61,6 +69,14 @@ class FeatureImpact(str, Enum):
     moderate = "moderate"
     major = "major"
     transformative = "transformative"
+
+
+_SEVERITY_LEVELS = {
+    IssueSeverity.low: "info",
+    IssueSeverity.medium: "warning",
+    IssueSeverity.high: "error",
+    IssueSeverity.critical: "fatal",
+}
 
 
 class DocumentContext(BaseModel):
@@ -133,181 +149,229 @@ class FeatureRequest(BaseModel):
 
 
 class ReportResult(BaseModel):
-    issue_number: int
-    issue_url: str
+    event_id: str
+    event_url: str | None
     reporter_email: str | None
 
 
-def _severity_labels(severity: IssueSeverity) -> str:
-    return "severity:" + severity.value
+class SentryTarget(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    dsn: str
+    envelope_url: str
+    public_key: str
+    project_id: str
 
 
-def _category_labels(category: IssueCategory) -> str:
-    return "category:" + category.value
+def parse_sentry_dsn(dsn: str) -> SentryTarget:
+    cleaned = dsn.strip()
+    parsed = urlsplit(cleaned)
+    if parsed.scheme not in ("http", "https"):
+        raise RuntimeError("SENTRY_DSN must use http or https")
+    if not parsed.hostname or not parsed.username:
+        raise RuntimeError("SENTRY_DSN is missing a public key or host")
+    segments = [segment for segment in parsed.path.split("/") if segment]
+    if not segments:
+        raise RuntimeError("SENTRY_DSN is missing a project id")
+    project_id = segments[-1]
+    host = parsed.hostname
+    if parsed.port:
+        host = f"{host}:{parsed.port}"
+    base = f"{parsed.scheme}://{host}"
+    prefix = "/".join(segments[:-1])
+    if prefix:
+        base = f"{base}/{prefix}"
+    return SentryTarget(
+        dsn=cleaned,
+        envelope_url=f"{base}/api/{project_id}/envelope/",
+        public_key=parsed.username,
+        project_id=project_id,
+    )
 
 
-def issue_labels(report: ReportRequest, extra_labels: list[str]) -> list[str]:
-    labels = [
-        "agent-report",
-        _category_labels(report.category),
-        _severity_labels(report.severity),
-    ]
-    for label in extra_labels:
-        cleaned = label.strip()
-        if cleaned and cleaned not in labels:
-            labels.append(cleaned)
-    return labels
+def event_search_url(organization_url: str | None, event_id: str) -> str | None:
+    if not organization_url:
+        return None
+    return organization_url.rstrip("/") + "/issues/?query=" + event_id
 
 
-def _quote_block(text: str) -> str:
-    fence = "```"
-    if fence in text:
-        fence = "~~~"
-    return fence + "\n" + text.strip() + "\n" + fence
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
-def render_issue(
-    report: ReportRequest, reporter_email: str | None, user_id: str
-) -> tuple[str, str]:
+def _timestamp(moment: datetime) -> str:
+    return moment.isoformat().replace("+00:00", "Z")
+
+
+def _tag_value(value: object) -> str:
+    return str(value)[:_TAG_VALUE_LIMIT]
+
+
+def _merge_tags(tags: dict[str, str], extra_tags: dict[str, str]) -> dict[str, str]:
+    merged = dict(tags)
+    for key, value in extra_tags.items():
+        cleaned_key = key.strip()
+        if cleaned_key and cleaned_key not in merged:
+            merged[cleaned_key] = _tag_value(value.strip())
+    return merged
+
+
+def _document_context(context: DocumentContext | None) -> dict | None:
+    if context is None:
+        return None
+    values = {
+        key: value
+        for key, value in context.model_dump().items()
+        if value is not None and value != ""
+    }
+    if not values:
+        return None
+    values["type"] = "parashell_document"
+    return values
+
+
+def _base_event(
+    title: str,
+    level: str,
+    transaction: str,
+    reporter_email: str | None,
+    user_id: str,
+    environment: str,
+    release: str | None,
+) -> dict:
+    event: dict = {
+        "event_id": uuid.uuid4().hex,
+        "timestamp": _timestamp(_now()),
+        "platform": _SENTRY_PLATFORM,
+        "level": level,
+        "logger": _SENTRY_LOGGER,
+        "transaction": transaction,
+        "environment": environment,
+        "logentry": {"formatted": title},
+        "sdk": {"name": _SENTRY_SDK_NAME, "version": _SENTRY_SDK_VERSION},
+        "user": {"id": user_id},
+    }
+    if release:
+        event["release"] = release
+    if reporter_email:
+        event["user"]["email"] = reporter_email
+    return event
+
+
+def issue_level(severity: IssueSeverity) -> str:
+    return _SEVERITY_LEVELS[severity]
+
+
+def build_issue_event(
+    report: ReportRequest,
+    reporter_email: str | None,
+    user_id: str,
+    extra_tags: dict[str, str],
+    environment: str,
+    release: str | None,
+) -> dict:
     steps = report.normalized_steps()
-    reported_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     title = f"[Agent Report] {report.title}"
-
-    lines: list[str] = []
-    lines.append("> Filed automatically by the Parashell agent via Reception.")
-    lines.append("")
-    lines.append("## Reporter")
-    lines.append("")
-    lines.append(f"- **Email:** {reporter_email or 'unavailable'}")
-    lines.append(f"- **WorkOS user id:** `{user_id}`")
-    lines.append(f"- **Reported at:** {reported_at}")
-    if report.parashell_version:
-        lines.append(f"- **Parashell build:** {report.parashell_version}")
-    lines.append("")
-    lines.append("## Classification")
-    lines.append("")
-    lines.append(f"- **Category:** {report.category.value}")
-    lines.append(f"- **Severity:** {report.severity.value}")
-    if report.tool_name:
-        lines.append(f"- **Tool / operation:** `{report.tool_name}`")
-    lines.append("")
-    lines.append("## Summary")
-    lines.append("")
-    lines.append(report.summary)
-    lines.append("")
-    lines.append("## Actual behavior")
-    lines.append("")
-    lines.append(report.actual_behavior)
-    lines.append("")
-    if report.expected_behavior:
-        lines.append("## Expected behavior")
-        lines.append("")
-        lines.append(report.expected_behavior)
-        lines.append("")
-    if steps:
-        lines.append("## Reproduction steps")
-        lines.append("")
-        for index, step in enumerate(steps, start=1):
-            lines.append(f"{index}. {step}")
-        lines.append("")
-    if report.document_context is not None:
-        context = report.document_context
-        context_rows = []
-        if context.document_name:
-            context_rows.append(f"- **Document:** {context.document_name}")
-        if context.active_object:
-            context_rows.append(f"- **Active object:** {context.active_object}")
-        if context.object_count is not None:
-            context_rows.append(f"- **Object count:** {context.object_count}")
-        if context.units:
-            context_rows.append(f"- **Units:** {context.units}")
-        if context_rows:
-            lines.append("## Document context")
-            lines.append("")
-            lines.extend(context_rows)
-            lines.append("")
-    if report.error_details:
-        lines.append("## Error details")
-        lines.append("")
-        lines.append(_quote_block(report.error_details))
-        lines.append("")
-    if report.agent_assessment:
-        lines.append("## Agent assessment")
-        lines.append("")
-        lines.append(report.agent_assessment)
-        lines.append("")
-
-    return title, "\n".join(lines).strip() + "\n"
-
-
-def feature_labels(request: FeatureRequest, extra_labels: list[str]) -> list[str]:
-    labels = [
-        "agent-report",
-        "feature-request",
-        "area:" + request.area.value,
-        "impact:" + request.impact.value,
+    event = _base_event(
+        title,
+        issue_level(report.severity),
+        "PUT /report",
+        reporter_email,
+        user_id,
+        environment,
+        release,
+    )
+    event["fingerprint"] = [
+        "parashell-agent-report",
+        report.category.value,
+        report.title.casefold(),
     ]
-    for label in extra_labels:
-        cleaned = label.strip()
-        if cleaned and cleaned not in labels:
-            labels.append(cleaned)
-    return labels
+    tags = {
+        "parashell.surface": "reception",
+        "parashell.report_kind": "agent_report",
+        "parashell.category": report.category.value,
+        "parashell.severity": report.severity.value,
+    }
+    if report.tool_name:
+        tags["parashell.tool"] = _tag_value(report.tool_name)
+    if report.parashell_version:
+        tags["parashell.version"] = _tag_value(report.parashell_version)
+    event["tags"] = _merge_tags(tags, extra_tags)
+
+    extra: dict = {
+        "title": report.title,
+        "summary": report.summary,
+        "actual_behavior": report.actual_behavior,
+        "workos_user_id": user_id,
+        "reporter_email": reporter_email or "unavailable",
+    }
+    if report.expected_behavior:
+        extra["expected_behavior"] = report.expected_behavior
+    if steps:
+        extra["reproduction_steps"] = steps
+    if report.error_details:
+        extra["error_details"] = report.error_details
+    if report.agent_assessment:
+        extra["agent_assessment"] = report.agent_assessment
+    event["extra"] = extra
+
+    document_context = _document_context(report.document_context)
+    if document_context is not None:
+        event["contexts"] = {"parashell_document": document_context}
+    return event
 
 
-def render_feature(
-    request: FeatureRequest, reporter_email: str | None, user_id: str
-) -> tuple[str, str]:
+def build_feature_event(
+    request: FeatureRequest,
+    reporter_email: str | None,
+    user_id: str,
+    extra_tags: dict[str, str],
+    environment: str,
+    release: str | None,
+) -> dict:
     use_cases = request.normalized_use_cases()
-    reported_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     title = f"[Feature Request] {request.title}"
-
-    lines: list[str] = []
-    lines.append("> Filed automatically by the Parashell agent via Reception.")
-    lines.append("")
-    lines.append("## Requester")
-    lines.append("")
-    lines.append(f"- **Email:** {reporter_email or 'unavailable'}")
-    lines.append(f"- **WorkOS user id:** `{user_id}`")
-    lines.append(f"- **Requested at:** {reported_at}")
+    event = _base_event(
+        title,
+        "info",
+        "PUT /suggest",
+        reporter_email,
+        user_id,
+        environment,
+        release,
+    )
+    event["fingerprint"] = [
+        "parashell-feature-request",
+        request.area.value,
+        request.title.casefold(),
+    ]
+    tags = {
+        "parashell.surface": "reception",
+        "parashell.report_kind": "feature_request",
+        "parashell.area": request.area.value,
+        "parashell.impact": request.impact.value,
+    }
     if request.parashell_version:
-        lines.append(f"- **Parashell build:** {request.parashell_version}")
-    lines.append("")
-    lines.append("## Classification")
-    lines.append("")
-    lines.append(f"- **Area:** {request.area.value}")
-    lines.append(f"- **Expected impact:** {request.impact.value}")
-    lines.append("")
-    lines.append("## Summary")
-    lines.append("")
-    lines.append(request.summary)
-    lines.append("")
-    lines.append("## Problem this solves")
-    lines.append("")
-    lines.append(request.problem)
-    lines.append("")
-    if request.proposed_solution:
-        lines.append("## Proposed solution")
-        lines.append("")
-        lines.append(request.proposed_solution)
-        lines.append("")
-    if use_cases:
-        lines.append("## Use cases")
-        lines.append("")
-        for use_case in use_cases:
-            lines.append(f"- {use_case}")
-        lines.append("")
-    if request.alternatives:
-        lines.append("## Alternatives considered")
-        lines.append("")
-        lines.append(request.alternatives)
-        lines.append("")
-    if request.agent_assessment:
-        lines.append("## Agent assessment")
-        lines.append("")
-        lines.append(request.agent_assessment)
-        lines.append("")
+        tags["parashell.version"] = _tag_value(request.parashell_version)
+    event["tags"] = _merge_tags(tags, extra_tags)
 
-    return title, "\n".join(lines).strip() + "\n"
+    extra: dict = {
+        "title": request.title,
+        "summary": request.summary,
+        "problem": request.problem,
+        "workos_user_id": user_id,
+        "reporter_email": reporter_email or "unavailable",
+    }
+    if request.proposed_solution:
+        extra["proposed_solution"] = request.proposed_solution
+    if use_cases:
+        extra["use_cases"] = use_cases
+    if request.alternatives:
+        extra["alternatives"] = request.alternatives
+    if request.agent_assessment:
+        extra["agent_assessment"] = request.agent_assessment
+    event["extra"] = extra
+    return event
 
 
 def resolve_reporter_email(
@@ -325,7 +389,7 @@ def resolve_reporter_email(
         headers={
             "Authorization": "Bearer " + workos_api_key,
             "Accept": "application/json",
-            "User-Agent": "PS-Reception/0.1.0",
+            "User-Agent": _USER_AGENT,
         },
         method="GET",
     )
@@ -340,41 +404,71 @@ def resolve_reporter_email(
     return None
 
 
-def create_github_issue(
-    repo: str, github_token: str, title: str, body: str, labels: list[str]
-) -> ReportResult:
-    payload = json.dumps({"title": title, "body": body, "labels": labels}).encode(
-        "utf-8"
+def _sentry_auth_header(public_key: str) -> str:
+    return (
+        f"Sentry sentry_version={_SENTRY_VERSION}, "
+        f"sentry_client={_USER_AGENT}, "
+        f"sentry_key={public_key}"
     )
+
+
+def build_envelope(target: SentryTarget, event: dict) -> bytes:
+    payload = json.dumps(event, separators=(",", ":")).encode("utf-8")
+    envelope_header = json.dumps(
+        {
+            "event_id": event["event_id"],
+            "dsn": target.dsn,
+            "sent_at": _timestamp(_now()),
+        },
+        separators=(",", ":"),
+    ).encode("utf-8")
+    item_header = json.dumps(
+        {
+            "type": "event",
+            "length": len(payload),
+            "content_type": "application/json",
+        },
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return b"\n".join([envelope_header, item_header, payload]) + b"\n"
+
+
+def create_sentry_event(target: SentryTarget, event: dict) -> ReportResult:
     request = UrlRequest(
-        f"{_GITHUB_API_BASE}/repos/{repo}/issues",
-        data=payload,
+        target.envelope_url,
+        data=build_envelope(target, event),
         headers={
-            "Authorization": "Bearer " + github_token,
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "Content-Type": "application/json",
-            "User-Agent": "PS-Reception/0.1.0",
+            "Content-Type": "application/x-sentry-envelope",
+            "Accept": "application/json",
+            "X-Sentry-Auth": _sentry_auth_header(target.public_key),
+            "User-Agent": _USER_AGENT,
         },
         method="POST",
     )
     try:
         with urlopen(request, timeout=_HTTP_TIMEOUT) as response:
-            document = json.loads(response.read().decode("utf-8"))
+            body = response.read().decode("utf-8")
     except HTTPError as exc:
-        detail = "GitHub rejected the issue"
+        detail = "Sentry rejected the event"
         if exc.code in (401, 403):
-            detail = "Reception is not authorized to file GitHub issues"
+            detail = "Reception is not authorized to file Sentry events"
         elif exc.code == 404:
-            detail = "the configured GitHub repository was not found"
+            detail = "the configured Sentry project was not found"
+        elif exc.code == 413:
+            detail = "the report was too large for Sentry"
+        elif exc.code == 429:
+            detail = "Sentry is rate limiting reports"
         raise ReportError(502, detail) from exc
-    except (URLError, OSError, ValueError) as exc:
-        raise ReportError(502, "failed to reach GitHub") from exc
+    except (URLError, OSError) as exc:
+        raise ReportError(502, "failed to reach Sentry") from exc
 
-    if not isinstance(document, dict):
-        raise ReportError(502, "GitHub returned an unexpected response")
-    number = document.get("number")
-    url = document.get("html_url")
-    if not isinstance(number, int) or not isinstance(url, str):
-        raise ReportError(502, "GitHub returned an unexpected response")
-    return ReportResult(issue_number=number, issue_url=url, reporter_email=None)
+    event_id = event["event_id"]
+    try:
+        document = json.loads(body)
+    except ValueError:
+        document = None
+    if isinstance(document, dict):
+        accepted = document.get("id")
+        if isinstance(accepted, str) and accepted.strip():
+            event_id = accepted.strip()
+    return ReportResult(event_id=event_id, event_url=None, reporter_email=None)
