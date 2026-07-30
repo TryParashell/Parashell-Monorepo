@@ -1798,3 +1798,103 @@ def test_post_call_hook_strips_cost_before_out_of_band_lookup_completes(monkeypa
     asyncio.run(run())
     assert "response_cost" not in response._hidden_params
     assert captured["usage_at_lookup"]["prompt_tokens"] == 10
+
+
+def _openrouter_stream_chunks(byok, cost_visibility):
+    """Chunk shapes for how each LiteLLM version surfaces OpenRouter usage.
+
+    ``cost_visibility`` mirrors the measured behaviour:
+      "dropped"  -> 1.91.4-1.93.1: usage survives, cost fields stripped
+      "cost_only" -> 1.94.0-1.95.0: usage.cost survives, upstream still stripped
+    """
+    content = SimpleNamespace(
+        id="gen-ver",
+        choices=[SimpleNamespace(delta=SimpleNamespace(content="hi"))],
+        usage=None,
+    )
+    usage = {"prompt_tokens": 40488, "completion_tokens": 968}
+    if cost_visibility == "cost_only":
+        usage["cost"] = 0 if byok else 0.019
+    final = SimpleNamespace(id=None, choices=[], usage=usage)
+    return [content, final]
+
+
+@pytest.mark.parametrize("cost_visibility", ["dropped", "cost_only"])
+@pytest.mark.parametrize("byok", [False, True])
+def test_streaming_bills_across_litellm_cost_visibility(
+    monkeypatch, byok, cost_visibility
+):
+    """The gate must bill a positive cost on every LiteLLM version.
+
+    No published LiteLLM propagates cost_details.upstream_inference_cost, so a
+    BYOK stream can only ever expose OpenRouter's platform fee (0). The
+    generation endpoint has to cover that gap regardless of version.
+    """
+    reported = {}
+
+    async def fake_report(user_id, amount, key, chat_id=None, message_id=None):
+        reported["args"] = (user_id, amount, key)
+        return True
+
+    async def fake_generation_cost(generation_id):
+        assert generation_id == "gen-ver"
+        return 0.0647
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "report_usage", fake_report)
+    monkeypatch.setattr(openrouter_client, "generation_cost", fake_generation_cost)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {})
+
+    gate = billing_gate.BillingGate()
+    _drain(
+        gate.async_post_call_streaming_iterator_hook(
+            SimpleNamespace(user_id="user_1"),
+            _aiter(_openrouter_stream_chunks(byok, cost_visibility)),
+            {"model": "openrouter/x", "litellm_call_id": "ver1"},
+        )
+    )
+
+    user_id, amount, key = reported["args"]
+    assert (user_id, key) == ("user_1", "usage_ver1")
+    assert amount > 0
+    if byok or cost_visibility == "dropped":
+        # Only the generation endpoint knows the real spend.
+        assert amount == pytest.approx(0.0647)
+    else:
+        assert amount == pytest.approx(0.019)
+
+
+def test_byok_stream_never_bills_the_zero_platform_fee(monkeypatch):
+    """A BYOK stream exposing only `cost: 0` must not be billed as free."""
+    reported = {}
+
+    async def fake_report(user_id, amount, key, chat_id=None, message_id=None):
+        reported["args"] = (user_id, amount, key)
+        return True
+
+    async def fake_generation_cost(generation_id):
+        return 0.0451
+
+    monkeypatch.setattr(billing_client, "billing_enabled", lambda: True)
+    monkeypatch.setattr(billing_client, "report_usage", fake_report)
+    monkeypatch.setattr(openrouter_client, "generation_cost", fake_generation_cost)
+    monkeypatch.setattr(billing_gate, "_price_map", lambda: {})
+
+    gate = billing_gate.BillingGate()
+    final = SimpleNamespace(
+        id="gen-fee",
+        choices=[],
+        usage={"prompt_tokens": 10, "completion_tokens": 5, "cost": 0},
+        _hidden_params={
+            "additional_headers": {"llm_provider-x-litellm-response-cost": 0.0}
+        },
+    )
+
+    _drain(
+        gate.async_post_call_streaming_iterator_hook(
+            SimpleNamespace(user_id="user_1"),
+            _aiter([final]),
+            {"model": "openrouter/x", "litellm_call_id": "fee1"},
+        )
+    )
+    assert reported["args"] == ("user_1", pytest.approx(0.0451), "usage_fee1")
