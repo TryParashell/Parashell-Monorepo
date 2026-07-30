@@ -1,8 +1,11 @@
 import asyncio
 import json
+import pathlib
+from importlib.metadata import version
 from types import SimpleNamespace
 
 import httpx
+import litellm
 import pytest
 from fastapi import HTTPException
 
@@ -1898,3 +1901,27 @@ def test_byok_stream_never_bills_the_zero_platform_fee(monkeypatch):
         )
     )
     assert reported["args"] == ("user_1", pytest.approx(0.0451), "usage_fee1")
+
+
+def test_litellm_still_lacks_upstream_inference_cost_support():
+    """Tripwire: fails when LiteLLM starts handling upstream_inference_cost.
+
+    OpenRouter puts real BYOK spend in cost_details.upstream_inference_cost,
+    but no LiteLLM release from 1.77.7 to 1.95.0 references that field, so
+    _resolve_cost has to fall back to the generation endpoint for BYOK
+    traffic. When this fails, LiteLLM has added support: re-measure the
+    version table in README.md and confirm step 1 now resolves BYOK cost
+    directly before deciding whether the fallback can be relaxed.
+    """
+    litellm_root = pathlib.Path(litellm.__file__).parent
+    hits = sorted(
+        path.relative_to(litellm_root).as_posix()
+        for path in litellm_root.rglob("*.py")
+        if "upstream_inference_cost" in path.read_text(errors="ignore")
+    )
+    assert hits == [], (
+        "LiteLLM "
+        + version("litellm")
+        + " now references upstream_inference_cost in: "
+        + ", ".join(hits)
+    )

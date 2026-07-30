@@ -84,17 +84,30 @@ handler with an OpenRouter usage chunk sent after `finish_reason`:
 
 | LiteLLM | `usage.cost` on chunk | `cost_details.upstream_inference_cost` |
 | --- | --- | --- |
-| 1.91.4 – 1.93.1 | dropped (`None`) | dropped (`None`) |
+| 1.77.7 – 1.93.1 | dropped (`None`) | dropped (`None`) |
 | 1.94.0 – 1.95.0 | preserved | dropped (`None`) |
 
-`upstream_inference_cost` does not appear anywhere in LiteLLM's source at any
-version, so on BYOK the only value LiteLLM can surface is OpenRouter's platform
-fee — `0` for the first 1M BYOK requests per month. Billing BYOK traffic from
-LiteLLM alone would therefore bill nothing, which is why the generation-endpoint
-lookup exists.
+`upstream_inference_cost` has never appeared anywhere in LiteLLM's source, at
+any version from 1.77.7 to 1.95.0, so on BYOK the only value LiteLLM can
+surface is OpenRouter's platform fee — `0` for the first 1M BYOK requests per
+month. Billing BYOK traffic from LiteLLM alone would therefore bill nothing,
+which is why the generation-endpoint lookup exists.
+
+Downgrading does not help: no earlier version carried the field either, and
+below 1.94.0 even `usage.cost` is dropped, so *every* stream would need the
+generation lookup instead of only BYOK ones. 1.94.0 or newer is the cheapest
+option because credit-mode streams resolve from the chunk with no extra
+request.
+
+When LiteLLM does gain `upstream_inference_cost` support, step 1 starts
+resolving BYOK cost directly and the generation lookup becomes a true
+fallback. Nothing needs to change for that to work — the chain already prefers
+the cheaper source. `test_litellm_still_lacks_upstream_inference_cost_support`
+in `tests/test_billing.py` fails once the installed LiteLLM adds the field, as
+a prompt to re-measure the table above and simplify if warranted.
 
 The gate does not depend on a specific LiteLLM version: the resolution chain
-above bills the correct amount on 1.91.4 through 1.95.0. The
+above bills the correct amount on 1.77.7 through 1.95.0. The
 `litellm>=1.94.0` constraint in `pyproject.toml` only pins the version used by
 the test suite. **The runtime version is set by the `litellm/litellm:main-latest`
 base image in the `Dockerfile`, not by `uv.lock`** — LiteLLM is a `dev`
