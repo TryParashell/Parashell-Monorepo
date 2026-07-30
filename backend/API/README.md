@@ -76,6 +76,31 @@ LiteLLM's `_hidden_params.response_cost` is deliberately ignored. It prices
 cached tokens at the full input rate, which is what produced the original
 overcharge.
 
+### LiteLLM version sensitivity
+
+No published LiteLLM version reports the BYOK cost correctly, so step 3 is load
+bearing rather than a rare fallback. Measured against the real streaming
+handler with an OpenRouter usage chunk sent after `finish_reason`:
+
+| LiteLLM | `usage.cost` on chunk | `cost_details.upstream_inference_cost` |
+| --- | --- | --- |
+| 1.91.4 – 1.93.1 | dropped (`None`) | dropped (`None`) |
+| 1.94.0 – 1.95.0 | preserved | dropped (`None`) |
+
+`upstream_inference_cost` does not appear anywhere in LiteLLM's source at any
+version, so on BYOK the only value LiteLLM can surface is OpenRouter's platform
+fee — `0` for the first 1M BYOK requests per month. Billing BYOK traffic from
+LiteLLM alone would therefore bill nothing, which is why the generation-endpoint
+lookup exists.
+
+The gate does not depend on a specific LiteLLM version: the resolution chain
+above bills the correct amount on 1.91.4 through 1.95.0. The
+`litellm>=1.94.0` constraint in `pyproject.toml` only pins the version used by
+the test suite. **The runtime version is set by the `litellm/litellm:main-latest`
+base image in the `Dockerfile`, not by `uv.lock`** — LiteLLM is a `dev`
+dependency and the image builds with `uv sync --no-dev --inexact`, which
+deliberately leaves the base image's LiteLLM in place.
+
 For streamed completions the cost is captured from every chunk before the
 response is stripped, since the strip would otherwise remove it before it is
 read.
