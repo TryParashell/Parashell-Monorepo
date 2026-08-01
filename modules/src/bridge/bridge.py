@@ -56,11 +56,15 @@ _observer_url: str | None = None
 _observer_tool_whitelist: frozenset[str] | None = None
 _observer_tool_whitelist_resolved = False
 
-OBSERVER_OUTPUT_THRESHOLD = 3072
+OBSERVER_TOKEN_THRESHOLD = 6000
+_TOKEN_ENCODING_NAMES = ("o200k_base", "cl100k_base")
+_CHARS_PER_TOKEN_ESTIMATE = 4
+_token_encoder: Any = None
+_token_encoder_resolved = False
 _OBSERVER_LOOKING_FOR_MIN_WORDS = 3
 _OBSERVER_LOOKING_FOR_MAX_WORDS = 50
 _OBSERVER_LOOKING_FOR_DISALLOWED = re.compile(r"[^a-z0-9 *]")
-LOOKING_FOR_PARAM_DESCRIPTION = "Mandatory. What you need out of this tool's output, literally as direct as possible, MUST be between 3-50 words exact, no punctuation or capitalisation."
+LOOKING_FOR_PARAM_DESCRIPTION = "Mandatory. What you need out of this tool's output, as direct as possible, MUST be between 3-50 words exact, no punctuation or capitalisation"
 
 
 def _get_cortex_url() -> str:
@@ -232,84 +236,54 @@ def json_response(data: object) -> ToolResponse:
     )
 
 
-_DEFAULT_TOOL_OUTPUT_BUDGET = 24000
-
-TOOL_OUTPUT_BUDGETS: dict[str, int] = {
-    "get_objects": 24000,
-    "get_object": 16000,
-    "get_sketch": 20000,
-    "get_world_state": 40000,
-}
+GREP_TRANSPORT_TIMEOUT = 240.0
 
 
-def _budget_notice(tool_name: str) -> str:
-    hints = {
-        "get_objects": (
-            "Output truncated to conserve context. Narrow the read: call "
-            "get_object for a specific object, get_sketch for sketch detail, or "
-            "get_world_state(no_vp=True) for a lightweight scan."
-        ),
-        "get_object": (
-            "Output truncated to conserve context. This object has very large "
-            "properties; use execute_code to read only the specific fields you need."
-        ),
-        "get_sketch": (
-            "Output truncated to conserve context. This sketch is very large; use "
-            "execute_code to read only the geometry or constraints you need."
-        ),
-        "get_world_state": (
-            "Output truncated to conserve context. Narrow the read: pass doc_name, "
-            "lower max_objects, set no_vp=True, or call get_world_state(delta=True) "
-            "to receive only what changed since the last snapshot."
-        ),
-    }
-    return "\n\n[" + hints.get(tool_name, "Output truncated to conserve context.") + "]"
+def _get_token_encoder() -> Any:
+    global _token_encoder, _token_encoder_resolved
+    if _token_encoder_resolved:
+        return _token_encoder
+    _token_encoder_resolved = True
+    try:
+        import tiktoken
+    except ImportError as e:
+        logger.warning(
+            "tiktoken is unavailable (%s); Observer routing will size tool output "
+            "with a %d-characters-per-token estimate",
+            e,
+            _CHARS_PER_TOKEN_ESTIMATE,
+        )
+        return None
+    for name in _TOKEN_ENCODING_NAMES:
+        try:
+            _token_encoder = tiktoken.get_encoding(name)
+            return _token_encoder
+        except Exception as e:
+            logger.debug(f"tiktoken encoding '{name}' unavailable: {e}")
+    logger.warning(
+        "tiktoken loaded no encoding (the vocabulary download may be unreachable); "
+        "Observer routing will size tool output with a "
+        "%d-characters-per-token estimate",
+        _CHARS_PER_TOKEN_ESTIMATE,
+    )
+    return None
 
 
-def apply_output_budget(response: ToolResponse, tool_name: str) -> ToolResponse:
-    budget = TOOL_OUTPUT_BUDGETS.get(tool_name, _DEFAULT_TOOL_OUTPUT_BUDGET)
-    if budget <= 0:
-        return response
+def _estimate_tokens(text: str) -> int:
+    return -(-len(text) // _CHARS_PER_TOKEN_ESTIMATE)
 
-    text_indices = [
-        i
-        for i, part in enumerate(response)
-        if isinstance(part, TextContent) and isinstance(part.text, str)
-    ]
-    total = sum(len(response[i].text) for i in text_indices)
-    if total <= budget:
-        return response
 
-    notice = _budget_notice(tool_name)
-    remaining = max(0, budget - len(notice))
-    result: ToolResponse = list(response)
-    consumed = 0
-    truncated_applied = False
-    for i in text_indices:
-        text = result[i].text
-        if consumed >= remaining:
-            new_text = ""
-        elif consumed + len(text) <= remaining:
-            new_text = text
-            consumed += len(text)
-        else:
-            keep = remaining - consumed
-            new_text = text[:keep]
-            consumed = remaining
-            if not truncated_applied:
-                new_text += notice
-                truncated_applied = True
-        result[i] = TextContent(type="text", text=new_text)
-
-    if not truncated_applied and text_indices:
-        last = text_indices[-1]
-        result[last] = TextContent(type="text", text=result[last].text + notice)
-
-    return [
-        part
-        for part in result
-        if not (isinstance(part, TextContent) and part.text == "")
-    ]
+def count_tokens(text: str) -> int:
+    if not text:
+        return 0
+    encoder = _get_token_encoder()
+    if encoder is None:
+        return _estimate_tokens(text)
+    try:
+        return len(encoder.encode(text, disallowed_special=()))
+    except Exception as e:
+        logger.debug(f"tiktoken encode failed: {e}")
+        return _estimate_tokens(text)
 
 
 _FENCE_LANG_RE = re.compile(r"^```[A-Za-z0-9_-]*[ \t]*")
@@ -369,14 +343,15 @@ def route_through_observer(response: ToolResponse, looking_for: str) -> ToolResp
             response[i] = TextContent(
                 type="text", text=minify_json_text(response[i].text)
             )
-    total = sum(len(response[i].text) for i in text_indices)
-    if total <= OBSERVER_OUTPUT_THRESHOLD:
-        return response
     combined = "\n".join(response[i].text for i in text_indices)
+    tokens = count_tokens(combined)
+    if tokens <= OBSERVER_TOKEN_THRESHOLD:
+        return response
     markdown = _observer_summarize(combined, looking_for)
     if markdown is None:
         logger.warning(
-            "Observer: no markdown returned; passing original %d chars through", total
+            "Observer: no markdown returned; passing original %d tokens through",
+            tokens,
         )
         return response
     rebuilt: ToolResponse = [TextContent(type="text", text=markdown)]
@@ -932,6 +907,16 @@ class ParashellConnection:
         self, relative_path: str, transaction_id: str
     ) -> dict[str, Any]:
         return self.server.insert_part_from_library(relative_path, transaction_id)
+
+    def grep(
+        self, query: str, mode: str = "both", location: str = "*", limit: int = 50
+    ) -> dict[str, Any]:
+        transport = getattr(self.server, "_ServerProxy__transport", None)
+        timeout_override = getattr(transport, "timeout_override", None)
+        if callable(timeout_override):
+            with timeout_override(GREP_TRANSPORT_TIMEOUT):
+                return self.server.grep(query, mode, location, limit)
+        return self.server.grep(query, mode, location, limit)
 
     def execute_code(self, code: str, transaction_id: str) -> dict[str, Any]:
         transport = getattr(self.server, "_ServerProxy__transport", None)

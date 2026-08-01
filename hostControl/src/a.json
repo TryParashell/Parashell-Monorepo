@@ -157,7 +157,8 @@
           "get_world_state",
           "get_object",
           "get_objects",
-          "get_selection"
+          "get_selection",
+          "grep"
         ],
         "included_rpc_methods": [
           "rpc_execute_code",
@@ -185,7 +186,8 @@
           "rpc_get_world_state",
           "rpc_get_object",
           "rpc_get_objects",
-          "rpc_get_selection"
+          "rpc_get_selection",
+          "rpc_grep"
         ],
         "frozen_control": [
           "Part.make*",

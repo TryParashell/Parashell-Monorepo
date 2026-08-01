@@ -760,38 +760,71 @@ def _fresh_bridge_module():
     return importlib.import_module("bridge")
 
 
-def test_bridge_output_budget_preserves_untruncated_responses() -> None:
+def test_bridge_counts_tokens_and_falls_back_without_tiktoken() -> None:
     bridge = _fresh_bridge_module()
-    response = bridge.text_response("short result")
-    assert bridge.apply_output_budget(response, "get_object") == response
+
+    assert bridge.count_tokens("") == 0
+    assert bridge.count_tokens("some tool output") > 0
+
+    bridge._token_encoder = None
+    bridge._token_encoder_resolved = True
+    assert bridge.count_tokens("a" * 400) == 100
 
 
-def test_bridge_output_budget_truncates_large_text_with_actionable_notice() -> None:
+def test_bridge_observer_routing_passes_small_output_through_untouched() -> None:
     bridge = _fresh_bridge_module()
-    bridge.TOOL_OUTPUT_BUDGETS["tiny_test_tool"] = 80
-    response = bridge.text_response("x" * 500)
+    bridge._token_encoder = None
+    bridge._token_encoder_resolved = True
 
-    truncated = bridge.apply_output_budget(response, "tiny_test_tool")
+    def fail_if_called(text: str, looking_for: str) -> str:
+        raise AssertionError("Observer must not be called below the token threshold")
 
-    assert len(truncated) == 1
-    assert len(truncated[0].text) <= 80
-    assert "Output truncated" in truncated[0].text
+    bridge._observer_summarize = fail_if_called
+
+    routed = bridge.route_through_observer(
+        bridge.text_response("short result"), "read the short result"
+    )
+
+    assert [part.text for part in routed] == ["short result"]
 
 
-def test_bridge_output_budget_keeps_images_and_drops_empty_overflow_text() -> None:
+def test_bridge_observer_routing_summarizes_output_over_the_token_threshold() -> None:
     bridge = _fresh_bridge_module()
-    bridge.TOOL_OUTPUT_BUDGETS["tiny_mixed_tool"] = 120
+    bridge._token_encoder = None
+    bridge._token_encoder_resolved = True
+    captured: dict[str, str] = {}
+
+    def summarize(text: str, looking_for: str) -> str:
+        captured["text"] = text
+        captured["looking_for"] = looking_for
+        return "# Summary"
+
+    bridge._observer_summarize = summarize
+    oversized = "y" * ((bridge.OBSERVER_TOKEN_THRESHOLD + 1) * 4)
     response = [
-        bridge.TextContent(type="text", text="a" * 400),
+        bridge.TextContent(type="text", text=oversized),
         bridge.ImageContent(type="image", data="image-bytes", mimeType="image/png"),
-        bridge.TextContent(type="text", text="b" * 400),
     ]
 
-    truncated = bridge.apply_output_budget(response, "tiny_mixed_tool")
+    routed = bridge.route_through_observer(response, "find the oversized payload")
 
-    assert any(getattr(part, "type", None) == "image" for part in truncated)
-    assert all(getattr(part, "text", None) != "" for part in truncated)
-    assert sum(len(getattr(part, "text", "")) for part in truncated) <= 120
+    assert routed[0].text == "# Summary"
+    assert any(getattr(part, "type", None) == "image" for part in routed)
+    assert captured["looking_for"] == "find the oversized payload"
+
+
+def test_bridge_observer_routing_keeps_original_when_observer_is_unavailable() -> None:
+    bridge = _fresh_bridge_module()
+    bridge._token_encoder = None
+    bridge._token_encoder_resolved = True
+    bridge._observer_summarize = lambda text, looking_for: None
+    oversized = "z" * ((bridge.OBSERVER_TOKEN_THRESHOLD + 1) * 4)
+
+    routed = bridge.route_through_observer(
+        bridge.text_response(oversized), "find the oversized payload"
+    )
+
+    assert routed[0].text == oversized
 
 
 def test_bridge_image_helpers_append_only_valid_png_payloads() -> None:
@@ -2327,7 +2360,9 @@ def test_route_through_observer_minifies_text_before_summarizing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     bridge = _fresh_bridge_module()
-    payload = {"rows": [{"id": i, "name": f"object-{i}"} for i in range(400)]}
+    monkeypatch.setattr(bridge, "_token_encoder", None)
+    monkeypatch.setattr(bridge, "_token_encoder_resolved", True)
+    payload = {"rows": [{"id": i, "name": f"object-{i}"} for i in range(2000)]}
     fenced = "```json\n" + json.dumps(payload, indent=2) + "\n```"
     response = [bridge.TextContent(type="text", text=fenced)]
     captured: dict[str, str] = {}
@@ -2373,7 +2408,9 @@ def test_route_through_observer_preserves_non_text_parts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     bridge = _fresh_bridge_module()
-    payload = {"rows": [{"id": i} for i in range(500)]}
+    monkeypatch.setattr(bridge, "_token_encoder", None)
+    monkeypatch.setattr(bridge, "_token_encoder_resolved", True)
+    payload = {"rows": [{"id": i, "name": f"object-{i}"} for i in range(2000)]}
     fenced = "```json\n" + json.dumps(payload, indent=2) + "\n```"
     response = [
         bridge.TextContent(type="text", text=fenced),

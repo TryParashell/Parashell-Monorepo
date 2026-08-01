@@ -2,7 +2,6 @@ import json
 from mcp.server.fastmcp import Context
 from mcp.types import TextContent
 from bridge import (
-    apply_output_budget,
     get_parashell_connection,
     logger,
     mcp,
@@ -187,7 +186,7 @@ def get_world_state(
                 lines.extend(_render_doc_table(d))
             response = [TextContent(type="text", text="\n".join(lines))]
 
-        return apply_output_budget(response, "get_world_state")
+        return response
     except Exception as e:
         logger.error(f"Failed to get world state: {e}")
         return text_response(f"Failed to get world state: {e}")
