@@ -4,3 +4,6 @@
 [submodule "Parashell"]
 	path = Parashell
 	url = https://github.com/TryParashell/Parashell.git
+[submodule "Kit"]
+	path = Kit
+	url = https://github.com/TryParashell/Kit
