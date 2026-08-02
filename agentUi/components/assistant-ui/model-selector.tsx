@@ -18,12 +18,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ClaudeLogo, OpenAILogo, GeminiLogo } from "@/components/logos";
@@ -45,14 +39,6 @@ const EFFORT_META: Record<ReasoningEffortChoice, { label: string }> = {
   xhigh: { label: "X-High" },
   max: { label: "Max" },
 };
-
-function formatPerMillion(value: number | null | undefined): string {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    return "?";
-  }
-  const decimals = value < 1 ? 3 : 2;
-  return `$${value.toFixed(decimals)}`;
-}
 
 function getModelName(model: ModelInfo) {
   return model.friendlyName ?? model.displayName ?? model.name ?? model.id;
@@ -210,7 +196,6 @@ export function ModelSelector({ className }: { className?: string }) {
   const selectedModel = useModelStore((s) => s.selectedModel);
   const reasoningEfforts = useModelStore((s) => s.reasoningEfforts);
   const status = useModelStore((s) => s.status);
-  const error = useModelStore((s) => s.error);
   const setSelectedModel = useModelStore((s) => s.setSelectedModel);
   const loadModels = useModelStore((s) => s.loadModels);
 
@@ -237,7 +222,7 @@ export function ModelSelector({ className }: { className?: string }) {
     : false;
 
   return (
-    <TooltipProvider delayDuration={200}>
+    <>
       {isLoading ? (
         <div className={cn("flex h-8 items-center px-2", className)}>
           <Skeleton className="h-3.5 w-24 rounded" />
@@ -321,38 +306,25 @@ export function ModelSelector({ className }: { className?: string }) {
                       "[&_svg]:pointer-events-none [&_svg]:shrink-0",
                     )}
                   >
-                    <Tooltip delayDuration={800}>
-                      <TooltipTrigger asChild>
-                        <span className="flex shrink-0 cursor-help items-center justify-center">
-                          {company ? (
-                            <CompanyLogo company={company} />
-                          ) : (
-                            <Cube
-                              className="size-4 text-muted-foreground"
-                              weight="duotone"
-                            />
-                          )}
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent side="top" sideOffset={8}>
-                        <div className="flex flex-col gap-0.5">
-                          <span>
-                            <span className="font-semibold">Per 1m:</span>{" "}
-                            {formatPerMillion(model.inputCostPerMillion)} in /{" "}
-                            {formatPerMillion(model.outputCostPerMillion)} out
-                          </span>
-                          {contextK ? (
-                            <span className="text-muted-foreground">
-                              Context: {contextK}
-                            </span>
-                          ) : null}
-                        </div>
-                      </TooltipContent>
-                    </Tooltip>
+                    <span className="flex shrink-0 items-center justify-center">
+                      {company ? (
+                        <CompanyLogo company={company} />
+                      ) : (
+                        <Cube
+                          className="size-4 text-muted-foreground"
+                          weight="duotone"
+                        />
+                      )}
+                    </span>
                     <span className="flex min-w-0 flex-1 items-center gap-1.5">
                       <SelectPrimitive.ItemText asChild>
-                        <span className="min-w-0 truncate">{label}</span>
+                        <span className="min-w-0 flex-1 truncate">{label}</span>
                       </SelectPrimitive.ItemText>
+                      {contextK ? (
+                        <span className="shrink-0 text-[10px] text-muted-foreground">
+                          {contextK} context
+                        </span>
+                      ) : null}
                       <ReasoningEffortControl modelId={model.id} />
                     </span>
                   </SelectPrimitive.Item>
@@ -362,6 +334,6 @@ export function ModelSelector({ className }: { className?: string }) {
           </SelectContent>
         </Select>
       )}
-    </TooltipProvider>
+    </>
   );
 }
