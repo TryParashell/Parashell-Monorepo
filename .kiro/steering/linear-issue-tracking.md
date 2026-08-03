@@ -76,3 +76,5 @@ In your chat reply, reference the issue by its identifier (e.g. `OGM-123`) when 
 ## Honesty
 
 Treat Linear state as ground truth, not aspiration. Do not mark an issue `Done` if anything in the acceptance criteria is unmet or unverified. Do not claim a comment or status change happened unless the tool call returned success. If a Linear tool call fails, report the failure and keep the work item open rather than pretending it is tracked. An issue created without a deliberate priority and at least one label is not properly tracked — set them, do not rely on defaults.
+
+Be equally honest about the workspace gate. If the active workspace is not the Parashell monorepo, say nothing about Linear and do not open an issue to look thorough — untracked work outside the monorepo is correct behavior, not a gap.
