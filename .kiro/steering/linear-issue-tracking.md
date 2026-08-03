@@ -26,7 +26,7 @@ Within the Parashell monorepo, this applies to any actionable problem: bug fixes
 - Trivial one-liners, clarifying questions, or conversational replies.
 - Work that is already governed by an open issue you created in this conversation — keep using that issue instead of opening a duplicate.
 
-If you are unsure whether a request qualifies, default to logging it. When a single request contains several independent problems, open one issue per problem.
+If you are unsure whether a request qualifies, default to logging it. When a single request contains several independent problems, open one issue per problem. This default applies to the KIND of work only — it never overrides the workspace gate. Uncertainty about the workspace means no issue; uncertainty about the work means log it.
 
 ## Workspace Settings
 
