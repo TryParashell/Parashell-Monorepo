@@ -1,12 +1,26 @@
 # Linear Issue Tracking Gate
 
-Every problem the user hands you MUST be tracked end-to-end in Linear. Before you start work you log the problem as a Linear issue with a structured analysis, you drive that issue through its workflow states as you work, and you do not consider the task finished until the issue is marked resolved (the completed `Done` state). This is mandatory, the same way formatting and the React Doctor gate are mandatory.
+Every problem the user hands you in the Parashell monorepo MUST be tracked end-to-end in Linear. Before you start work you log the problem as a Linear issue with a structured analysis, you drive that issue through its workflow states as you work, and you do not consider the task finished until the issue is marked resolved (the completed `Done` state). Inside that workspace this is mandatory, the same way formatting and the React Doctor gate are mandatory.
 
 Use the Linear MCP tools for all of this (`save_issue`, `save_comment`, `list_issue_statuses`, `get_issue`, etc.). Never fabricate an issue identifier or claim an issue was created/updated/closed unless the tool call actually succeeded.
 
+## Workspace Gate — Parashell Monorepo ONLY
+
+This gate applies ONLY when the active workspace is the Parashell monorepo (the CAD monorepo rooted at the directory containing `Parashell/`, `modules/`, `hostControl/`, `agentUi/`, `accountDashboard/`, `website/`, and this `.kiro/steering/` directory). Confirm this before creating anything in Linear.
+
+Outside that workspace, do NOT create, update, or close Linear issues as part of this gate:
+
+- If the active workspace is any other repository or project, skip Linear entirely and just do the work.
+- If you cannot confidently establish that the active workspace is the Parashell monorepo, treat the gate as not applying. Check the workspace root layout rather than guessing from a single file path or a similar-looking directory name.
+- Never file Parashell-team issues for work that belongs to an unrelated workspace. A stray issue on the `Parashell` team is worse than no issue.
+
+The one exception: an explicit user request to file or update a Linear issue is always honored, regardless of workspace. The `Parashell` team and the Classification rules below still apply to anything you file for the Parashell monorepo.
+
+Everything that follows in this file is conditional on this gate passing.
+
 ## Scope
 
-This applies to any actionable problem: bug fixes, features, refactors, investigations, analyses, design/spec work, and multi-step tasks. It does NOT apply to:
+Within the Parashell monorepo, this applies to any actionable problem: bug fixes, features, refactors, investigations, analyses, design/spec work, and multi-step tasks. It does NOT apply to:
 
 - Pure questions or explanations where nothing in the workspace changes.
 - Trivial one-liners, clarifying questions, or conversational replies.
