@@ -75,7 +75,8 @@ jobs:
 
           export VERCEL_ORG_ID="$AGENTUI_CD_VERCEL_ORG_ID"
           export VERCEL_PROJECT_ID="$AGENTUI_CD_VERCEL_PROJECT_ID"
+          export VERCEL_TOKEN="$AGENTUI_CD_VERCEL_TOKEN"
 
-          vercel pull --yes --environment=production --token "$AGENTUI_CD_VERCEL_TOKEN"
-          vercel build --prod --token "$AGENTUI_CD_VERCEL_TOKEN"
-          vercel deploy --prebuilt --prod --archive=tgz --logs --token "$AGENTUI_CD_VERCEL_TOKEN"
+          vercel pull --yes --environment=production
+          vercel build --prod
+          vercel deploy --prebuilt --prod --logs --yes
