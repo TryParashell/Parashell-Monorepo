@@ -57,3 +57,5 @@ Before considering any task involving shell commands complete, confirm:
 4. No background process was left running that should have been stopped.
 
 If any check fails, the work is not done. Fix it before reporting completion.
+
+# WHEN USING THE SLEEP/START-SLEEP OR ANOTHER EQUIVALENT (FOR THE PURPOSES OF POLLING A BACKGROUND TASK) THE MOST AMOUNT OF SECONDS YOU ARE ALLOWED TO DO IS *30*, YOU MAY DO MULTIPLE SLEEPS ONE AFTER ANOTHER BUT YOU MUST CHECK THE BACKGROUND PROCESS DURING SAID CHECKS.
