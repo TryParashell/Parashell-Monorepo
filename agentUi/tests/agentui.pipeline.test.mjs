@@ -67,10 +67,12 @@ const clientHookFiles = appFiles.filter(
 );
 const workflows = new Map(
   await Promise.all(
-    ["agentui-tests.yml", "react-doctor-agentui.yml"].map(async (name) => {
-      const file = path.join(workflowRoot, name);
-      return [name, await readFile(file, "utf8")];
-    }),
+    ["agentui-tests.yml", "deploy-agentui.yml", "react-doctor-agentui.yml"].map(
+      async (name) => {
+        const file = path.join(workflowRoot, name);
+        return [name, await readFile(file, "utf8")];
+      },
+    ),
   ),
 );
 const contents = new Map(
@@ -139,6 +141,19 @@ describe("AgentUI pipeline is wired to run meaningful gates", () => {
       workflows.get("agentui-tests.yml"),
       /working-directory: agentUi\n\s+run: pnpm test:pipeline/,
     );
+  });
+
+  it("AgentUI deployment uploads the prebuilt output without dereferencing pnpm symlinks", () => {
+    const deployWorkflow = workflows.get("deploy-agentui.yml");
+    assert.match(
+      deployWorkflow,
+      /export VERCEL_TOKEN="\$AGENTUI_CD_VERCEL_TOKEN"/,
+    );
+    assert.match(
+      deployWorkflow,
+      /vercel deploy --prebuilt --prod --logs --yes/,
+    );
+    assert.doesNotMatch(deployWorkflow, /vercel deploy[^\n]*--archive/);
   });
 
   it("React Doctor CI watches the AgentUI application directory", () => {
